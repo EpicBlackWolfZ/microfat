@@ -403,6 +403,37 @@ func hostSupports(host Info, level string) bool {
 	return len(required) == 0
 }
 
+// TierSatisfies reports whether every CPU capable of executing targetTier is guaranteed
+// to support all baseline features required by requiredTier.
+// On amd64 this follows the linear v1..v4 chain; on arm64 this follows the prerequisite DAG
+// (for example, v8.5 satisfies both v8.6 and v9.0, whereas v8.6 and v9.0 are mutually incomparable).
+func TierSatisfies(arch, requiredTier, targetTier string) bool {
+	arch = canonicalArch(arch)
+	if arch != ArchAMD64 && arch != ArchARM64 {
+		return false
+	}
+	reqNorm := Normalize(requiredTier)
+	tgtNorm := Normalize(targetTier)
+	reqRank := Rank(arch, reqNorm)
+	tgtRank := Rank(arch, tgtNorm)
+	if reqRank < 0 || tgtRank < 0 {
+		return false
+	}
+	if arch == ArchAMD64 {
+		return reqRank <= tgtRank
+	}
+	reqFeatures := make(map[string]bool)
+	tgtFeatures := make(map[string]bool)
+	_ = collectARM64Requirements(reqNorm, reqFeatures)
+	_ = collectARM64Requirements(tgtNorm, tgtFeatures)
+	for feat := range reqFeatures {
+		if !tgtFeatures[feat] {
+			return false
+		}
+	}
+	return true
+}
+
 func selectCompatibleVariant(arch, hostLevel string, availableLevels []string, policy Policy) (PolicyResult, error) {
 	if len(availableLevels) == 0 {
 		return PolicyResult{}, ErrEmptyVariants

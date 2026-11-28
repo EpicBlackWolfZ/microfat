@@ -89,7 +89,7 @@ func configureScenario(c *controller, item Case, lineage Lineage, req *mountfixt
 	}
 	switch item.Scenario {
 	case readOnlyWarm, busy, corruptCache, insecure:
-		if err := copyFile(c.reporter, cacheImage, privateMode, false); err != nil {
+		if err := copyFile(c.reporterForLineage(lineage), cacheImage, privateMode, false); err != nil {
 			return err
 		}
 	case corruptPayload, corruptDictionary:

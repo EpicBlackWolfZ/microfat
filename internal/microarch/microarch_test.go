@@ -1318,3 +1318,37 @@ func TestSelectVariantForHost_ArchAliases(t *testing.T) {
 		t.Errorf("expected %s, got %v (err: %v)", ARM64v8_0, res.SelectedVariant, err)
 	}
 }
+
+func TestTierSatisfies(t *testing.T) {
+	t.Parallel()
+	cases := []struct {
+		name     string
+		arch     string
+		required string
+		target   string
+		want     bool
+	}{
+		{"amd64 v1 satisfies v3", ArchAMD64, "v1", "v3", true},
+		{"amd64 alias x86_64 v2 satisfies v4", "x86_64", "amd64_v2", "v4", true},
+		{"amd64 v3 does not satisfy v1", ArchAMD64, "v3", "v1", false},
+		{"amd64 v3 satisfies v3", ArchAMD64, "v3", "v3", true},
+		{"arm64 v8.0 satisfies v9.0", ArchARM64, ARM64v8_0, ARM64v9_0, true},
+		{"arm64 v8.5 satisfies v8.6", "aarch64", ARM64v8_5, ARM64v8_6, true},
+		{"arm64 v8.5 satisfies v9.0", ArchARM64, ARM64v8_5, ARM64v9_0, true},
+		{"arm64 v8.6 does not satisfy v9.0 (DAG branch)", ArchARM64, ARM64v8_6, ARM64v9_0, false},
+		{"arm64 v9.0 does not satisfy v8.6 (DAG branch)", ArchARM64, ARM64v9_0, ARM64v8_6, false},
+		{"arm64 v8.6 satisfies v9.1 (DAG merge)", ArchARM64, ARM64v8_6, ARM64v9_1, true},
+		{"arm64 v9.0 satisfies v9.1", ArchARM64, ARM64v9_0, ARM64v9_1, true},
+		{"unknown required tier rejected", ArchAMD64, "unknown_tier", "v1", false},
+		{"unknown target tier rejected", ArchARM64, ARM64v8_0, "unknown_tier", false},
+		{"unsupported arch rejected", "mips64", "v1", "v1", false},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			if got := TierSatisfies(tc.arch, tc.required, tc.target); got != tc.want {
+				t.Fatalf("TierSatisfies(%q, %q, %q) = %v, want %v", tc.arch, tc.required, tc.target, got, tc.want)
+			}
+		})
+	}
+}

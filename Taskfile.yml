@@ -537,11 +537,7 @@ tasks:
     cmds:
     - |-
       {{.TASK_ENV}}
-      for module in examples/runtimeinfo/prometheus examples/runtimeinfo/opentelemetry; do
-        (cd "$module" && "$GO" mod tidy -diff && "$GO" mod verify && "$GO" test -race ./...)
-      done
-      (cd examples/runtimeinfo/prometheus && "$GO" run . -once >/dev/null)
-      (cd examples/runtimeinfo/opentelemetry && "$GO" run . >/dev/null)
+      "$GO" run ./internal/cmd/runtimeinfo-examples -go "$GO"
   lint-shell:
     desc: Run pinned ShellCheck on all tracked shell scripts
     preconditions:
@@ -570,6 +566,9 @@ tasks:
     - |-
       {{.TASK_ENV}}
       "$GO" mod tidy
+      for module in examples/runtimeinfo/prometheus examples/runtimeinfo/opentelemetry; do
+        (cd "$module" && "$GO" mod tidy && "$GO" mod verify)
+      done
     - |-
       {{.TASK_ENV}}
       "$GO" mod verify

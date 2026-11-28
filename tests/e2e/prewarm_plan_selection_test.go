@@ -24,7 +24,8 @@ func TestPrewarmPlanForeignSelectionAndDeduplication(t *testing.T) {
 	require.NoError(t, compileBinary(stubPackagePath, foreignStub, buildEnv))
 	require.NoError(t, compileBinary(goldenAppPkg, payload, buildEnv))
 	fat := filepath.Join(dir, "foreign.fat")
-	output, err := runCacheCheck(t, nil, cliPath, "pack", "--arch", arch, "--stub", foreignStub,
+	// Deliberately reuse one baseline payload binary under two levels to test SHA-256 prewarm plan deduplication.
+	output, err := runCacheCheck(t, nil, cliPath, "pack", "--skip-elf-validation", "--arch", arch, "--stub", foreignStub,
 		"-v", levels[0]+"="+payload, "-v", levels[1]+"="+payload, "-o", fat)
 	require.NoError(t, err, string(output))
 	data, err := os.ReadFile(payload)

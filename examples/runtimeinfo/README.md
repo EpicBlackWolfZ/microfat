@@ -101,7 +101,10 @@ go test -race ./...
 
 Then smoke-run `go run . -once` for Prometheus and
 `go run . -timeout 5s` for OpenTelemetry. The repository's root `go test ./...`
-does not traverse nested modules; CI must execute these commands separately.
+does not traverse nested modules; CI executes `task test-runtimeinfo-examples`,
+which runs the verification helper ([`internal/cmd/runtimeinfo-examples`](../../internal/cmd/runtimeinfo-examples))
+so root `go.mod` updates do not break checks over unused transitive test-closure
+checksums while `task tidy` keeps both example modules synchronized.
 
 Direct SDK pins are from the official releases:
 [Prometheus client v1.25.0](https://github.com/prometheus/client_golang/releases/tag/v1.25.0)

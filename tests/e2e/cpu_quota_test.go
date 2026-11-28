@@ -59,15 +59,16 @@ func cpuQuotaProducts(t *testing.T) (string, string, map[string]string) {
 	t.Helper()
 	dir := t.TempDir()
 	reporter, autoload := filepath.Join(dir, "reporter"), filepath.Join(dir, "autoload")
-	require.NoError(t, compileBinary(cpuQuotaFixture, reporter, []string{envStatic}))
-	require.NoError(t, compileBinaryWithFlags(cpuQuotaFixture, autoload, []string{envStatic}, "-tags=cpuquota_autoload"))
+	baselineEnv := []string{envStatic, envBaselineAMD64, "GOARM64=" + manifestARM64Base}
+	require.NoError(t, compileBinary(cpuQuotaFixture, reporter, baselineEnv))
+	require.NoError(t, compileBinaryWithFlags(cpuQuotaFixture, autoload, baselineEnv, "-tags=cpuquota_autoload"))
 	full, minimal := filepath.Join(dir, "microfat-stub"), filepath.Join(dir, "microfat-stub-minimal")
-	require.NoError(t, compileBinaryWithFlags(stubPackagePath, full, []string{envStatic}, "-tags="))
-	require.NoError(t, compileBinaryWithFlags(stubPackagePath, minimal, []string{envStatic}, "-tags=minimal"))
+	require.NoError(t, compileBinaryWithFlags(stubPackagePath, full, baselineEnv, "-tags="))
+	require.NoError(t, compileBinaryWithFlags(stubPackagePath, minimal, baselineEnv, "-tags=minimal"))
 	fat := make(map[string]string)
 	for profile, stub := range map[string]string{launcherFullProfile: full, launcherMinimalProfile: minimal} {
 		fat[profile] = filepath.Join(dir, "quota-"+profile+".fat")
-		require.NoError(t, packBinary(cliPath, stub, "cpu-quota", fat[profile], map[string]string{currentHostLevel: reporter}))
+		require.NoError(t, packBinary(cliPath, stub, "cpu-quota", fat[profile], map[string]string{baselineHostLevel(): reporter}))
 	}
 	return reporter, autoload, fat
 }

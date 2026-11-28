@@ -38,7 +38,7 @@ func TestLauncherLifecycleOptionRouting(t *testing.T) {
 			require.NoError(t, compileBinaryWithFlags(stubPackagePath, stub, stubEnv, profile.tags, "-ldflags=-s -w"))
 			fat := filepath.Join(profileDir, "argv.fat")
 			require.NoError(t, packBinary(cliPath, stub, "lifecycle-routing", fat,
-				map[string]string{currentHostLevel: payload}))
+				map[string]string{baselineHostLevel(): payload}))
 
 			t.Run("PayloadArguments", func(t *testing.T) {
 				t.Parallel()

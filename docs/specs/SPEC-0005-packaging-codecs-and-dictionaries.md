@@ -4,7 +4,7 @@
 - **Status**: Normative
 - **Date**: 2026-11-28
 - **Related ADRs**: [`ADR-0001`](../design/adr-0001-formal-verification-and-v3-lab.md), [`ADR-0002`](../adr/ADR-0002-format-v2-compact-binary-index-and-v1-removal.md), [`ADR-0006`](../adr/ADR-0006-compression-engine-codec-policy-and-shared-dictionaries.md)
-- **Related Issues**: [#410](https://github.com/EpicBlackWolfZ/microfat/issues/410), [#423](https://github.com/EpicBlackWolfZ/microfat/issues/423), [#527](https://github.com/EpicBlackWolfZ/microfat/issues/527), [#528](https://github.com/EpicBlackWolfZ/microfat/issues/528)
+- **Related Issues**: [#410](https://github.com/EpicBlackWolfZ/microfat/issues/410), [#423](https://github.com/EpicBlackWolfZ/microfat/issues/423), [#518](https://github.com/EpicBlackWolfZ/microfat/issues/518), [#527](https://github.com/EpicBlackWolfZ/microfat/issues/527), [#528](https://github.com/EpicBlackWolfZ/microfat/issues/528)
 - **Verified By**: [`internal/pack`](../../internal/pack/pack_test.go), [`internal/codec`](../../internal/codec/codec_test.go), [`formal/lean/Microfat/ElfFilter.lean`](../../formal/lean/Microfat/ElfFilter.lean), [`tests/e2e/abi_consistency_e2e_test.go`](../../tests/e2e/abi_consistency_e2e_test.go), `LAW-LEAN-04`, `LAW-KANI-04`, `LAW-PACK-01`, `LAW-SMT-04`
 
 The key words "MUST", "MUST NOT", "REQUIRED", "SHALL", "SHALL NOT", "SHOULD", "SHOULD NOT", "RECOMMENDED", "MAY", and "OPTIONAL" in this document are to be interpreted as described in RFC 2119.
@@ -15,7 +15,7 @@ This specification defines input binary validation, compression codec resolution
 
 ## Normative Requirements
 
-- `REQ-0005-01`: Before writing any container output, `pack` SHALL inspect every variant binary via bounded `ReaderAt` ELF validation, asserting matching target OS/architecture across the stub and all variants, valid normalized microarchitecture levels with zero duplicates, and fail-closed rejection of mismatched Go compiler/ABI metadata unless explicitly overridden per ABI policy.
+- `REQ-0005-01`: Before writing any container output, `pack` SHALL inspect every variant binary and the launcher stub via bounded `ReaderAt` ELF validation, asserting matching target OS/architecture (`GOOS`/`GOARCH`), exact Go `GOAMD64`/`GOARM64` variant tier matching, stub baseline compatibility `<= min(variants)` (respecting the ARM64 prerequisite DAG in [`internal/microarch`](../../internal/microarch/microarch.go)), `.note.microfat.stub` provenance checks for Rust stubs when present, valid normalized microarchitecture levels with zero duplicates, and fail-closed rejection of mismatched Go compiler/ABI metadata unless explicitly overridden, while continuing to accept third-party non-Go ELFs without `Go buildinf:` or stub notes (`#518`).
 - `REQ-0005-02`: Codec resolution SHALL support `zstd`, `lz4`, and `none` with explicit per-variant overrides taking precedence over global `--compression`, deterministic canonical ordering, and rejection of unknown codecs (`ErrUnsupportedCodec`).
 - `REQ-0005-03`: Both compression and decompression SHALL enforce `MaxPayloadSize` (2 GiB), `MaxZstdWindow` (`128 MiB`), exact `UncompressedSize` output byte caps (rejecting zip-bomb expansion cleanly with `ErrSizeMismatch`), and worker memory admission limits in [`internal/codec/admission.go`](../../internal/codec/admission.go).
 - `REQ-0005-04`: When shared dictionary compression is enabled with at least two compatible Zstd variants meeting minimum size thresholds, `pack` SHALL train a deterministic bounded Zstd dictionary (`<= 1 MiB`), record its `DictionaryOffset`, `DictionarySize`, `DictionaryID`, and lowercase SHA-256 checksum in the Format v2 index, and abort if runtime verification detects dictionary mismatch (`ErrDictionaryCorrupted`).
@@ -43,3 +43,7 @@ This specification defines input binary validation, compression codec resolution
 | `LAW-KANI-04` | Kani Rust ELF pre-filter round-trip proof | [`experiments/v3lab/rust-stub/src/elffilter.rs`](../../experiments/v3lab/rust-stub/src/elffilter.rs) | `task verify-kani` |
 | `LAW-PACK-01` | Pack segment offset & extent bounds | [`internal/pack/layout.go`](../../internal/pack/layout.go) | `task verify-pack-layout` |
 | `LAW-SMT-04` | Z3 `lz4_zstd_bounds.smt2` | [`formal/smt/lz4_zstd_bounds.smt2`](../../formal/smt/lz4_zstd_bounds.smt2) | `task verify-z3` |
+
+## Stub Provenance Note
+
+Rust launcher stubs MAY embed a bounded (`<= 4 KiB` segment) ELF `PT_NOTE` entry (section `.note.microfat.stub`) with note owner `MICROFAT` and `type = 1`. Its descriptor is UTF-8 `key=value` text lines (`stub_impl`, `profile`, `rustc_version`, `target_triple`, `baseline_tier`, `crate_version`, `commit`). When present, [`internal/pack`](../../internal/pack/tier_validation.go) validates `target_triple` and `baseline_tier` compatibility against `target_arch` and every embedded variant tier before packaging.
