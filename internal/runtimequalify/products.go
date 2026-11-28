@@ -132,13 +132,41 @@ func (c *controller) retainAuthentication() error {
 	return nil
 }
 
+const reporterSecondProduct = "reporter-second"
+
+func (c *controller) tierPair() (string, string) {
+	if c.summary.Architecture == arm64 {
+		return "v8.0", "v8.1"
+	}
+	return "v1", "v2"
+}
+
+func (c *controller) reporterForLineage(lineage Lineage) string {
+	_, second := c.tierPair()
+	if lineage.SelectedTier == second && c.reporterSecond != "" {
+		return c.reporterSecond
+	}
+	return c.reporter
+}
+
 func (c *controller) build(pkg, output, tags string) error {
+	return c.buildForTier(pkg, output, tags, "")
+}
+
+func (c *controller) buildForTier(pkg, output, tags, tier string) error {
 	args := []string{c.options.Go, "build", "-trimpath", "-ldflags=-s -w", "-o", output}
 	if tags != "" {
 		args = append(args, "-tags="+tags)
 	}
 	args = append(args, pkg)
 	env := map[string]string{"GOOS": "linux", "GOARCH": c.summary.Architecture, "CGO_ENABLED": "0", "GOAMD64": "v1", "GOARM64": "v8.0"}
+	if tier != "" {
+		if c.summary.Architecture == arm64 {
+			env["GOARM64"] = tier
+		} else {
+			env["GOAMD64"] = tier
+		}
+	}
 	_, err := c.runner.Run(args, env, true)
 	return err
 }
@@ -148,11 +176,16 @@ func (c *controller) buildHelpers() error {
 	if err := os.Mkdir(dir, privateMode); err != nil {
 		return err
 	}
-	c.helper, c.reporter = filepath.Join(dir, "mount-runner"), filepath.Join(dir, "reporter")
-	for _, helper := range []struct{ pkg, path string }{
-		{"./tests/e2e/testdata/mount_runner", c.helper}, {"./tests/e2e/testdata/mount_reporter", c.reporter},
+	_, second := c.tierPair()
+	c.helper = filepath.Join(dir, "mount-runner")
+	c.reporter = filepath.Join(dir, "reporter")
+	c.reporterSecond = filepath.Join(dir, reporterSecondProduct)
+	for _, helper := range []struct{ pkg, path, tier string }{
+		{"./tests/e2e/testdata/mount_runner", c.helper, ""},
+		{"./tests/e2e/testdata/mount_reporter", c.reporter, ""},
+		{"./tests/e2e/testdata/mount_reporter", c.reporterSecond, second},
 	} {
-		if err := c.build(helper.pkg, helper.path, ""); err != nil {
+		if err := c.buildForTier(helper.pkg, helper.path, "", helper.tier); err != nil {
 			return err
 		}
 		digest, err := releaseaudit.Digest(helper.path)
@@ -184,8 +217,34 @@ func (c *controller) pack(configuration Configuration) (Lineage, error) {
 	if configuration.Profile == Minimal {
 		stub += "-minimal"
 	}
-	lineage := Lineage{Bundle: filepath.Join(c.options.Output, configuration.Name()),
-		StubSHA256: c.summary.Products[stub], PayloadSHA256: c.summary.Products["reporter"]}
+	base, second := c.tierPair()
+	selectedTier := base
+	selectedPath := c.reporter
+	selectedKey := "reporter"
+	if configuration.Dictionary {
+		output, err := c.runner.Run([]string{filepath.Join(c.products, "microfat"), "detect", "--json"}, nil, true)
+		if err != nil {
+			return Lineage{}, err
+		}
+		var detected struct{ Arch, Level string }
+		if err := json.Unmarshal([]byte(output), &detected); err != nil {
+			return Lineage{}, err
+		}
+		if detected.Arch != c.summary.Architecture {
+			return Lineage{}, errors.New("candidate architecture mismatch")
+		}
+		if microarch.Rank(detected.Arch, detected.Level) >= microarch.Rank(detected.Arch, second) {
+			selectedTier = second
+			selectedPath = c.reporterSecond
+			selectedKey = reporterSecondProduct
+		}
+	}
+	lineage := Lineage{
+		Bundle:        filepath.Join(c.options.Output, configuration.Name()),
+		StubSHA256:    c.summary.Products[stub],
+		PayloadSHA256: c.summary.Products[selectedKey],
+		SelectedTier:  selectedTier,
+	}
 	if c.options.Input == Candidate {
 		contract, err := releasecheck.NewReleaseContract(c.options.Tag)
 		if err != nil {
@@ -194,37 +253,16 @@ func (c *controller) pack(configuration Configuration) (Lineage, error) {
 		lineage.Archive = contract.ExpectedArchives[c.summary.Architecture]
 		lineage.ArchiveSHA256 = c.summary.Assets[lineage.Archive]
 	}
-	stat, err := os.Stat(c.reporter)
+	stat, err := os.Stat(selectedPath)
 	if err != nil {
 		return lineage, err
 	}
 	lineage.PayloadSize = stat.Size()
-	base, second := "v1", "v2"
-	if c.summary.Architecture == arm64 {
-		base, second = "v8.0", "v8.1"
-	}
-	lineage.SelectedTier = base
-	if configuration.Dictionary {
-		output, err := c.runner.Run([]string{filepath.Join(c.products, "microfat"), "detect", "--json"}, nil, true)
-		if err != nil {
-			return lineage, err
-		}
-		var detected struct{ Arch, Level string }
-		if err := json.Unmarshal([]byte(output), &detected); err != nil {
-			return lineage, err
-		}
-		if detected.Arch != c.summary.Architecture {
-			return lineage, errors.New("candidate architecture mismatch")
-		}
-		if microarch.Rank(detected.Arch, detected.Level) >= microarch.Rank(detected.Arch, second) {
-			lineage.SelectedTier = second
-		}
-	}
 	lineage.Arguments = []string{filepath.Join(c.products, "microfat"), "pack", "--arch", c.summary.Architecture,
 		"--format-version", strconv.Itoa(configuration.Format), "--compression", configuration.Codec,
 		"--stub", filepath.Join(c.products, stub), "-v", base + "=" + c.reporter, "-o", lineage.Bundle}
 	if configuration.Dictionary {
-		lineage.Arguments = append(lineage.Arguments, "--dict", "-v", second+"="+c.reporter)
+		lineage.Arguments = append(lineage.Arguments, "--dict", "-v", second+"="+c.reporterSecond)
 	}
 	if _, err := c.runner.Run(lineage.Arguments, nil, true); err != nil {
 		return lineage, err

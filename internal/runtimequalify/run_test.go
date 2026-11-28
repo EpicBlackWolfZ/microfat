@@ -64,7 +64,15 @@ func (f *runtimeFake) execute(_ context.Context, spec process.Spec) (releaseaudi
 			break
 		}
 		require.Equal(f.t, "build", spec.Args[0])
-		require.NoError(f.t, os.WriteFile(flagValue(spec.Args, "-o"), []byte("fake "+spec.Args[len(spec.Args)-1]), privateMode))
+		outPath := flagValue(spec.Args, "-o")
+		if filepath.Base(outPath) == reporterSecondProduct {
+			if f.c.summary.Architecture == arm64 {
+				require.Contains(f.t, spec.Env, "GOARM64=v8.1")
+			} else {
+				require.Contains(f.t, spec.Env, "GOAMD64=v2")
+			}
+		}
+		require.NoError(f.t, os.WriteFile(outPath, []byte("fake "+filepath.Base(outPath)+" "+spec.Args[len(spec.Args)-1]), privateMode))
 	case "git":
 		switch spec.Args[0] {
 		case "rev-parse":
@@ -103,9 +111,6 @@ func fakeBundle(t *testing.T, args []string) {
 	t.Helper()
 	stub, err := os.ReadFile(flagValue(args, "--stub"))
 	require.NoError(t, err)
-	reporter := strings.SplitN(flagValue(args, "-v"), "=", 2)[1]
-	payload, err := os.ReadFile(reporter)
-	require.NoError(t, err)
 	var data bytes.Buffer
 	_, err = data.Write(stub)
 	require.NoError(t, err)
@@ -116,11 +121,22 @@ func fakeBundle(t *testing.T, args []string) {
 		require.NoError(t, err)
 		index.DictionarySHA256 = fmt.Sprintf("%x", sha256.Sum256([]byte("dict")))
 	}
-	index.Variants = []format.VariantEntry{{Level: strings.SplitN(flagValue(args, "-v"), "=", 2)[0], Offset: int64(data.Len()),
-		CompressedSize: int64(len(payload)), UncompressedSize: int64(len(payload)),
-		SHA256: fmt.Sprintf("%x", sha256.Sum256(payload)), Compression: "none"}}
-	_, err = data.Write(payload)
-	require.NoError(t, err)
+	for i := 0; i < len(args)-1; i++ {
+		if args[i] != "-v" {
+			continue
+		}
+		level, reporter, ok := strings.Cut(args[i+1], "=")
+		require.True(t, ok)
+		payload, err := os.ReadFile(reporter)
+		require.NoError(t, err)
+		index.Variants = append(index.Variants, format.VariantEntry{
+			Level: level, Offset: int64(data.Len()),
+			CompressedSize: int64(len(payload)), UncompressedSize: int64(len(payload)),
+			SHA256: fmt.Sprintf("%x", sha256.Sum256(payload)), Compression: "none",
+		})
+		_, err = data.Write(payload)
+		require.NoError(t, err)
+	}
 	version, err := strconv.Atoi(flagValue(args, "--format-version"))
 	require.NoError(t, err)
 	_, err = format.WriteIndexAndTrailerWithVersion(&data, &index, int64(data.Len()), version)
@@ -137,9 +153,15 @@ func (f *runtimeFake) observation(spec process.Spec) string {
 	item := f.c.summary.Expected[f.next]
 	f.next++
 	e := validEvidence(t, item)
-	hash := f.c.summary.Products["reporter"]
-	info, err := os.Stat(f.c.reporter)
-	require.NoError(t, err)
+	lineage := f.c.bundles[item.Configuration.Name()]
+	hash := lineage.PayloadSHA256
+	size := lineage.PayloadSize
+	if hash == "" {
+		hash = f.c.summary.Products["reporter"]
+		info, err := os.Stat(f.c.reporter)
+		require.NoError(t, err)
+		size = info.Size()
+	}
 	for i := range e.Result.Executions {
 		run := &e.Result.Executions[i]
 		if run.Stdout != "" && item.Scenario != policyControl && item.Scenario != distributedCLI {
@@ -152,8 +174,8 @@ func (f *runtimeFake) observation(spec process.Spec) string {
 			run.Stdout = jsonString(t, report)
 		}
 		run.Stderr = strings.ReplaceAll(run.Stderr, testHash, hash)
-		run.Stderr = strings.ReplaceAll(run.Stderr, `"selected_size_bytes":32`, fmt.Sprintf(`"selected_size_bytes":%d`, info.Size()))
-		tier := f.c.bundles[item.Configuration.Name()].SelectedTier
+		run.Stderr = strings.ReplaceAll(run.Stderr, `"selected_size_bytes":32`, fmt.Sprintf(`"selected_size_bytes":%d`, size))
+		tier := lineage.SelectedTier
 		run.Stderr = strings.ReplaceAll(run.Stderr, `"selected_variant":"v1"`, `"selected_variant":"`+tier+`"`)
 		for j := range run.PolicyEvents {
 			if run.PolicyEvents[j].Digest != "" {
@@ -164,7 +186,7 @@ func (f *runtimeFake) observation(spec process.Spec) string {
 	for i := range e.Result.CacheSnapshots {
 		for j := range e.Result.CacheSnapshots[i].Entries {
 			entry := &e.Result.CacheSnapshots[i].Entries[j]
-			entry.Name, entry.Digest, entry.Size, entry.UID = hash, hash, info.Size(), uint32(request.UID)
+			entry.Name, entry.Digest, entry.Size, entry.UID = hash, hash, size, uint32(request.UID)
 		}
 	}
 	return jsonString(t, e.Result)
