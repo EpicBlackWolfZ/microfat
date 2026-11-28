@@ -38,7 +38,7 @@ const (
 	defaultDirMode          = 0o750
 	pprofHeaderTimeoutSec   = 3
 	pprofReadHeaderTimeout  = pprofHeaderTimeoutSec * time.Second
-	sourceDateEpochEnv      = "SOURCE_DATE_EPOCH"
+	sourceDateEpochEnv      = pack.SourceDateEpochEnv
 	creationDateUnavailable = "unavailable"
 	flagNameFormatVersion   = "format-version"
 	// UTC RFC3339 dates have four-digit years, from 0000 through 9999.
@@ -357,8 +357,15 @@ func newTrimCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "trim <binary> [-o <output>] [--level <level>]",
 		Short: "Trim away unneeded variant payloads, keeping the launcher stub and selected variant",
-		Args:  cobra.ExactArgs(1),
+		Long: `Trim away unneeded variant payloads, keeping the launcher stub and selected variant.
+Set SOURCE_DATE_EPOCH to signed integer Unix seconds to supply reproducible creation metadata;
+when unset, trim preserves the source binary's creation timestamp.`,
+		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
+			epoch, err := sourceDateEpoch()
+			if err != nil {
+				return err
+			}
 			if cmd.Flags().Changed("output") {
 				if outputPath == "" {
 					return errors.New("destination output path cannot be empty")
@@ -451,7 +458,9 @@ func newTrimCmd() *cobra.Command {
 				},
 				Transform: func(staged *os.File) error {
 					var trimErr error
-					newIdx, trimErr = pack.TrimBinary(f, stat.Size(), targetLevel, staged)
+					newIdx, trimErr = pack.TrimBinaryWithOptions(
+						f, stat.Size(), targetLevel, staged, pack.TrimOptions{CreatedUnix: epoch},
+					)
 					return trimErr
 				},
 			})
@@ -528,16 +537,7 @@ func cmdWarnFunc(cmd *cobra.Command) func(string, ...any) {
 // sourceDateEpoch resolves the packaging epoch without modifying the environment
 // inherited by compiler and other build children.
 func sourceDateEpoch() (*int64, error) {
-	raw, present := os.LookupEnv(sourceDateEpochEnv)
-	if !present {
-		return nil, nil
-	}
-	epoch, err := strconv.ParseInt(raw, 10, 64)
-	if err != nil {
-		return nil, fmt.Errorf("invalid %s %q: expected signed ASCII base-10 integer Unix seconds in the int64 range; "+
-			"unset the variable to use the current time: %w", sourceDateEpochEnv, raw, err)
-	}
-	return &epoch, nil
+	return pack.ParseSourceDateEpoch()
 }
 
 func creationDate(epoch int64) string {

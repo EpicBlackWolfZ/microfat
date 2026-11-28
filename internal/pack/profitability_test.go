@@ -248,14 +248,15 @@ func TestDictProfitabilityNetPositiveAndUnprofitable(t *testing.T) {
 			stub, v1, v3 := incompressibleVariantPair(t)
 			variants := map[string]string{"v1": v1, "v3": v3}
 
-			sizeDefaultOpts := DefaultOptions()
-			sizeDefaultOpts.StubPath, sizeDefaultOpts.Variants, sizeDefaultOpts.CreatedUnix = stub, variants, &epoch
-			sizeDefaultOpts.FormatVersion, sizeDefaultOpts.Profile = version, codec.ProfileSize
-			sizeDefaultOpts.OutputPath = filepath.Join(t.TempDir(), "size-default")
-			defaultIdx, err := Pack(sizeDefaultOpts)
+			sizeForcedOpts := DefaultOptions()
+			sizeForcedOpts.StubPath, sizeForcedOpts.Variants, sizeForcedOpts.CreatedUnix = stub, variants, &epoch
+			sizeForcedOpts.FormatVersion, sizeForcedOpts.Profile = version, codec.ProfileSize
+			sizeForcedOpts.EnableDict = true
+			sizeForcedOpts.OutputPath = filepath.Join(t.TempDir(), "size-forced-dict")
+			forcedIdx, err := Pack(sizeForcedOpts)
 			require.NoError(t, err)
-			require.Positive(t, defaultIdx.DictionarySize)
-			defaultBytes, err := os.ReadFile(sizeDefaultOpts.OutputPath)
+			require.Positive(t, forcedIdx.DictionarySize)
+			forcedBytes, err := os.ReadFile(sizeForcedOpts.OutputPath)
 			require.NoError(t, err)
 
 			noDictControl := DefaultOptions()
@@ -267,10 +268,22 @@ func TestDictProfitabilityNetPositiveAndUnprofitable(t *testing.T) {
 			require.NoError(t, err)
 			noDictBytes, err := os.ReadFile(noDictControl.OutputPath)
 			require.NoError(t, err)
-			require.Less(t, len(noDictBytes), len(defaultBytes), "fixture must be unprofitable with automatic dictionary")
+			require.Less(t, len(noDictBytes), len(forcedBytes), "fixture must be unprofitable with forced dictionary")
+
+			// Under #519, --profile size gates automatic dictionary candidates on profitability.
+			sizeAutoOutDir := t.TempDir()
+			sizeAutoOpts := sizeForcedOpts
+			sizeAutoOpts.EnableDict = false
+			sizeAutoOpts.OutputPath = filepath.Join(sizeAutoOutDir, "size-default")
+			sizeAutoIdx, err := Pack(sizeAutoOpts)
+			require.NoError(t, err)
+			assert.Zero(t, sizeAutoIdx.DictionarySize)
+			sizeAutoBytes, err := os.ReadFile(sizeAutoOpts.OutputPath)
+			require.NoError(t, err)
+			assert.Equal(t, noDictBytes, sizeAutoBytes, "--profile size must omit unprofitable automatic dictionary")
 
 			outDir := t.TempDir()
-			profOpts := sizeDefaultOpts
+			profOpts := sizeAutoOpts
 			profOpts.DictProfitable = true
 			profOpts.OutputPath = filepath.Join(outDir, "size-profitable")
 			profIdx, err := Pack(profOpts)

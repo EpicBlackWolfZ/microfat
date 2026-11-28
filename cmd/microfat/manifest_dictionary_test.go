@@ -20,6 +20,8 @@ import (
 const (
 	subcmdPack    = "pack"
 	subcmdPgoPack = "pgo-pack"
+	flagDict      = "--dict"
+	flagVariant   = "--variant"
 )
 
 func TestManifestDictionaryPrecedence(t *testing.T) {
@@ -104,13 +106,13 @@ func TestDictionaryProfitabilityCLIFlagsAndDirectPack(t *testing.T) {
 			var out bytes.Buffer
 			cmd.SetOut(&out)
 			cmd.SetErr(&out)
-			cmd.SetArgs([]string{subcmd, "--dict", "--dict-profitable"})
+			cmd.SetArgs([]string{subcmd, flagDict, "--dict-profitable"})
 			err := cmd.Execute()
 			require.ErrorIs(t, err, pack.ErrConflictingDictOptions)
 		}
 	})
 
-	t.Run("direct pack --dict-profitable omits unprofitable dictionary", func(t *testing.T) {
+	t.Run("direct pack --profile size and --dict-profitable omit unprofitable dictionary", func(t *testing.T) {
 		t.Parallel()
 		const noiseLen = 16 * 1024
 		dir := t.TempDir()
@@ -130,6 +132,18 @@ func TestDictionaryProfitabilityCLIFlagsAndDirectPack(t *testing.T) {
 		v1 := makeVariant("v1")
 		v3 := makeVariant("v3")
 
+		forcedOut := filepath.Join(dir, "size-forced-dict")
+		cmdForced := newRootCmd()
+		var outForced bytes.Buffer
+		cmdForced.SetOut(&outForced)
+		cmdForced.SetErr(&outForced)
+		cmdForced.SetArgs([]string{
+			subcmdPack, flagStub, stubPath, flagOutput, forcedOut,
+			flagProfile, codec.ProfileSize, flagDict, flagSkipELF,
+			flagVariant, "v1=" + v1, flagVariant, "v3=" + v3,
+		})
+		require.NoError(t, cmdForced.Execute(), outForced.String())
+
 		defaultOut := filepath.Join(dir, "size-default")
 		cmdDefault := newRootCmd()
 		var outDefault bytes.Buffer
@@ -138,7 +152,7 @@ func TestDictionaryProfitabilityCLIFlagsAndDirectPack(t *testing.T) {
 		cmdDefault.SetArgs([]string{
 			subcmdPack, flagStub, stubPath, flagOutput, defaultOut,
 			flagProfile, codec.ProfileSize, flagSkipELF,
-			"--variant", "v1=" + v1, "--variant", "v3=" + v3,
+			flagVariant, "v1=" + v1, flagVariant, "v3=" + v3,
 		})
 		require.NoError(t, cmdDefault.Execute(), outDefault.String())
 
@@ -150,9 +164,18 @@ func TestDictionaryProfitabilityCLIFlagsAndDirectPack(t *testing.T) {
 		cmdProf.SetArgs([]string{
 			subcmdPack, flagStub, stubPath, flagOutput, profOut,
 			flagProfile, codec.ProfileSize, "--dict-profitable", flagSkipELF,
-			"--variant", "v1=" + v1, "--variant", "v3=" + v3,
+			flagVariant, "v1=" + v1, flagVariant, "v3=" + v3,
 		})
 		require.NoError(t, cmdProf.Execute(), outProf.String())
+
+		fForced, err := os.Open(forcedOut)
+		require.NoError(t, err)
+		defer fForced.Close()
+		sForced, err := fForced.Stat()
+		require.NoError(t, err)
+		idxForced, err := format.ReadTrailerAndIndex(fForced, sForced.Size())
+		require.NoError(t, err)
+		assert.Positive(t, idxForced.DictionarySize)
 
 		fDef, err := os.Open(defaultOut)
 		require.NoError(t, err)
@@ -161,7 +184,8 @@ func TestDictionaryProfitabilityCLIFlagsAndDirectPack(t *testing.T) {
 		require.NoError(t, err)
 		idxDef, err := format.ReadTrailerAndIndex(fDef, sDef.Size())
 		require.NoError(t, err)
-		assert.Positive(t, idxDef.DictionarySize)
+		assert.Zero(t, idxDef.DictionarySize)
+		assert.Less(t, sDef.Size(), sForced.Size())
 
 		fProf, err := os.Open(profOut)
 		require.NoError(t, err)
@@ -171,6 +195,6 @@ func TestDictionaryProfitabilityCLIFlagsAndDirectPack(t *testing.T) {
 		idxProf, err := format.ReadTrailerAndIndex(fProf, sProf.Size())
 		require.NoError(t, err)
 		assert.Zero(t, idxProf.DictionarySize)
-		assert.Less(t, sProf.Size(), sDef.Size())
+		assert.Less(t, sProf.Size(), sForced.Size())
 	})
 }

@@ -482,12 +482,15 @@ frames are copied directly without re-encoding. Combining `--dict` and
 packaging; across scopes, an explicit CLI `--dict` overrides manifest
 `compression.dict_profitable`, and an explicit CLI `--dict-profitable` overrides
 manifest `compression.dict`.
-The root `size` profile attempts automatic dictionary training when at least two
-variants are supplied and at least one resolves to Zstandard. If every variant
-resolves to `none` or `lz4`, no dictionary is trained automatically. Automatic
-and profitability-gated training failures on degenerate samples emit a warning and
-fall back to independent frames; explicit `--dict` requests fail on training errors.
-Codec overrides leave dictionary settings in place, and explicit `--dict` requests
+The root `size` profile trains an automatic dictionary candidate when at least two
+variants are supplied and at least one resolves to Zstandard, and gates
+embedding on complete artifact bytes using the same profitability check as
+`--dict-profitable` so `--profile size` never inflates output (pass `--dict` to
+force unconditional dictionary embedding). If every variant resolves to `none` or
+`lz4`, no dictionary is trained automatically. Automatic and profitability-gated
+training failures on degenerate samples emit a warning and fall back to
+independent frames; explicit `--dict` requests fail on training errors. Codec
+overrides leave dictionary settings in place, and explicit `--dict` requests
 retain dictionary metadata even when all variants use `none` or `lz4`.
 
 The following manifest fragment illustrates omitting algorithms while selecting profiles at root and variant scopes:
@@ -583,7 +586,7 @@ follow the same precedence contract above for `pgo-pack` and `pack --manifest`.
 
 ### `microfat trim <binary>`
 
-Trim unneeded microarchitecture variants from a fat binary, retaining the launcher stub, container auto-tuning, and the selected compatible level on disk.
+Trim unneeded microarchitecture variants from a fat binary, retaining the launcher stub, container auto-tuning, and the selected compatible level on disk. Set `SOURCE_DATE_EPOCH` to signed integer Unix seconds to override the trimmed container's creation timestamp reproducibly; when unset, `trim` preserves the source container's creation timestamp (`CreatedUnix`) for byte-for-byte determinism.
 
 ```bash
 # In-place trimming to host microarchitecture level (-50% disk footprint)

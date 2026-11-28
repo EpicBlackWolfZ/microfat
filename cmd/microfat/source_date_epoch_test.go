@@ -2,12 +2,16 @@ package main
 
 import (
 	"bytes"
+	"crypto/sha256"
 	"math"
 	"os"
 	"path/filepath"
 	"strconv"
 	"testing"
 
+	"github.com/EpicBlackWolfZ/microfat/internal/codec"
+	"github.com/EpicBlackWolfZ/microfat/internal/format"
+	"github.com/EpicBlackWolfZ/microfat/internal/pack"
 	"github.com/spf13/cobra"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -120,4 +124,77 @@ func TestCreationDate(t *testing.T) {
 			assert.Equal(t, tc.want, creationDate(tc.epoch))
 		})
 	}
+}
+
+func TestTrimSourceDateEpochAndPreservation(t *testing.T) {
+	dir := t.TempDir()
+	stub := filepath.Join(dir, "stub")
+	v1 := filepath.Join(dir, "v1")
+	v3 := filepath.Join(dir, "v3")
+	require.NoError(t, os.WriteFile(stub, []byte("stub-binary-bytes"), 0o755))
+	require.NoError(t, os.WriteFile(v1, []byte("v1-payload-bytes"), 0o755))
+	require.NoError(t, os.WriteFile(v3, []byte("v3-payload-bytes"), 0o755))
+
+	const sourceEpoch int64 = 1600000000
+	srcEpochPtr := sourceEpoch
+	fatPath := filepath.Join(dir, "source.fat")
+	_, err := pack.Pack(pack.Options{
+		StubPath:          stub,
+		OutputPath:        fatPath,
+		SkipELFValidation: true,
+		Compression:       codec.AlgorithmNone,
+		CreatedUnix:       &srcEpochPtr,
+		Variants:          map[string]string{"v1": v1, "v3": v3},
+	})
+	require.NoError(t, err)
+
+	t.Run("invalid SOURCE_DATE_EPOCH fails trim before reading or modifying files", func(t *testing.T) {
+		t.Setenv(sourceDateEpochEnv, "bad-epoch")
+		outPath := filepath.Join(dir, "unused-out")
+		cmd := newRootCmd()
+		cmd.SilenceUsage = true
+		cmd.SilenceErrors = true
+		cmd.SetArgs([]string{"trim", fatPath, flagLevel, "v3", "-o", outPath})
+		err := cmd.Execute()
+		require.ErrorContains(t, err, "invalid SOURCE_DATE_EPOCH")
+		assert.NoFileExists(t, outPath)
+	})
+
+	t.Run("unset SOURCE_DATE_EPOCH preserves source CreatedUnix", func(t *testing.T) {
+		t.Setenv(sourceDateEpochEnv, "")
+		require.NoError(t, os.Unsetenv(sourceDateEpochEnv))
+		outPath := filepath.Join(dir, "trimmed-preserved")
+		cmd := newRootCmd()
+		cmd.SetArgs([]string{"trim", fatPath, flagLevel, "v3", "-o", outPath})
+		require.NoError(t, cmd.Execute())
+
+		f, err := os.Open(outPath)
+		require.NoError(t, err)
+		defer f.Close()
+		st, err := f.Stat()
+		require.NoError(t, err)
+		idx, err := format.ReadTrailerAndIndex(f, st.Size())
+		require.NoError(t, err)
+		assert.Equal(t, sourceEpoch, idx.CreatedUnix)
+	})
+
+	t.Run("set SOURCE_DATE_EPOCH produces deterministic trimmed binaries", func(t *testing.T) {
+		t.Setenv(sourceDateEpochEnv, "1700000000")
+		out1 := filepath.Join(dir, "trimmed-sde-1")
+		out2 := filepath.Join(dir, "trimmed-sde-2")
+		for _, outPath := range []string{out1, out2} {
+			cmd := newRootCmd()
+			cmd.SetArgs([]string{"trim", fatPath, flagLevel, "v3", "-o", outPath})
+			require.NoError(t, cmd.Execute())
+		}
+		b1, err := os.ReadFile(out1)
+		require.NoError(t, err)
+		b2, err := os.ReadFile(out2)
+		require.NoError(t, err)
+		assert.Equal(t, sha256.Sum256(b1), sha256.Sum256(b2))
+
+		idx, err := format.ReadTrailerAndIndex(bytes.NewReader(b1), int64(len(b1)))
+		require.NoError(t, err)
+		assert.Equal(t, int64(1700000000), idx.CreatedUnix)
+	})
 }
