@@ -3,7 +3,9 @@
 //
 // Environment metadata is untrusted and may be absent, forged or stale. Neither
 // a payload digest nor an executable path proves origin or authorizes access.
-// Read does not inspect a fat binary, discover cgroups or resolve tuning plans.
+// Read does not inspect a fat binary, discover cgroups or resolve tuning plans;
+// ResolveVerifiedExecutable performs stdlib-only payload-to-container consistency
+// verification when locating the outer executable across native, memfd and cache dispatch.
 package runtimeinfo
 
 import (

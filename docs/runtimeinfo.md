@@ -29,7 +29,7 @@ normally have missing launcher hints and available runtime observations.
 export launcher metadata. No field is a certificate that microfat launched this
 process. In particular, a payload digest or original-executable hint is not an
 authentication, authorization or producer-identity proof. `OriginalExecutable`
-preserves the hint verbatim; use `runtimeinit.Executable` for the existing
+preserves the hint verbatim; use [`ResolveVerifiedExecutable`](#verified-outer-executable-resolution-resolveverifiedexecutable) when you need payload-to-container consistency across `memfd` and `cache` dispatch, or `runtimeinit.Executable` for the existing
 asset-resolution fallback behavior.
 
 ## Availability and parsing
@@ -113,6 +113,16 @@ diagnostic tuning previews.
 
 No time/duration, live cgroup limit, application identity, effective CPU policy,
 applied GC profile or measured heap is synthesized from the exported hints.
+
+## Verified outer executable resolution (`ResolveVerifiedExecutable`)
+
+Call `runtimeinfo.ResolveVerifiedExecutable()` (Go standard library only) when an embedded Go application needs the verified physical path of its outer `microfat` container across `native`, `memfd`, and `cache` execution:
+
+- **Native execution (`OriginNative`)**: When `/proc/self/exe` is neither a `memfd:` image nor inside a `microfat` cache directory, inherited `MICROFAT_*` environment variables (such as a `MICROFAT_ORIGINAL_EXE` inherited by a non-packed subprocess) are ignored and `ResolveVerifiedExecutable()` verifies and returns the process's physical native executable path.
+- **Dispatched execution (`OriginMemfd`, `OriginCache`)**: Hashes `/proc/self/exe` (bounded to `1 GiB`), parses the bounded 56-byte EOF trailer and Format v2 binary index of `MICROFAT_ORIGINAL_EXE` using non-blocking regular-file I/O, and verifies matching architecture, selected variant, byte size, and SHA-256 digest before returning `VerifiedExecutable`.
+
+> [!NOTE]
+> **Security boundary**: Matching running payload size and SHA-256 against the outer fat binary's index establishes container-to-payload consistency for discovery. It does **not** authenticate a publisher, verify cryptographic signatures, or authorize privileged operations.
 
 ## Observability recipes
 

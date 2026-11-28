@@ -14,4 +14,7 @@ func ExampleRead() {
 	if snapshot.Observed.GOMAXPROCS.Status == runtimeinfo.StatusPresent {
 		fmt.Printf("observed GOMAXPROCS: %d\n", snapshot.Observed.GOMAXPROCS.Value)
 	}
+	if verified, err := runtimeinfo.ResolveVerifiedExecutable(); err == nil {
+		fmt.Printf("verified outer executable: %s (%s)\n", verified.Path, verified.Origin)
+	}
 }

@@ -13,12 +13,17 @@ import (
 )
 
 const (
-	testDigest       = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
-	testGCPercent    = "75"
-	testHostArchKey  = "MICROFAT_HOST_ARCH"
-	testExecModeKey  = "MICROFAT_EXEC_MODE"
-	testDigestKey    = "MICROFAT_SELECTED_SHA256"
-	testGCProfileKey = "MICROFAT_CGROUP_GC_PROFILE"
+	testDigest             = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+	testGCPercent          = "75"
+	testHostArchKey        = "MICROFAT_HOST_ARCH"
+	testExecModeKey        = "MICROFAT_EXEC_MODE"
+	testDigestKey          = "MICROFAT_SELECTED_SHA256"
+	testGCProfileKey       = "MICROFAT_CGROUP_GC_PROFILE"
+	testLinuxOS            = "linux"
+	testOrigExeKey         = "MICROFAT_ORIGINAL_EXE"
+	testDispatchModeKey    = "MICROFAT_DISPATCH_MODE"
+	testSelectedVariantKey = "MICROFAT_SELECTED_VARIANT"
+	testSelectedSizeKey    = "MICROFAT_SELECTED_SIZE"
 )
 
 func lookupMap(values map[string]string) lookupEnv {
@@ -35,14 +40,14 @@ func presentField[T any](value T, raw, source string) Field[T] {
 func TestLauncherContract(t *testing.T) {
 	t.Parallel()
 	values := map[string]string{
-		"MICROFAT_SELECTED_VARIANT":             "v3",
+		testSelectedVariantKey:                  "v3",
 		testHostArchKey:                         "amd64",
 		"MICROFAT_HOST_LEVEL":                   "v4",
 		testExecModeKey:                         "memfd",
-		"MICROFAT_DISPATCH_MODE":                "cache",
+		testDispatchModeKey:                     "cache",
 		testDigestKey:                           strings.ToUpper(testDigest),
-		"MICROFAT_SELECTED_SIZE":                "7389447",
-		"MICROFAT_ORIGINAL_EXE":                 "/opt/my app/bin/app ",
+		testSelectedSizeKey:                     "7389447",
+		testOrigExeKey:                          "/opt/my app/bin/app ",
 		"MICROFAT_POLICY_APPLIED":               "safe_avx512",
 		"MICROFAT_OVERRIDE_REASON":              "Intel Skylake-X downclock protection",
 		"MICROFAT_CGROUP_VERSION":               "2",
