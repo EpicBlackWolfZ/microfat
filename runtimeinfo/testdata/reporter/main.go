@@ -6,6 +6,7 @@ import (
 	"flag"
 	"fmt"
 	"os"
+	"os/exec"
 	"runtime"
 	"runtime/debug"
 	"strings"
@@ -32,6 +33,8 @@ func run() error {
 	memoryLimit := flags.Int64("memory-limit", -1, "set the running Go memory limit in bytes")
 	maxProcs := flags.Int("maxprocs", 0, "set the running Go scheduler parallelism")
 	gcPercent := flags.Int("gc-percent", unsetGCPercent, "set the Go GC percentage (-1 disables its percentage trigger)")
+	resolveExe := flags.Bool("resolve-executable", false, "resolve and print verified outer executable status")
+	spawnChild := flags.String("spawn-child", "", "spawn a native child reporter with inherited environment")
 	if err := flags.Parse(os.Args[1:]); err != nil {
 		return err
 	}
@@ -43,6 +46,24 @@ func run() error {
 		if err := os.Setenv(key, raw); err != nil {
 			return err
 		}
+	}
+	if *spawnChild != "" {
+		// #nosec G204 -- test fixture spawns test-supplied reporter path
+		cmd := exec.Command(*spawnChild, "-resolve-executable")
+		cmd.Stdout = os.Stdout
+		cmd.Stderr = os.Stderr
+		return cmd.Run()
+	}
+	if *resolveExe {
+		resolved, err := runtimeinfo.ResolveVerifiedExecutable()
+		resp := struct {
+			Verified runtimeinfo.VerifiedExecutable `json:"verified"`
+			Error    string                         `json:"error,omitempty"`
+		}{Verified: resolved}
+		if err != nil {
+			resp.Error = err.Error()
+		}
+		return json.NewEncoder(os.Stdout).Encode(resp)
 	}
 	if *memoryLimit >= 0 {
 		debug.SetMemoryLimit(*memoryLimit)

@@ -238,3 +238,108 @@ func TestRuntimeInfoAutoModeReportsPolicyAndRealizedDispatch(t *testing.T) {
 		})
 	}
 }
+
+type resolveExecutableResponse struct {
+	Verified runtimeinfo.VerifiedExecutable `json:"verified"`
+	Error    string                         `json:"error,omitempty"`
+}
+
+func runResolveExecutableReporter(t *testing.T, path string, env []string, args ...string) resolveExecutableResponse {
+	t.Helper()
+	const resolveTimeout = 10 * time.Second
+	ctx, cancel := context.WithTimeout(context.Background(), resolveTimeout)
+	defer cancel()
+	var stdout, stderr bytes.Buffer
+	err := runFixtureCommand(func() *exec.Cmd {
+		cmd := exec.CommandContext(ctx, path, append([]string{"-resolve-executable"}, args...)...)
+		cmd.Env = env
+		cmd.Stdout, cmd.Stderr = &stdout, &stderr
+		return cmd
+	})
+	require.NoError(t, ctx.Err(), "resolve-executable reporter blocked: %s", stderr.String())
+	require.NoError(t, err, "resolve-executable reporter failed: %s", stderr.String())
+	var resp resolveExecutableResponse
+	require.NoError(t, json.Unmarshal(stdout.Bytes(), &resp), "stdout=%s", stdout.String())
+	return resp
+}
+
+func TestRuntimeInfoResolveVerifiedExecutable(t *testing.T) {
+	t.Parallel()
+	reporter, fat := runtimeInfoProducts(t)
+	reporterPhys, err := filepath.EvalSymlinks(reporter)
+	require.NoError(t, err)
+	memfdEnv := "MICROFAT_EXEC_MODE=" + execModeMemfd
+
+	for _, profile := range []string{launcherFullProfile, launcherMinimalProfile} {
+		t.Run(profile, func(t *testing.T) {
+			t.Parallel()
+			fatPhys, evalErr := filepath.EvalSymlinks(fat[profile])
+			require.NoError(t, evalErr)
+			cacheDir := filepath.Join(t.TempDir(), "cache")
+
+			memfdResp := runResolveExecutableReporter(t, fat[profile], stubInfoProcessEnvironment(cacheDir, memfdEnv))
+			require.Empty(t, memfdResp.Error)
+			assert.Equal(t, fatPhys, memfdResp.Verified.Path)
+			assert.Equal(t, runtimeinfo.OriginMemfd, memfdResp.Verified.Origin)
+			assert.NotEmpty(t, memfdResp.Verified.SelectedVariant)
+			assert.Len(t, memfdResp.Verified.PayloadSHA256, 64)
+			assert.Positive(t, memfdResp.Verified.PayloadSize)
+
+			cacheResp := runResolveExecutableReporter(t, fat[profile], stubInfoProcessEnvironment(cacheDir, envExecCache))
+			require.Empty(t, cacheResp.Error)
+			assert.Equal(t, fatPhys, cacheResp.Verified.Path)
+			assert.Equal(t, runtimeinfo.OriginCache, cacheResp.Verified.Origin)
+			assert.Equal(t, memfdResp.Verified.PayloadSHA256, cacheResp.Verified.PayloadSHA256)
+			assert.Equal(t, memfdResp.Verified.PayloadSize, cacheResp.Verified.PayloadSize)
+
+			autoWarmResp := runResolveExecutableReporter(t, fat[profile], stubInfoProcessEnvironment(cacheDir, "MICROFAT_EXEC_MODE=auto"))
+			require.Empty(t, autoWarmResp.Error)
+			assert.Equal(t, fatPhys, autoWarmResp.Verified.Path)
+			assert.Equal(t, runtimeinfo.OriginCache, autoWarmResp.Verified.Origin)
+		})
+	}
+
+	t.Run("NativeIgnoresSpoofedEnvAndUnrelatedChild", func(t *testing.T) {
+		t.Parallel()
+		spoofedEnv := append(stubInfoProcessEnvironment(t.TempDir()),
+			"MICROFAT_ORIGINAL_EXE="+fat[launcherFullProfile],
+			"MICROFAT_DISPATCH_MODE=memfd",
+			"MICROFAT_SELECTED_VARIANT=v1",
+		)
+		nativeResp := runResolveExecutableReporter(t, reporter, spoofedEnv)
+		require.Empty(t, nativeResp.Error)
+		assert.Equal(t, runtimeinfo.OriginNative, nativeResp.Verified.Origin)
+		assert.Equal(t, reporterPhys, nativeResp.Verified.Path)
+
+		const childTimeout = 10 * time.Second
+		ctx, cancel := context.WithTimeout(context.Background(), childTimeout)
+		defer cancel()
+		var out bytes.Buffer
+		var stderrBuf bytes.Buffer
+		err := runFixtureCommand(func() *exec.Cmd {
+			cmd := exec.CommandContext(ctx, fat[launcherFullProfile], "-spawn-child", reporter)
+			cmd.Env = stubInfoProcessEnvironment(t.TempDir(), memfdEnv)
+			cmd.Stdout, cmd.Stderr = &out, &stderrBuf
+			return cmd
+		})
+		require.NoError(t, ctx.Err(), "spawn child timed out: %s", stderrBuf.String())
+		require.NoError(t, err, "spawn child failed: %s", stderrBuf.String())
+		var childResp resolveExecutableResponse
+		require.NoError(t, json.Unmarshal(out.Bytes(), &childResp), "out=%s", out.String())
+		require.Empty(t, childResp.Error)
+		assert.Equal(t, runtimeinfo.OriginNative, childResp.Verified.Origin)
+		assert.Equal(t, reporterPhys, childResp.Verified.Path)
+	})
+
+	t.Run("TamperedOuterExecutableFailsClosed", func(t *testing.T) {
+		t.Parallel()
+		other := filepath.Join(t.TempDir(), "other")
+		require.NoError(t, os.WriteFile(other, []byte("not-a-container"), 0o600))
+		resp := runResolveExecutableReporter(t, fat[launcherFullProfile],
+			stubInfoProcessEnvironment(t.TempDir(), memfdEnv),
+			"-set-env", "MICROFAT_ORIGINAL_EXE="+other,
+		)
+		require.NotEmpty(t, resp.Error)
+		assert.Empty(t, resp.Verified.Path)
+	})
+}
