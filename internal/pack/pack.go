@@ -170,9 +170,13 @@ func sampleInput(path string, budget int) ([][]byte, error) {
 	return samples, nil
 }
 
+func isSizeProfile(profile string) bool {
+	return strings.EqualFold(strings.TrimSpace(profile), codec.ProfileSize)
+}
+
 func prepareSharedDictionary(opts *Options, levels []string) ([]byte, string, error) {
 	enableDict := opts.EnableDict
-	autoCandidate := opts.DictProfitable || strings.EqualFold(strings.TrimSpace(opts.Profile), codec.ProfileSize)
+	autoCandidate := opts.DictProfitable || isSizeProfile(opts.Profile)
 	if !enableDict && autoCandidate && len(levels) >= minVariantsForDict {
 		var err error
 		enableDict, err = hasDictionaryCapableVariant(opts, levels)
@@ -308,7 +312,8 @@ func Pack(opts Options) (*format.Index, error) {
 		Variants:    make([]format.VariantEntry, 0, len(levels)),
 	}
 
-	if opts.DictProfitable && len(dictBytes) > 0 {
+	useProfitableGate := !opts.EnableDict && (opts.DictProfitable || isSizeProfile(opts.Profile))
+	if useProfitableGate && len(dictBytes) > 0 {
 		return assembleAndFinalizeProfitableArtifact(
 			tmpFile, tmpPath, outDir, levels, &opts, currentOffset, idx, dictBytes, dictSHAHex,
 		)
@@ -593,9 +598,28 @@ func finalizeOutputFile(tmpFile *os.File, tmpPath, outputPath string, perms os.F
 	return nil
 }
 
+// TrimOptions configures optional metadata behavior for TrimBinaryWithOptions.
+type TrimOptions struct {
+	// CreatedUnix overrides the trimmed index creation timestamp when non-nil.
+	// When nil, TrimBinaryWithOptions preserves the source container's CreatedUnix.
+	CreatedUnix *int64
+}
+
 // TrimBinary extracts only the specified targetLevel variant, keeping the launcher stub intact,
 // and produces a single-variant trimmed fat binary written to out.
 func TrimBinary(r io.ReaderAt, totalSize int64, targetLevel string, out io.Writer) (*format.Index, error) {
+	return TrimBinaryWithOptions(r, totalSize, targetLevel, out, TrimOptions{})
+}
+
+// TrimBinaryWithOptions extracts only targetLevel and produces a single-variant trimmed fat binary
+// written to out, preserving source CreatedUnix unless opts.CreatedUnix overrides it.
+func TrimBinaryWithOptions(
+	r io.ReaderAt,
+	totalSize int64,
+	targetLevel string,
+	out io.Writer,
+	opts TrimOptions,
+) (*format.Index, error) {
 	idx, err := format.ReadTrailerAndIndex(r, totalSize)
 	if err != nil {
 		return nil, fmt.Errorf("reading index: %w", err)
@@ -643,12 +667,17 @@ func TrimBinary(r io.ReaderAt, totalSize int64, targetLevel string, out io.Write
 		return nil, varErr
 	}
 
+	createdUnix := idx.CreatedUnix
+	if opts.CreatedUnix != nil {
+		createdUnix = *opts.CreatedUnix
+	}
+
 	newIdx := &format.Index{
 		Version:     idx.Version,
 		AppName:     idx.AppName,
 		TargetOS:    idx.TargetOS,
 		TargetArch:  idx.TargetArch,
-		CreatedUnix: time.Now().Unix(),
+		CreatedUnix: createdUnix,
 		Variants: []format.VariantEntry{
 			{
 				Level:            selected.Level,

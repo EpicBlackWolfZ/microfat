@@ -2931,19 +2931,21 @@ func TestAutoDictionaryTrainingDiagnostics(t *testing.T) {
 		}
 	})
 
-	t.Run("ProfileSize with large repetitive variants succeeds silently with dictionary", func(t *testing.T) {
+	t.Run("ProfileSize with profitable shared variants succeeds silently with dictionary", func(t *testing.T) {
 		t.Parallel()
 
+		npStub, npVariants := netPositiveVariantSet(t)
 		var warnings []string
 		outPath := filepath.Join(tempDir, "out_size_large.fat")
 		opts := Options{
-			StubPath:          stubPath,
+			StubPath:          npStub,
 			OutputPath:        outPath,
 			AppName:           "size-large-app",
 			TargetOS:          testOSLinux,
 			TargetArch:        testArchAMD64,
 			Profile:           codec.ProfileSize,
-			Variants:          map[string]string{"v1": largeVar1, "v3": largeVar3},
+			DictSize:          profitableDictTargetSize,
+			Variants:          npVariants,
 			SkipELFValidation: true,
 			WarnFunc: func(format string, args ...any) {
 				warnings = append(warnings, fmt.Sprintf(format, args...))

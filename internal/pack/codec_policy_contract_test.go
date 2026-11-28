@@ -62,12 +62,25 @@ func TestPackLatencyPolicyBoundary(t *testing.T) {
 func TestPackSizePolicyMatchedDictionaryControls(t *testing.T) {
 	t.Parallel()
 	const (
-		dictSize = 8 * 1024
-		bestSpec = codec.AlgorithmZstd + ":" + compressionBest
+		dictSize        = 8 * 1024
+		bestSpec        = codec.AlgorithmZstd + ":" + compressionBest
+		structuredCount = 400
 	)
-	input, payload := dictionaryContractInput(t)
-	variants := map[string]string{"v1": input, "v3": input}
-	samples, err := sampleVariantPayloads(variants, []string{"v1", "v3"})
+	stub, variants := netPositiveVariantSet(t)
+	var extra bytes.Buffer
+	for i := range structuredCount {
+		_, err := fmt.Fprintf(&extra, "runtime_metadata_symbol_entry_%04d_hash_%x\n", i, (i*43)^0xA5A5A5A5)
+		require.NoError(t, err)
+	}
+	for _, vPath := range variants {
+		data, readErr := os.ReadFile(vPath)
+		require.NoError(t, readErr)
+		require.NoError(t, os.WriteFile(vPath, append(data, extra.Bytes()...), defaultFileMode))
+	}
+	stubBytes, err := os.ReadFile(stub)
+	require.NoError(t, err)
+	levels := sortVariantLevels(variants, testArchAMD64)
+	samples, err := sampleVariantPayloads(variants, levels)
 	require.NoError(t, err)
 	// The trainer receives the raw setting, even though size resolves payload encoding to best.
 	expectedDictionary, err := codec.TrainDictionary(samples, dictSize, "")
@@ -80,7 +93,7 @@ func TestPackSizePolicyMatchedDictionaryControls(t *testing.T) {
 			t.Parallel()
 			epoch := reproducibleEpoch
 			opts := DefaultOptions()
-			opts.StubPath, opts.Variants, opts.CreatedUnix = input, variants, &epoch
+			opts.StubPath, opts.Variants, opts.CreatedUnix = stub, variants, &epoch
 			opts.FormatVersion, opts.DictSize = version, dictSize
 			opts.Profile, opts.OutputPath = codec.ProfileSize, filepath.Join(t.TempDir(), "automatic")
 			automatic := packReproducibleArtifact(t, opts, epoch, true)
@@ -99,12 +112,14 @@ func TestPackSizePolicyMatchedDictionaryControls(t *testing.T) {
 			withoutDictionary := packReproducibleArtifact(t, opts, epoch, false)
 			idx, err := format.ReadTrailerAndIndex(bytes.NewReader(withoutDictionary), int64(len(withoutDictionary)))
 			require.NoError(t, err)
-			assert.Equal(t, int64(len(payload)), idx.Variants[0].Offset, "no hidden dictionary bytes precede frames")
+			assert.Equal(t, int64(len(stubBytes)), idx.Variants[0].Offset, "no hidden dictionary bytes precede frames")
 			c, err := codec.Get(codec.AlgorithmZstd)
 			require.NoError(t, err)
-			var expectedFrame bytes.Buffer
-			require.NoError(t, c.Compress(&expectedFrame, payload, compressionBest))
 			for _, entry := range idx.Variants {
+				rawPayload, readErr := os.ReadFile(variants[entry.Level])
+				require.NoError(t, readErr)
+				var expectedFrame bytes.Buffer
+				require.NoError(t, c.Compress(&expectedFrame, rawPayload, compressionBest))
 				assert.Equal(t, codec.AlgorithmZstd, entry.Compression)
 				assert.Equal(t, expectedFrame.Bytes(), withoutDictionary[entry.Offset:entry.Offset+entry.CompressedSize])
 			}

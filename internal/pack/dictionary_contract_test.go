@@ -81,34 +81,36 @@ func TestPackAutomaticDictionaryEffectiveCodecs(t *testing.T) {
 			algorithms: []string{codec.AlgorithmNone, codec.AlgorithmLZ4}, levels: []string{"", testCompressionFastest},
 		},
 		{
-			name: "one zstd consumer remains",
+			name: "one zstd consumer remains (unprofitable single-consumer dict omitted)",
 			overrides: map[string]VariantCompressionOptions{
 				"v1": {Compression: codec.AlgorithmNone},
 			},
-			algorithms: []string{codec.AlgorithmNone, codec.AlgorithmZstd}, levels: []string{"", compressionBest}, wantDict: true,
+			algorithms: []string{codec.AlgorithmNone, codec.AlgorithmZstd}, levels: []string{"", compressionBest}, wantDict: false,
 		},
 		{
-			name: "root none overridden to zstd", rootAlgo: codec.AlgorithmNone,
+			name: "root none overridden to zstd (unprofitable single-consumer dict omitted)", rootAlgo: codec.AlgorithmNone,
 			overrides: map[string]VariantCompressionOptions{
 				"v3": {Compression: codec.AlgorithmZstd},
 			},
-			algorithms: []string{codec.AlgorithmNone, codec.AlgorithmZstd}, levels: []string{"", compressionBest}, wantDict: true,
+			algorithms: []string{codec.AlgorithmNone, codec.AlgorithmZstd}, levels: []string{"", compressionBest}, wantDict: false,
 		},
 		{
-			name: "root lz4 overridden to inline zstd", rootAlgo: codec.AlgorithmLZ4, rootLevel: compressionBest,
+			name:     "root lz4 overridden to inline zstd (unprofitable single-consumer dict omitted)",
+			rootAlgo: codec.AlgorithmLZ4, rootLevel: compressionBest,
 			overrides: map[string]VariantCompressionOptions{
 				"v1": {Level: testCompressionFastest}, "v3": {Compression: "zstd:fastest"},
 			},
 			algorithms: []string{codec.AlgorithmLZ4, codec.AlgorithmZstd},
-			levels:     []string{testCompressionFastest, testCompressionFastest}, wantDict: true,
+			levels:     []string{testCompressionFastest, testCompressionFastest}, wantDict: false,
 		},
 		{
-			name: "separate variant level outranks inline and root", rootAlgo: codec.AlgorithmNone, rootLevel: compressionBest,
+			name:     "separate variant level outranks inline and root (unprofitable single-consumer dict omitted)",
+			rootAlgo: codec.AlgorithmNone, rootLevel: compressionBest,
 			overrides: map[string]VariantCompressionOptions{
 				"v3": {Compression: "zstd:best", Level: testCompressionFastest},
 			},
 			algorithms: []string{codec.AlgorithmNone, codec.AlgorithmZstd},
-			levels:     []string{compressionBest, testCompressionFastest}, wantDict: true,
+			levels:     []string{compressionBest, testCompressionFastest}, wantDict: false,
 		},
 		{
 			name: "explicit dictionary retained for none", rootAlgo: codec.AlgorithmNone,
@@ -172,6 +174,27 @@ func TestPackAutomaticDictionaryEffectiveCodecs(t *testing.T) {
 			})
 		}
 	}
+
+	t.Run("profitable multi-variant size profile retains dict with one non-zstd override", func(t *testing.T) {
+		t.Parallel()
+		npStub, npVariants := netPositiveVariantSet(t)
+		opts := DefaultOptions()
+		opts.StubPath = npStub
+		opts.OutputPath = filepath.Join(t.TempDir(), "profitable-override.fat")
+		opts.Profile = codec.ProfileSize
+		opts.DictSize = profitableDictTargetSize
+		opts.Variants = npVariants
+		opts.VariantCompression = map[string]VariantCompressionOptions{
+			"v1": {Compression: codec.AlgorithmNone},
+		}
+		idx, err := Pack(opts)
+		require.NoError(t, err)
+		require.Positive(t, idx.DictionarySize)
+		require.Equal(t, codec.AlgorithmNone, idx.Variants[0].Compression)
+		for _, v := range idx.Variants[1:] {
+			require.Equal(t, codec.AlgorithmZstd, v.Compression)
+		}
+	})
 }
 
 func TestAutomaticDictionarySkipsTrainingWithoutConsumers(t *testing.T) {
