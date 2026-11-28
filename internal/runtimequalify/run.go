@@ -19,13 +19,14 @@ import (
 )
 
 type controller struct {
-	options  Options
-	runner   releaseaudit.Runner
-	summary  Summary
-	products string
-	reporter string
-	helper   string
-	bundles  map[string]Lineage
+	options        Options
+	runner         releaseaudit.Runner
+	summary        Summary
+	products       string
+	reporter       string
+	reporterSecond string
+	helper         string
+	bundles        map[string]Lineage
 }
 
 func WriteJSON(path string, value any) error {

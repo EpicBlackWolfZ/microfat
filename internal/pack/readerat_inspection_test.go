@@ -159,8 +159,8 @@ func TestReaderAtELFAndABIInspectionBoundedBytes(t *testing.T) {
 	elfFile, err := readExecutableELFReaderAt(spy, uint64(len(padded)))
 	require.NoError(t, err)
 	require.NoError(t, validateExecutableELF(elfFile, uint64(len(padded))))
-	require.NoError(t, validateELFPlatformReaderAt(spy, uint64(len(padded)), elfFile, testOSLinux))
-	require.NoError(t, validateELFPlatform(padded, elfFile, testOSLinux))
+	require.NoError(t, validateELFPlatformReaderAt(spy, uint64(len(padded)), elfFile, testOSLinux, testArchAMD64))
+	require.NoError(t, validateELFPlatform(padded, elfFile, testOSLinux, testArchAMD64))
 
 	repStream, err := InspectELFABIReaderAt(spy, uint64(len(padded)))
 	require.NoError(t, err)
@@ -212,7 +212,7 @@ func TestGoBuildInfoSlidingWindowBoundaries(t *testing.T) {
 			spy := &countingReaderAt{data: base}
 			elfFile, err := readExecutableELFReaderAt(spy, uint64(len(base)))
 			require.NoError(t, err)
-			err = validateELFPlatformReaderAt(spy, uint64(len(base)), elfFile, testOSLinux)
+			err = validateELFPlatformReaderAt(spy, uint64(len(base)), elfFile, testOSLinux, testArchAMD64)
 			if tc.wantErr {
 				require.Error(t, err)
 				assert.Contains(t, err.Error(), "GOOS")
@@ -346,7 +346,7 @@ func TestReaderAtFaultInjectionAcrossELFPlatformAndABI(t *testing.T) {
 		require.NoError(t, err)
 		for callIdx := 1; callIdx <= maxFaultCalls; callIdx++ {
 			fr := &failingReaderAt{data: sample, failAtCall: callIdx}
-			_ = validateELFPlatformReaderAt(fr, uint64(len(sample)), parsed, testOSLinux)
+			_ = validateELFPlatformReaderAt(fr, uint64(len(sample)), parsed, testOSLinux, testArchAMD64)
 		}
 	}
 }

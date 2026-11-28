@@ -434,3 +434,10 @@ func readTrailerAndIndex(t testing.TB, binPath string) (BinaryTrailer, *format.I
 
 	return bt, idx
 }
+
+func baselineHostLevel() string {
+	if currentHostArch == archARM64 {
+		return manifestARM64Base
+	}
+	return "v1"
+}

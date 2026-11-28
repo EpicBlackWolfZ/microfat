@@ -250,7 +250,7 @@ func ValidateSummary(s Summary) error {
 		s.Toolchain != "go version go"+microfat.GoVersion()+" linux/"+s.Architecture {
 		return errors.New("invalid runtime qualification identity or completion")
 	}
-	for _, name := range []string{"microfat", fullStub, minimalStub, "reporter", "mount-runner"} {
+	for _, name := range []string{"microfat", fullStub, minimalStub, "reporter", reporterSecondProduct, "mount-runner"} {
 		if !digestPattern.MatchString(s.Products[name]) {
 			return errors.New("missing product identity")
 		}
@@ -319,7 +319,11 @@ func validateLineage(s Summary, e Evidence) error {
 	if e.Case.Configuration.Profile == Minimal {
 		stub += "-minimal"
 	}
-	if e.Lineage.StubSHA256 != s.Products[stub] || e.Lineage.PayloadSHA256 != s.Products["reporter"] {
+	expectedPayload := s.Products["reporter"]
+	if e.Case.Configuration.Dictionary && e.Lineage.SelectedTier != "v1" && e.Lineage.SelectedTier != "v8.0" {
+		expectedPayload = s.Products[reporterSecondProduct]
+	}
+	if e.Lineage.StubSHA256 != s.Products[stub] || expectedPayload == "" || e.Lineage.PayloadSHA256 != expectedPayload {
 		return errors.New("derived fixture has different parents")
 	}
 	if s.Input == Candidate {

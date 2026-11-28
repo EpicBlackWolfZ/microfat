@@ -16,9 +16,10 @@ func TestDocumentedAssetResolution(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()
 	native := filepath.Join(dir, execModeNative)
-	require.NoError(t, compileBinary("../../runtimeinit/testdata/assets_app", native, nil))
+	baselineEnv := []string{envBaselineAMD64, "GOARM64=" + manifestARM64Base}
+	require.NoError(t, compileBinary("../../runtimeinit/testdata/assets_app", native, baselineEnv))
 	fat := filepath.Join(dir, "fat")
-	require.NoError(t, packBinary(cliPath, stubPath, "assets", fat, map[string]string{currentHostLevel: native}))
+	require.NoError(t, packBinary(cliPath, stubPath, "assets", fat, map[string]string{baselineHostLevel(): native}))
 	require.NoError(t, os.WriteFile(filepath.Join(dir, "config.yaml"), []byte("deployment assets"), privateFilePerm))
 	explicit := t.TempDir()
 	require.NoError(t, os.WriteFile(filepath.Join(explicit, "config.yaml"), []byte("explicit assets"), privateFilePerm))

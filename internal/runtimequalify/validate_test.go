@@ -136,7 +136,7 @@ func validSummary(t *testing.T) Summary {
 	s := Summary{Schema: Schema, Status: Pass, Input: Source, Architecture: amd64, Source: testSource, Kernel: "Linux x86_64",
 		PageSize: 4096, Toolchain: "go version go" + microfat.GoVersion() + " linux/amd64", Expected: Cases(),
 		Products: map[string]string{"microfat": testHash, fullStub: testHash, minimalStub: testHash,
-			"reporter": testHash, "mount-runner": testHash}}
+			"reporter": testHash, reporterSecondProduct: testHash, "mount-runner": testHash}}
 	for _, c := range s.Expected {
 		s.Results = append(s.Results, validEvidence(t, c))
 	}
@@ -316,4 +316,28 @@ func TestCandidateProvenance(t *testing.T) {
 			require.Error(t, ValidateCandidate(s), fmt.Sprint(s))
 		})
 	}
+}
+
+func TestValidateLineageSecondTierDictionary(t *testing.T) {
+	t.Parallel()
+	secondHash := strings.Repeat("d", 64)
+	s := Summary{
+		Architecture: amd64,
+		Products: map[string]string{
+			fullStub:              testHash,
+			"reporter":            testHash,
+			reporterSecondProduct: secondHash,
+		},
+	}
+	e := validEvidence(t, Case{Configuration: Configuration{Format: 2, Profile: Full, Codec: Zstd, Dictionary: true}})
+	e.Lineage.SelectedTier = "v2"
+	e.Lineage.PayloadSHA256 = secondHash
+	require.NoError(t, validateLineage(s, e))
+
+	e.Lineage.PayloadSHA256 = testHash
+	require.Error(t, validateLineage(s, e))
+
+	delete(s.Products, reporterSecondProduct)
+	e.Lineage.PayloadSHA256 = ""
+	require.Error(t, validateLineage(s, e))
 }

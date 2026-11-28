@@ -273,6 +273,12 @@ func Pack(opts Options) (*format.Index, error) {
 
 	levels := sortVariantLevels(opts.Variants, opts.TargetArch)
 
+	if !opts.SkipELFValidation {
+		if err := validateInputMicroarchTiers(&opts, levels); err != nil {
+			return nil, err
+		}
+	}
+
 	if err := validatePayloadABIs(&opts, levels); err != nil {
 		return nil, err
 	}
@@ -888,7 +894,7 @@ func ValidateELFBinary(path string, targetOS, targetArch string) error {
 	if err := validateExecutableELF(elfFile, unsignedSize); err != nil {
 		return fmt.Errorf("%w (%s): %w", ErrInvalidELF, path, err)
 	}
-	if err := validateELFPlatformReaderAt(f, unsignedSize, elfFile, osName); err != nil {
+	if err := validateELFPlatformReaderAt(f, unsignedSize, elfFile, osName, arch); err != nil {
 		return fmt.Errorf("%w (%s): %w", ErrInvalidELF, path, err)
 	}
 	return verifyBoundedReaderAtUnchanged(f, size, format.MaxPayloadSize)

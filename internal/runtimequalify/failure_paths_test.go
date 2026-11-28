@@ -248,6 +248,11 @@ func TestFixturePreparationAndDictionaryCorruption(t *testing.T) {
 		e := validEvidence(t, item)
 		e.Request.Root = t.TempDir()
 		c.reporter = filepath.Join(t.TempDir(), "absent")
+		c.reporterSecond = filepath.Join(t.TempDir(), "absent-second")
+		if scenario == readOnlyWarm {
+			_, second := c.tierPair()
+			e.Lineage.SelectedTier = second
+		}
 		require.Error(t, configureScenario(c, item, e.Lineage, &e.Request, "unused"))
 	}
 	for _, mode := range []string{"file", "readonly"} {

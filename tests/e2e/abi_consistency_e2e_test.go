@@ -174,15 +174,14 @@ func hostVariantLabels() (string, string) {
 func TestDirectPack_ABIMismatchRejectionAndPreservation(t *testing.T) {
 	t.Parallel()
 
+	v1Label, v2Label := hostVariantLabels()
 	dynamicELF := findHostDynamicELF(t)
-	staticELF, ok := goldenVariantBins[currentHostLevel]
-	require.True(t, ok, "golden static binary for current host level must exist")
+	staticELF, ok := goldenVariantBins[v1Label]
+	require.True(t, ok, "golden static binary for baseline level %s must exist", v1Label)
 
 	// R6: Prove which binary is static and which is dynamic through bounded metadata inspection
 	require.True(t, isDynamicELF(t, dynamicELF), "dynamic fixture must have PT_INTERP")
 	require.True(t, isStaticELF(t, staticELF), "static fixture must not have PT_INTERP")
-
-	v1Label, v2Label := hostVariantLabels()
 
 	dir := t.TempDir()
 	outFat := filepath.Join(dir, "app-mismatch.fat")
@@ -213,14 +212,13 @@ func TestDirectPack_ABIMismatchRejectionAndPreservation(t *testing.T) {
 func TestDirectPack_AllowMixedABIOverride(t *testing.T) {
 	t.Parallel()
 
+	v1Label, v2Label := hostVariantLabels()
 	dynamicELF := findHostDynamicELF(t)
-	staticELF, ok := goldenVariantBins[currentHostLevel]
-	require.True(t, ok, "golden static binary for current host level must exist")
+	staticELF, ok := goldenVariantBins[v1Label]
+	require.True(t, ok, "golden static binary for baseline level %s must exist", v1Label)
 
 	require.True(t, isDynamicELF(t, dynamicELF), "dynamic fixture must have PT_INTERP")
 	require.True(t, isStaticELF(t, staticELF), "static fixture must not have PT_INTERP")
-
-	v1Label, v2Label := hostVariantLabels()
 
 	dir := t.TempDir()
 	outFat := filepath.Join(dir, "app-allowed.fat")
