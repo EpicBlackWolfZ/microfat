@@ -99,7 +99,7 @@ jobs:
           export PATH="$tooling_path"
           task lint-rust vuln-rust test-rust coverage-rust test-rust-stub-e2e
           source .config/tool-versions.env
-          RUSTUP_TOOLCHAIN="${RUST_VERSION}" cargo build --manifest-path experiments/v3lab/rust-stub/Cargo.toml --release --target aarch64-unknown-linux-musl
+          RUSTUP_TOOLCHAIN="${RUST_VERSION}" cargo build --manifest-path rust/Cargo.toml --release --workspace --target aarch64-unknown-linux-musl
 
   kani:
     name: Kani Rust Core Verification

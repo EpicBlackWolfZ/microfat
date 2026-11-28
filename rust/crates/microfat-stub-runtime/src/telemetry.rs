@@ -1,0 +1,270 @@
+//! Diagnostic and fail-closed error reporting (`MICROFAT_DEBUG` / `MICROFAT_LOG=json`).
+
+use alloc::vec::Vec;
+use core::cmp;
+
+use microfat_stub_core::format::SelectedVariant;
+use microfat_stub_core::microarch::{highest_arm64_level_str, HostCaps};
+use microfat_stub_core::policy::{
+    encode_hex_sha256, format_u64_decimal, resolve_diag_mode_from, DiagMode,
+};
+
+use crate::cgroup_linux::CgroupLimits;
+use crate::env::{env_val_of, format_quota_2dec};
+use crate::io::{getenv_bytes, write_stderr};
+
+#[inline]
+pub fn resolve_diag_mode() -> DiagMode {
+    resolve_diag_mode_from(
+        getenv_bytes(b"MICROFAT_DEBUG\0"),
+        getenv_bytes(b"MICROFAT_LOG\0"),
+    )
+}
+
+pub fn monotonic_ns() -> u64 {
+    // SAFETY: `libc::timespec` is POD initialized by `clock_gettime`.
+    let mut ts: libc::timespec = unsafe { core::mem::zeroed() };
+    // SAFETY: `CLOCK_MONOTONIC` writes into valid stack `ts`.
+    if unsafe { libc::clock_gettime(libc::CLOCK_MONOTONIC, &mut ts) } != 0 {
+        return 0;
+    }
+    (ts.tv_sec.max(0) as u64)
+        .saturating_mul(1_000_000_000)
+        .saturating_add(ts.tv_nsec.max(0) as u64)
+}
+
+pub fn realtime_ns() -> i64 {
+    // SAFETY: `libc::timespec` is POD initialized by `clock_gettime`.
+    let mut ts: libc::timespec = unsafe { core::mem::zeroed() };
+    // SAFETY: `CLOCK_REALTIME` writes into valid stack `ts`.
+    if unsafe { libc::clock_gettime(libc::CLOCK_REALTIME, &mut ts) } != 0 {
+        return 1;
+    }
+    let ns = (ts.tv_sec.max(0) as i64)
+        .saturating_mul(1_000_000_000)
+        .saturating_add(ts.tv_nsec.max(0) as i64);
+    if ns <= 0 {
+        1
+    } else {
+        ns
+    }
+}
+
+pub fn push_json_escaped(out: &mut Vec<u8>, bytes: &[u8]) {
+    const HEX: &[u8; 16] = b"0123456789abcdef";
+    for &b in bytes {
+        match b {
+            b'"' => out.extend_from_slice(b"\\\""),
+            b'\\' => out.extend_from_slice(b"\\\\"),
+            b'\n' => out.extend_from_slice(b"\\n"),
+            b'\r' => out.extend_from_slice(b"\\r"),
+            b'\t' => out.extend_from_slice(b"\\t"),
+            0..=0x1f => {
+                out.extend_from_slice(b"\\u00");
+                out.push(HEX[(b >> 4) as usize]);
+                out.push(HEX[(b & 0x0f) as usize]);
+            }
+            _ => out.push(b),
+        }
+    }
+}
+
+pub fn fatal_privilege(detail: &str) -> ! {
+    write_stderr(b"[microfat] error: privilege-bearing launcher execution is unsupported: ");
+    write_stderr(detail.as_bytes());
+    write_stderr(b"\n");
+    // SAFETY: terminates process immediately with exit status 1.
+    unsafe { libc::_exit(1) }
+}
+
+pub fn emit_json_error(msg_bytes: &[u8]) {
+    let mut out = Vec::with_capacity(128 + msg_bytes.len());
+    out.extend_from_slice(b"[microfat] {\"event\":\"error\",\"timestamp_unix_nano\":");
+    let mut ts_buf = [0u8; 24];
+    let ts_dec = format_u64_decimal(realtime_ns() as u64, &mut ts_buf);
+    out.extend_from_slice(ts_dec);
+    out.extend_from_slice(b",\"stage\":\"launcher_main\",\"error\":\"");
+    push_json_escaped(&mut out, msg_bytes);
+    out.extend_from_slice(b"\"}\n");
+    write_stderr(&out);
+}
+
+pub fn fatal(msg: &str) -> ! {
+    if resolve_diag_mode() == DiagMode::Json {
+        emit_json_error(msg.as_bytes());
+    }
+    write_stderr(b"[microfat] error: ");
+    write_stderr(msg.as_bytes());
+    write_stderr(b"\n");
+    // SAFETY: terminates process immediately with exit status 1.
+    unsafe { libc::_exit(1) }
+}
+
+pub fn fatal_pair(prefix: &str, detail: &str) -> ! {
+    if resolve_diag_mode() == DiagMode::Json {
+        let mut combined = Vec::with_capacity(prefix.len() + 2 + detail.len());
+        combined.extend_from_slice(prefix.as_bytes());
+        combined.extend_from_slice(b": ");
+        combined.extend_from_slice(detail.as_bytes());
+        emit_json_error(&combined);
+    }
+    write_stderr(b"[microfat] error: ");
+    write_stderr(prefix.as_bytes());
+    write_stderr(b": ");
+    write_stderr(detail.as_bytes());
+    write_stderr(b"\n");
+    // SAFETY: terminates process immediately with exit status 1.
+    unsafe { libc::_exit(1) }
+}
+
+#[allow(clippy::too_many_arguments)]
+pub fn emit_dispatch_telemetry(
+    diag: DiagMode,
+    host: HostCaps,
+    variant: &SelectedVariant<'_>,
+    exec_mode_str: &[u8],
+    policy_applied: Option<&'static str>,
+    override_reason: Option<&[u8]>,
+    limits: Option<CgroupLimits>,
+    env_lines: &[Vec<u8>],
+    cold_extract: bool,
+    decomp_ns: u64,
+    total_ns: u64,
+) {
+    if diag == DiagMode::Off {
+        return;
+    }
+
+    let decomp_us: u64 = if cold_extract {
+        (decomp_ns / 1000).max(1)
+    } else {
+        0
+    };
+    let total_us: u64 = (total_ns / 1000).max(decomp_us).max(1);
+
+    let arch_bytes = host.expected_arch_bytes();
+    let mut host_lvl_buf = [0u8; 8];
+    let host_lvl_bytes: &[u8] = match host {
+        HostCaps::Amd64(r) => {
+            host_lvl_buf[0] = b'v';
+            host_lvl_buf[1] = b'0' + cmp::min(r, 9);
+            &host_lvl_buf[..2]
+        }
+        HostCaps::Arm64(mask) => highest_arm64_level_str(mask).as_bytes(),
+    };
+
+    let mem_limit = env_val_of(env_lines, b"GOMEMLIMIT").unwrap_or(b"");
+    let max_procs = env_val_of(env_lines, b"GOMAXPROCS").unwrap_or(b"");
+    let gogc_val = env_val_of(env_lines, b"GOGC").unwrap_or(b"");
+    let gc_prof = env_val_of(env_lines, b"MICROFAT_CGROUP_GC_PROFILE").unwrap_or(b"");
+
+    if diag == DiagMode::Json {
+        let mut out = Vec::with_capacity(512);
+        let mut num_buf = [0u8; 24];
+        out.extend_from_slice(b"[microfat] {\"event\":\"dispatch\",\"timestamp_unix_nano\":");
+        out.extend_from_slice(format_u64_decimal(realtime_ns() as u64, &mut num_buf));
+        out.extend_from_slice(b",\"host_arch\":\"");
+        push_json_escaped(&mut out, arch_bytes);
+        out.extend_from_slice(b"\",\"host_level\":\"");
+        push_json_escaped(&mut out, host_lvl_bytes);
+        out.extend_from_slice(b"\",\"selected_variant\":\"");
+        push_json_escaped(&mut out, variant.level);
+        out.extend_from_slice(b"\",\"selected_sha256\":\"");
+        let sha_hex = encode_hex_sha256(&variant.sha256);
+        out.extend_from_slice(&sha_hex);
+        out.extend_from_slice(b"\",\"selected_size_bytes\":");
+        out.extend_from_slice(format_u64_decimal(variant.uncompressed_size, &mut num_buf));
+        out.extend_from_slice(b",\"exec_mode\":\"");
+        push_json_escaped(&mut out, exec_mode_str);
+        out.push(b'"');
+        if let Some(pa) = policy_applied {
+            out.extend_from_slice(b",\"policy_applied\":\"");
+            push_json_escaped(&mut out, pa.as_bytes());
+            out.push(b'"');
+        }
+        if let Some(or_bytes) = override_reason {
+            out.extend_from_slice(b",\"policy_reason\":\"");
+            push_json_escaped(&mut out, or_bytes);
+            out.push(b'"');
+        }
+        if let Some(lim) = limits {
+            out.extend_from_slice(b",\"cgroup_version\":");
+            out.extend_from_slice(format_u64_decimal(lim.version as u64, &mut num_buf));
+            if let Some(ce) = lim.effective_memory_limit {
+                if ce >= 0 {
+                    out.extend_from_slice(b",\"cgroup_mem_limit_bytes\":");
+                    out.extend_from_slice(format_u64_decimal(ce as u64, &mut num_buf));
+                }
+            }
+            if lim.quota_us > 0 && lim.period_us > 0 {
+                out.extend_from_slice(b",\"cgroup_cpu_quota\":");
+                out.extend_from_slice(&format_quota_2dec(lim.quota_us, lim.period_us));
+            }
+        }
+        if !mem_limit.is_empty() {
+            out.extend_from_slice(b",\"gomemlimit\":\"");
+            push_json_escaped(&mut out, mem_limit);
+            out.push(b'"');
+        }
+        if !max_procs.is_empty() {
+            out.extend_from_slice(b",\"gomaxprocs\":\"");
+            push_json_escaped(&mut out, max_procs);
+            out.push(b'"');
+        }
+        if !gogc_val.is_empty() {
+            out.extend_from_slice(b",\"gogc\":\"");
+            push_json_escaped(&mut out, gogc_val);
+            out.push(b'"');
+        }
+        if !gc_prof.is_empty() {
+            out.extend_from_slice(b",\"gc_profile\":\"");
+            push_json_escaped(&mut out, gc_prof);
+            out.push(b'"');
+        }
+        if decomp_us > 0 {
+            out.extend_from_slice(b",\"decompression_duration_us\":");
+            out.extend_from_slice(format_u64_decimal(decomp_us, &mut num_buf));
+        }
+        out.extend_from_slice(b",\"total_launcher_us\":");
+        out.extend_from_slice(format_u64_decimal(total_us, &mut num_buf));
+        out.extend_from_slice(b"}\n");
+        write_stderr(&out);
+        return;
+    }
+
+    let mut out = Vec::with_capacity(256);
+    let mut num_buf = [0u8; 24];
+    out.extend_from_slice(b"[microfat:debug] host_arch=");
+    out.extend_from_slice(arch_bytes);
+    out.extend_from_slice(b" host_level=");
+    out.extend_from_slice(host_lvl_bytes);
+    out.extend_from_slice(b" selected_variant=");
+    out.extend_from_slice(variant.level);
+    out.extend_from_slice(b" exec_mode=");
+    out.extend_from_slice(exec_mode_str);
+    out.extend_from_slice(b" gomemlimit=");
+    out.extend_from_slice(mem_limit);
+    out.extend_from_slice(b" gomaxprocs=");
+    out.extend_from_slice(max_procs);
+    if !gogc_val.is_empty() {
+        out.extend_from_slice(b" gogc=");
+        out.extend_from_slice(gogc_val);
+    }
+    if !gc_prof.is_empty() {
+        out.extend_from_slice(b" gc_profile=");
+        out.extend_from_slice(gc_prof);
+    }
+    if let Some(pa) = policy_applied {
+        out.extend_from_slice(b" policy=");
+        out.extend_from_slice(pa.as_bytes());
+        out.extend_from_slice(b" policy_reason=\"");
+        out.extend_from_slice(override_reason.unwrap_or(b""));
+        out.push(b'"');
+    }
+    out.extend_from_slice(b" decompress_us=");
+    out.extend_from_slice(format_u64_decimal(decomp_us, &mut num_buf));
+    out.extend_from_slice(b" total_us=");
+    out.extend_from_slice(format_u64_decimal(total_us, &mut num_buf));
+    out.push(b'\n');
+    write_stderr(&out);
+}

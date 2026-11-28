@@ -1,0 +1,39 @@
+//! Full troubleshooting native Rust launcher stub (`--stub-profile=full`).
+//! Scaffolded workspace target for full meta-command completion in #534.
+#![cfg_attr(not(test), no_std)]
+#![cfg_attr(not(test), no_main)]
+
+#[cfg_attr(not(test), link(name = "c"))]
+extern "C" {}
+
+#[cfg(not(test))]
+use microfat_stub_runtime::alloc_libc::LibcAllocator;
+#[cfg(not(test))]
+use microfat_stub_runtime::launcher::{run_launcher, StubProfile};
+#[cfg(not(test))]
+use microfat_stub_runtime::telemetry::fatal;
+
+include!(concat!(env!("OUT_DIR"), "/provenance_note.rs"));
+
+#[cfg(not(test))]
+#[global_allocator]
+static ALLOC: LibcAllocator = LibcAllocator;
+
+#[cfg(not(test))]
+#[panic_handler]
+fn panic_handler(_info: &core::panic::PanicInfo<'_>) -> ! {
+    fatal("internal panic")
+}
+
+/// Program entrypoint invoked by C runtime startup (`crt1.o`).
+///
+/// # Safety
+/// Caller (`libc` C runtime) must pass a valid `argc` and NULL-terminated `argv` array.
+#[cfg(not(test))]
+#[no_mangle]
+pub unsafe extern "C" fn main(
+    argc: core::ffi::c_int,
+    argv: *const *const core::ffi::c_char,
+) -> core::ffi::c_int {
+    run_launcher(StubProfile::Full, argc, argv)
+}

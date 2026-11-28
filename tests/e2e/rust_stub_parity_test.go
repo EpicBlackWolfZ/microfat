@@ -6,6 +6,7 @@ import (
 	"bytes"
 	"context"
 	"crypto/sha256"
+	"debug/elf"
 	"encoding/binary"
 	"encoding/hex"
 	"encoding/json"
@@ -29,8 +30,16 @@ import (
 
 const (
 	envRustStubPath               = "MICROFAT_RUST_STUB_PATH"
+	envRustFullStubPath           = "MICROFAT_RUST_FULL_STUB_PATH"
 	envRustStubTests              = "MICROFAT_RUST_STUB_TESTS"
 	rustStubRequiredValue         = "required"
+	rustStubMinimalMaxBytes       = 200 * 1024
+	rustStubNoteMaxSegmentBytes   = 4096
+	rustStubNoteHeaderBytes       = 12
+	rustStubNoteAlignMask         = 3
+	rustStubNoteOwner             = "MICROFAT"
+	rustStubNoteTypeStub          = 1
+	rustStubNoteTypeDeps          = 2
 	rustStubPrivilegedTimeout     = 30 * time.Second
 	rustStubWhitespaceTimeout     = 10 * time.Second
 	rustStubReadOnlyMode          = 0o500
@@ -1102,4 +1111,112 @@ func TestRustStubTelemetryAndRuntimeInfoParity(t *testing.T) {
 		parentFat := packRustStubGolden(t, rustStub, t.TempDir(), "multihop-parent.fat", false, "")
 		assertMultiHopParentToChildAutoDispatch(t, rustStub, parentFat)
 	})
+
+	t.Run("MinimalStubSizeAndProvenanceNotes", func(t *testing.T) {
+		t.Parallel()
+		info, err := os.Stat(rustStub)
+		require.NoError(t, err)
+		require.Less(t, info.Size(), int64(rustStubMinimalMaxBytes),
+			"microfat-stub-minimal (%d bytes) must remain under %d bytes", info.Size(), rustStubMinimalMaxBytes)
+
+		stubKV, depsText := readMicrofatELFNotes(t, rustStub)
+		require.Equal(t, "rust", stubKV["stub_impl"])
+		require.Equal(t, "minimal", stubKV["profile"])
+		require.NotEmpty(t, stubKV["rustc_version"])
+		require.Equal(t, rustStubBaseLevel(), stubKV["baseline_tier"])
+		assert.Contains(t, depsText, "libc=")
+		assert.Contains(t, depsText, "zrip-core=")
+		assert.Contains(t, depsText, "lz4_flex=")
+		assert.Contains(t, depsText, "twox-hash=")
+	})
+
+	t.Run("FullStubProfileProvenanceAndExecution", func(t *testing.T) {
+		t.Parallel()
+		fullStub := strings.TrimSpace(os.Getenv(envRustFullStubPath))
+		if fullStub == "" {
+			if strings.EqualFold(strings.TrimSpace(os.Getenv(envRustStubTests)), rustStubRequiredValue) {
+				t.Fatalf("%s must be set when %s=%s", envRustFullStubPath, envRustStubTests, rustStubRequiredValue)
+			}
+			t.Skip("set MICROFAT_RUST_FULL_STUB_PATH to verify microfat-stub-full")
+		}
+		stubKV, depsText := readMicrofatELFNotes(t, fullStub)
+		require.Equal(t, "rust", stubKV["stub_impl"])
+		require.Equal(t, "full", stubKV["profile"])
+		require.Equal(t, rustStubBaseLevel(), stubKV["baseline_tier"])
+		assert.Contains(t, depsText, "libc=")
+
+		fullFat := packRustStubGolden(t, fullStub, t.TempDir(), "rust-full-profile.fat", false, "")
+		stdout, stderr, exitCode, err := executeFatBinary(t, fullFat, stubInfoProcessEnvironment(t.TempDir()))
+		require.NoError(t, err, stderr)
+		require.Equal(t, defaultExitCode, exitCode)
+		require.Contains(t, stdout, rustStubPayloadTag)
+
+		metaOut, metaErr, metaCode, metaExecErr := executeFatBinary(t, fullFat, stubInfoProcessEnvironment(t.TempDir()), rustStubInfoFlag)
+		require.Error(t, metaExecErr)
+		require.NotEqual(t, defaultExitCode, metaCode)
+		require.Empty(t, metaOut)
+		require.Contains(t, metaErr, "scaffolded")
+	})
+}
+
+func readMicrofatELFNotes(t *testing.T, path string) (map[string]string, string) {
+	t.Helper()
+	f, err := elf.Open(path)
+	require.NoError(t, err, "open ELF %s", path)
+	defer func() {
+		assert.NoError(t, f.Close())
+	}()
+
+	rawFile, err := os.ReadFile(path)
+	require.NoError(t, err)
+
+	stubKV := make(map[string]string)
+	var depsText string
+	var foundStub, foundDeps bool
+
+	for _, prog := range f.Progs {
+		if prog.Type != elf.PT_NOTE || prog.Filesz == 0 {
+			continue
+		}
+		require.LessOrEqual(t, prog.Filesz, uint64(rustStubNoteMaxSegmentBytes))
+		require.LessOrEqual(t, prog.Off+prog.Filesz, uint64(len(rawFile)))
+		seg := rawFile[prog.Off : prog.Off+prog.Filesz]
+		pos := 0
+		for pos < len(seg) {
+			require.GreaterOrEqual(t, len(seg)-pos, rustStubNoteHeaderBytes)
+			namesz := int(f.ByteOrder.Uint32(seg[pos : pos+4]))
+			descsz := int(f.ByteOrder.Uint32(seg[pos+4 : pos+8]))
+			noteType := f.ByteOrder.Uint32(seg[pos+8 : pos+12])
+			pos += rustStubNoteHeaderBytes
+			nameAligned := (namesz + rustStubNoteAlignMask) &^ rustStubNoteAlignMask
+			descAligned := (descsz + rustStubNoteAlignMask) &^ rustStubNoteAlignMask
+			require.GreaterOrEqual(t, len(seg)-pos, nameAligned)
+			name := strings.TrimRight(string(seg[pos:pos+namesz]), "\x00")
+			pos += nameAligned
+			require.GreaterOrEqual(t, len(seg)-pos, descAligned)
+			desc := string(bytes.TrimRight(seg[pos:pos+descsz], "\x00"))
+			pos += descAligned
+			if name != rustStubNoteOwner {
+				continue
+			}
+			switch noteType {
+			case rustStubNoteTypeStub:
+				foundStub = true
+				for _, line := range strings.Split(desc, "\n") {
+					if strings.TrimSpace(line) == "" {
+						continue
+					}
+					k, v, ok := strings.Cut(line, "=")
+					require.True(t, ok, "malformed stub note line %q", line)
+					stubKV[k] = v
+				}
+			case rustStubNoteTypeDeps:
+				foundDeps = true
+				depsText = desc
+			}
+		}
+	}
+	require.True(t, foundStub, "expected MICROFAT type=1 PT_NOTE in %s", path)
+	require.True(t, foundDeps, "expected MICROFAT type=2 PT_NOTE in %s", path)
+	return stubKV, depsText
 }

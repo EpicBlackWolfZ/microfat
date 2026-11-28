@@ -1,0 +1,627 @@
+//! Descriptor-bound cache directory and entry validation, atomic temp-file
+//! materialization, and pinned-FD `ST_NOEXEC` mount checks (#517).
+
+use alloc::vec;
+use alloc::vec::Vec;
+
+use microfat_stub_core::format::SelectedVariant;
+use microfat_stub_core::policy::{
+    encode_hex_8, encode_hex_sha256, format_u64_decimal, is_noexec_mount_flags,
+    is_unsafe_cache_mode_bits, trim_ascii_bytes,
+};
+
+use crate::extract::{extract_variant_to_fd, hash_fd_stream};
+use crate::io::{
+    bytes_to_cstr, fstat_fd, getenv_bytes, last_errno, random_bytes_8, CacheError, MappedFile,
+    OwnedFd,
+};
+
+#[derive(Debug)]
+pub enum CacheOutcome {
+    Hit(OwnedFd),
+    Miss,
+}
+
+const UNSAFE_CACHE_MODE_BITS: libc::mode_t =
+    libc::S_IWGRP | libc::S_IWOTH | libc::S_ISUID | libc::S_ISGID | libc::S_ISVTX;
+
+#[inline]
+pub fn is_noexec_mount(flags: u64) -> bool {
+    #[allow(clippy::unnecessary_cast)]
+    let noexec = libc::ST_NOEXEC as u64;
+    is_noexec_mount_flags(flags, noexec)
+}
+
+pub fn fd_is_noexec_mount(fd: libc::c_int) -> bool {
+    // SAFETY: `libc::statvfs` is plain-old-data initialized to zero and populated by `libc::fstatvfs`.
+    let mut svfs: libc::statvfs = unsafe { core::mem::zeroed() };
+    // SAFETY: `fd` is a valid open directory descriptor.
+    if unsafe { libc::fstatvfs(fd, &mut svfs) } != 0 {
+        return false;
+    }
+    #[allow(clippy::unnecessary_cast)]
+    let flags = svfs.f_flag as u64;
+    is_noexec_mount(flags)
+}
+
+pub fn validate_stat_metadata(
+    st: &libc::stat,
+    euid: libc::uid_t,
+    must_be_dir: bool,
+) -> Result<(), CacheError> {
+    let kind = st.st_mode & libc::S_IFMT;
+    let expected_kind = if must_be_dir {
+        libc::S_IFDIR
+    } else {
+        libc::S_IFREG
+    };
+    if kind != expected_kind {
+        return Err(CacheError::Unsafe(if must_be_dir {
+            "cache directory path is not a directory"
+        } else {
+            "unsafe non-regular cache entry"
+        }));
+    }
+    if st.st_uid != euid {
+        return Err(CacheError::Unsafe(if must_be_dir {
+            "cache directory owned by unexpected uid"
+        } else {
+            "cache entry owned by unexpected uid"
+        }));
+    }
+    #[allow(clippy::unnecessary_cast)]
+    if is_unsafe_cache_mode_bits(st.st_mode as u32, UNSAFE_CACHE_MODE_BITS as u32) {
+        return Err(CacheError::Unsafe(if must_be_dir {
+            "cache directory has unsafe write or special mode bits"
+        } else {
+            "cache entry has unsafe write or special mode bits"
+        }));
+    }
+    Ok(())
+}
+
+pub fn open_secure_cache_dir(
+    dir_bytes: &[u8],
+    euid: libc::uid_t,
+    tighten: bool,
+) -> Result<Option<OwnedFd>, CacheError> {
+    let c_dir = bytes_to_cstr(dir_bytes)?;
+    let flags = libc::O_RDONLY | libc::O_DIRECTORY | libc::O_NOFOLLOW | libc::O_CLOEXEC;
+    // SAFETY: `c_dir` is a valid NUL-terminated C string.
+    let raw_fd = unsafe { libc::open(c_dir.as_ptr().cast(), flags) };
+    if raw_fd < 0 {
+        return match last_errno() {
+            libc::ENOENT => Ok(None),
+            libc::ELOOP => Err(CacheError::Unsafe("unsafe cache directory symlink")),
+            libc::ENOTDIR => Err(CacheError::Unsafe(
+                "cache directory path is not a directory",
+            )),
+            _ => Ok(None),
+        };
+    }
+    let fd = OwnedFd::from_raw(raw_fd);
+    let st =
+        fstat_fd(fd.as_raw_fd()).ok_or(CacheError::Unsafe("unable to fstat cache directory"))?;
+    if (st.st_mode & libc::S_IFMT) != libc::S_IFDIR {
+        return Err(CacheError::Unsafe(
+            "cache directory path is not a directory",
+        ));
+    }
+    if st.st_uid != euid {
+        return Err(CacheError::Unsafe(
+            "cache directory owned by unexpected uid",
+        ));
+    }
+    if fd_is_noexec_mount(fd.as_raw_fd()) {
+        return Err(CacheError::Unsafe(
+            "cache directory is on a noexec filesystem mount",
+        ));
+    }
+    if !tighten {
+        validate_stat_metadata(&st, euid, true)?;
+        return Ok(Some(fd));
+    }
+    match validate_stat_metadata(&st, euid, true) {
+        Ok(()) => Ok(Some(fd)),
+        Err(_) => {
+            // SAFETY: open descriptor to own-UID directory tightened to 0700.
+            if unsafe { libc::fchmod(fd.as_raw_fd(), 0o700) } != 0 {
+                return Err(CacheError::Unsafe("cannot tighten cache directory mode"));
+            }
+            let st2 = fstat_fd(fd.as_raw_fd())
+                .ok_or(CacheError::Unsafe("unable to re-fstat cache directory"))?;
+            validate_stat_metadata(&st2, euid, true)?;
+            Ok(Some(fd))
+        }
+    }
+}
+
+fn mkdir_p_0700(dir_bytes: &[u8]) {
+    if !dir_bytes.starts_with(b"/") || dir_bytes.contains(&0) {
+        return;
+    }
+    let mut cur = Vec::with_capacity(dir_bytes.len() + 1);
+    for comp in dir_bytes[1..].split(|&b| b == b'/') {
+        if comp.is_empty() {
+            continue;
+        }
+        cur.push(b'/');
+        cur.extend_from_slice(comp);
+        cur.push(0);
+        // SAFETY: `cur` is NUL-terminated; fails cleanly with EEXIST if component exists.
+        unsafe {
+            let _ = libc::mkdir(cur.as_ptr().cast(), 0o700);
+        }
+        cur.pop();
+    }
+}
+
+pub fn validate_cache_entry_at_fd(
+    dir_fd: libc::c_int,
+    expected_sha256: &[u8; 32],
+    expected_size: u64,
+    euid: libc::uid_t,
+) -> Result<Option<OwnedFd>, CacheError> {
+    let Ok(expected_size_i64) = i64::try_from(expected_size) else {
+        return Ok(None);
+    };
+    let hex_name = encode_hex_sha256(expected_sha256);
+    let mut name_buf = [0u8; 65];
+    name_buf[..64].copy_from_slice(&hex_name);
+    let name_ptr = name_buf.as_ptr().cast::<libc::c_char>();
+
+    let flags = libc::O_RDONLY | libc::O_NOFOLLOW | libc::O_NONBLOCK | libc::O_CLOEXEC;
+    // SAFETY: `dir_fd` is a validated open directory fd and `name_ptr` is NUL-terminated.
+    let raw_fd = unsafe { libc::openat(dir_fd, name_ptr, flags) };
+    if raw_fd < 0 {
+        let errno = last_errno();
+        if errno == libc::ENOENT {
+            return Ok(None);
+        }
+        if errno == libc::ELOOP {
+            return Err(CacheError::Unsafe(
+                "refusal to execute symlink at cache entry",
+            ));
+        }
+        // SAFETY: `libc::stat` is POD populated on success by `libc::fstatat`.
+        let mut st_link: libc::stat = unsafe { core::mem::zeroed() };
+        // SAFETY: `dir_fd` is valid and `name_ptr` is NUL-terminated.
+        if unsafe { libc::fstatat(dir_fd, name_ptr, &mut st_link, libc::AT_SYMLINK_NOFOLLOW) } != 0
+        {
+            return Err(CacheError::Unsafe(
+                "cannot inspect cache entry after open failure",
+            ));
+        }
+        validate_stat_metadata(&st_link, euid, false)?;
+        return Ok(None);
+    }
+
+    let entry_fd = OwnedFd::from_raw(raw_fd);
+    let st =
+        fstat_fd(entry_fd.as_raw_fd()).ok_or(CacheError::Unsafe("unable to fstat cache entry"))?;
+    validate_stat_metadata(&st, euid, false)?;
+
+    if (st.st_mode & libc::S_IXUSR) == 0 || st.st_size != expected_size_i64 {
+        return Ok(None);
+    }
+    let Ok(actual_sha) = hash_fd_stream(entry_fd.as_raw_fd(), expected_size) else {
+        return Ok(None);
+    };
+    if actual_sha != *expected_sha256 {
+        return Ok(None);
+    }
+    Ok(Some(entry_fd))
+}
+
+fn validate_cache_replacement_at(
+    dir_fd: libc::c_int,
+    name_cstr: &[u8],
+    euid: libc::uid_t,
+) -> Result<(), CacheError> {
+    // SAFETY: `libc::stat` is POD populated by `libc::fstatat`.
+    let mut st: libc::stat = unsafe { core::mem::zeroed() };
+    // SAFETY: `dir_fd` is valid open dir and `name_cstr` is NUL-terminated.
+    if unsafe {
+        libc::fstatat(
+            dir_fd,
+            name_cstr.as_ptr().cast(),
+            &mut st,
+            libc::AT_SYMLINK_NOFOLLOW,
+        )
+    } != 0
+    {
+        if last_errno() == libc::ENOENT {
+            return Ok(());
+        }
+        return Err(CacheError::Unsafe(
+            "cannot inspect cache replacement target",
+        ));
+    }
+    validate_stat_metadata(&st, euid, false)
+}
+
+fn append_sub_dir(base: &[u8], suffix: &[u8]) -> Vec<u8> {
+    let mut out = Vec::with_capacity(base.len() + 1 + suffix.len());
+    out.extend_from_slice(base);
+    if !base.ends_with(b"/") {
+        out.push(b'/');
+    }
+    out.extend_from_slice(suffix);
+    out
+}
+
+fn cache_dir_candidates(euid: libc::uid_t) -> Result<(Vec<Vec<u8>>, bool), CacheError> {
+    if let Some(explicit) = getenv_bytes(b"MICROFAT_CACHE_DIR\0") {
+        let trimmed = trim_ascii_bytes(explicit);
+        if !trimmed.is_empty() {
+            if !trimmed.starts_with(b"/") {
+                return Err(CacheError::Unsafe("MICROFAT_CACHE_DIR must be absolute"));
+            }
+            return Ok((vec![trimmed.to_vec()], true));
+        }
+    }
+
+    let mut candidates = Vec::with_capacity(2);
+    if let Some(xdg) = getenv_bytes(b"XDG_CACHE_HOME\0").map(trim_ascii_bytes) {
+        if xdg.starts_with(b"/") {
+            candidates.push(append_sub_dir(xdg, b"microfat"));
+        }
+    } else if let Some(home) = getenv_bytes(b"HOME\0").map(trim_ascii_bytes) {
+        if home.starts_with(b"/") {
+            let dot_cache = append_sub_dir(home, b".cache");
+            candidates.push(append_sub_dir(&dot_cache, b"microfat"));
+        }
+    }
+
+    let tmp_root = getenv_bytes(b"TMPDIR\0")
+        .map(trim_ascii_bytes)
+        .filter(|s| s.starts_with(b"/"))
+        .unwrap_or(b"/tmp");
+    let mut uid_buf = [0u8; 24];
+    let uid_dec = format_u64_decimal(euid as u64, &mut uid_buf);
+    let mut leaf = Vec::with_capacity(10 + uid_dec.len());
+    leaf.extend_from_slice(b".microfat-");
+    leaf.extend_from_slice(uid_dec);
+    candidates.push(append_sub_dir(tmp_root, &leaf));
+    Ok((candidates, false))
+}
+
+pub fn try_warm_cache(
+    expected_sha256: &[u8; 32],
+    expected_size: u64,
+) -> Result<CacheOutcome, CacheError> {
+    // SAFETY: `libc::geteuid` takes no pointers and cannot fail.
+    let euid = unsafe { libc::geteuid() };
+    let (candidates, explicit) = match cache_dir_candidates(euid) {
+        Ok(c) => c,
+        Err(_) => return Ok(CacheOutcome::Miss),
+    };
+    for dir in &candidates {
+        let dir_fd = match open_secure_cache_dir(dir, euid, false) {
+            Ok(Some(fd)) => fd,
+            Ok(None) | Err(_) => {
+                if explicit {
+                    return Ok(CacheOutcome::Miss);
+                }
+                continue;
+            }
+        };
+        if let Some(entry_fd) =
+            validate_cache_entry_at_fd(dir_fd.as_raw_fd(), expected_sha256, expected_size, euid)?
+        {
+            return Ok(CacheOutcome::Hit(entry_fd));
+        }
+        if explicit {
+            return Ok(CacheOutcome::Miss);
+        }
+    }
+    Ok(CacheOutcome::Miss)
+}
+
+pub fn ensure_secure_cache_dir(euid: libc::uid_t) -> Result<OwnedFd, CacheError> {
+    let (candidates, explicit) = cache_dir_candidates(euid)?;
+    if explicit {
+        let dir = &candidates[0];
+        mkdir_p_0700(dir);
+        return match open_secure_cache_dir(dir, euid, false)? {
+            Some(fd) => Ok(fd),
+            None => Err(CacheError::Unsafe(
+                "cannot open or create MICROFAT_CACHE_DIR",
+            )),
+        };
+    }
+    for dir in &candidates {
+        mkdir_p_0700(dir);
+        if let Ok(Some(fd)) = open_secure_cache_dir(dir, euid, true) {
+            return Ok(fd);
+        }
+    }
+    Err(CacheError::Unsafe(
+        "unable to resolve secure cache directory",
+    ))
+}
+
+struct TempUnlinkGuard<'a> {
+    dir_fd: libc::c_int,
+    tmp_cstr: &'a [u8],
+    armed: bool,
+}
+
+impl Drop for TempUnlinkGuard<'_> {
+    fn drop(&mut self) {
+        if self.armed {
+            // SAFETY: best-effort cleanup of unpublished temp file inside pinned `dir_fd`.
+            unsafe {
+                let _ = libc::unlinkat(self.dir_fd, self.tmp_cstr.as_ptr().cast(), 0);
+            }
+        }
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+pub fn materialize_and_open_in_dir_fd(
+    dir_fd: libc::c_int,
+    euid: libc::uid_t,
+    src_fd: libc::c_int,
+    mapped: Option<&MappedFile>,
+    variant: &SelectedVariant<'_>,
+    dict_bytes: Option<&[u8]>,
+    zstd_max_window: u64,
+) -> Result<OwnedFd, &'static str> {
+    let hex_name = encode_hex_sha256(&variant.sha256);
+    let mut name_buf = [0u8; 65];
+    name_buf[..64].copy_from_slice(&hex_name);
+
+    validate_cache_replacement_at(dir_fd, &name_buf, euid).map_err(|e| match e {
+        CacheError::Unsafe(msg) => msg,
+    })?;
+
+    let mut tmp_name = [0u8; 27];
+    let mut created_fd: Option<OwnedFd> = None;
+    for _ in 0..64 {
+        let rnd = encode_hex_8(&random_bytes_8());
+        tmp_name[..6].copy_from_slice(b".exec-");
+        tmp_name[6..22].copy_from_slice(&rnd);
+        tmp_name[22..26].copy_from_slice(b".tmp");
+        tmp_name[26] = 0;
+
+        let flags = libc::O_RDWR | libc::O_CREAT | libc::O_EXCL | libc::O_CLOEXEC;
+        // SAFETY: `dir_fd` is valid and `tmp_name` is NUL-terminated.
+        let fd = unsafe { libc::openat(dir_fd, tmp_name.as_ptr().cast(), flags, 0o700) };
+        if fd >= 0 {
+            created_fd = Some(OwnedFd::from_raw(fd));
+            break;
+        }
+        if last_errno() != libc::EEXIST {
+            return Err("cannot create temp cache file");
+        }
+    }
+    let tmp_fd = created_fd.ok_or("exhausted temp cache file name attempts")?;
+    let mut guard = TempUnlinkGuard {
+        dir_fd,
+        tmp_cstr: &tmp_name,
+        armed: true,
+    };
+
+    let Ok(size_off) = libc::off_t::try_from(variant.uncompressed_size) else {
+        return Err("uncompressed size overflows off_t");
+    };
+    // SAFETY: `tmp_fd` is a newly created writable regular file descriptor.
+    if unsafe { libc::ftruncate(tmp_fd.as_raw_fd(), size_off) } != 0 {
+        return Err("ftruncate temp cache file failed");
+    }
+
+    extract_variant_to_fd(
+        src_fd,
+        mapped,
+        variant,
+        dict_bytes,
+        zstd_max_window,
+        tmp_fd.as_raw_fd(),
+    )?;
+
+    // SAFETY: `tmp_fd` is open and owned exclusively before rename.
+    if unsafe { libc::fchmod(tmp_fd.as_raw_fd(), 0o700) } != 0 {
+        return Err("fchmod temp cache file failed");
+    }
+    // SAFETY: `tmp_fd` is open.
+    if unsafe { libc::fsync(tmp_fd.as_raw_fd()) } != 0 {
+        return Err("fsync temp cache file failed");
+    }
+    drop(tmp_fd);
+
+    // SAFETY: atomic POSIX publication within the same verified `dir_fd`.
+    if unsafe {
+        libc::renameat(
+            dir_fd,
+            tmp_name.as_ptr().cast(),
+            dir_fd,
+            name_buf.as_ptr().cast(),
+        )
+    } != 0
+    {
+        return Err("renameat temp cache file failed");
+    }
+    guard.armed = false;
+
+    match validate_cache_entry_at_fd(dir_fd, &variant.sha256, variant.uncompressed_size, euid) {
+        Ok(Some(fd)) => Ok(fd),
+        Ok(None) => {
+            // SAFETY: remove freshly published regular target whose post-publish verification failed.
+            unsafe {
+                let _ = libc::unlinkat(dir_fd, name_buf.as_ptr().cast(), 0);
+            }
+            Err("post-publish cache verification failed")
+        }
+        Err(CacheError::Unsafe(msg)) => Err(msg),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::io::open_nul_readonly;
+    use crate::sha256_hw::FastSha256;
+    use microfat_stub_core::format::Compression;
+    use std::fs::{self, Permissions};
+    use std::os::unix::ffi::OsStrExt;
+    use std::os::unix::fs::{symlink, PermissionsExt};
+    use std::path::{Path, PathBuf};
+    use std::process;
+    use std::time::{SystemTime, UNIX_EPOCH};
+
+    fn make_temp_dir(label: &str) -> PathBuf {
+        let nanos = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+        let dir =
+            std::env::temp_dir().join(format!("microfat-cache-{label}-{}-{nanos}", process::id()));
+        fs::create_dir_all(&dir).unwrap();
+        fs::set_permissions(&dir, Permissions::from_mode(0o700)).unwrap();
+        dir
+    }
+
+    fn try_open_warm_cache_in_dir(
+        dir: &Path,
+        expected_sha256: &[u8; 32],
+        expected_size: u64,
+        euid: libc::uid_t,
+    ) -> Result<CacheOutcome, CacheError> {
+        let Some(dir_fd) = open_secure_cache_dir(dir.as_os_str().as_bytes(), euid, false)? else {
+            return Ok(CacheOutcome::Miss);
+        };
+        match validate_cache_entry_at_fd(dir_fd.as_raw_fd(), expected_sha256, expected_size, euid)?
+        {
+            Some(fd) => Ok(CacheOutcome::Hit(fd)),
+            None => Ok(CacheOutcome::Miss),
+        }
+    }
+
+    #[test]
+    fn cold_cache_materializes_and_blocks_chaos_targets() {
+        let euid = unsafe { libc::geteuid() };
+        let payload = b"#!/bin/sh\necho microfat-cache-ok\n";
+        let sha = FastSha256::digest(payload);
+
+        let dir = make_temp_dir("cold");
+        let dir_c = bytes_to_cstr(dir.as_os_str().as_bytes()).unwrap();
+        let src_path = dir.join("source.bin");
+        fs::write(&src_path, payload).unwrap();
+        let src_c = bytes_to_cstr(src_path.as_os_str().as_bytes()).unwrap();
+        let src_fd = open_nul_readonly(&src_c).unwrap();
+
+        let dir_raw = unsafe {
+            libc::open(
+                dir_c.as_ptr().cast(),
+                libc::O_RDONLY | libc::O_DIRECTORY | libc::O_NOFOLLOW | libc::O_CLOEXEC,
+            )
+        };
+        assert!(dir_raw >= 0);
+        let dir_fd = OwnedFd::from_raw(dir_raw);
+
+        let variant = SelectedVariant {
+            level: b"v3",
+            offset: 0,
+            compressed_size: payload.len() as u64,
+            uncompressed_size: payload.len() as u64,
+            sha256: sha,
+            compression: Compression::None,
+            rank: 3,
+        };
+
+        let mat_fd = materialize_and_open_in_dir_fd(
+            dir_fd.as_raw_fd(),
+            euid,
+            src_fd.as_raw_fd(),
+            None,
+            &variant,
+            None,
+            microfat_stub_core::codec_bounds::MAX_ZSTD_WINDOW,
+        )
+        .unwrap();
+        let mut got = vec![0u8; payload.len()];
+        crate::io::pread_exact(mat_fd.as_raw_fd(), &mut got, 0).unwrap();
+        assert_eq!(got.as_slice(), payload);
+        drop(mat_fd);
+
+        let hex_name = String::from_utf8(encode_hex_sha256(&sha).to_vec()).unwrap();
+        let entry_path = dir.join(&hex_name);
+        let meta = fs::symlink_metadata(&entry_path).unwrap();
+        assert_eq!(meta.permissions().mode() & 0o777, 0o700);
+
+        let mut bad_variant = variant;
+        bad_variant.sha256[0] ^= 0xff;
+        assert!(materialize_and_open_in_dir_fd(
+            dir_fd.as_raw_fd(),
+            euid,
+            src_fd.as_raw_fd(),
+            None,
+            &bad_variant,
+            None,
+            microfat_stub_core::codec_bounds::MAX_ZSTD_WINDOW,
+        )
+        .is_err());
+
+        assert!(matches!(
+            try_open_warm_cache_in_dir(&dir, &sha, payload.len() as u64, euid),
+            Ok(CacheOutcome::Hit(_))
+        ));
+
+        fs::remove_file(&entry_path).unwrap();
+        let entry_c = bytes_to_cstr(entry_path.as_os_str().as_bytes()).unwrap();
+        assert_eq!(unsafe { libc::mkfifo(entry_c.as_ptr().cast(), 0o600) }, 0);
+        assert!(matches!(
+            try_open_warm_cache_in_dir(&dir, &sha, payload.len() as u64, euid),
+            Err(CacheError::Unsafe(_))
+        ));
+        assert!(materialize_and_open_in_dir_fd(
+            dir_fd.as_raw_fd(),
+            euid,
+            src_fd.as_raw_fd(),
+            None,
+            &variant,
+            None,
+            microfat_stub_core::codec_bounds::MAX_ZSTD_WINDOW,
+        )
+        .is_err());
+
+        fs::remove_file(&entry_path).unwrap();
+        symlink(&src_path, &entry_path).unwrap();
+        assert!(matches!(
+            try_open_warm_cache_in_dir(&dir, &sha, payload.len() as u64, euid),
+            Err(CacheError::Unsafe(_))
+        ));
+        fs::remove_file(&entry_path).unwrap();
+        fs::set_permissions(&dir, Permissions::from_mode(0o777)).unwrap();
+        assert!(matches!(
+            try_open_warm_cache_in_dir(&dir, &sha, payload.len() as u64, euid),
+            Err(CacheError::Unsafe(_))
+        ));
+
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn noexec_mount_flag_helper_and_executable_dir_probe() {
+        #[allow(clippy::unnecessary_cast)]
+        let noexec_flag = libc::ST_NOEXEC as u64;
+        assert!(is_noexec_mount(noexec_flag));
+        assert!(is_noexec_mount(noexec_flag | 1));
+        assert!(!is_noexec_mount(0));
+        assert!(!fd_is_noexec_mount(-1));
+
+        let dir = make_temp_dir("exec-mount");
+        let dir_c = bytes_to_cstr(dir.as_os_str().as_bytes()).unwrap();
+        let raw_fd = unsafe {
+            libc::open(
+                dir_c.as_ptr().cast(),
+                libc::O_RDONLY | libc::O_DIRECTORY | libc::O_NOFOLLOW | libc::O_CLOEXEC,
+            )
+        };
+        assert!(raw_fd >= 0);
+        let fd = OwnedFd::from_raw(raw_fd);
+        assert!(!fd_is_noexec_mount(fd.as_raw_fd()));
+        let _ = fs::remove_dir_all(&dir);
+    }
+}
