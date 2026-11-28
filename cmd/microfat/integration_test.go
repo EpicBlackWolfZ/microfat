@@ -50,7 +50,7 @@ func main() {
 		}
 
 		cmd := exec.Command("go", "build", "-buildvcs=false", "-o", binPath, srcPath)
-		cmd.Env = append(os.Environ(), "GOTOOLCHAIN=local")
+		cmd.Env = append(os.Environ(), "GOTOOLCHAIN=local", "GOAMD64="+level)
 		if bout, err := cmd.CombinedOutput(); err != nil {
 			t.Fatalf("building variant %s: %v (output: %s)", level, err, bout)
 		}

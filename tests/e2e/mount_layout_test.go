@@ -326,12 +326,12 @@ func packMountProductArch(t *testing.T, p mountProducts, output string, c mountC
 	if c.Dictionary {
 		// Dictionary training requires two variants. Both entries deliberately
 		// contain the same baseline-compatible reporter so every host executes
-		// identical bytes; this fixture does not claim tier specialization.
+		// identical bytes; opt out of tier matching because the second slot intentionally reuses it.
 		second := "v2"
 		if arch == archARM64 {
 			second = "v8.1"
 		}
-		args = append(args, "--dict", "-v", second+"="+p.reporter)
+		args = append(args, "--dict", "--skip-elf-validation", "-v", second+"="+p.reporter)
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), mountTimeout)
 	defer cancel()

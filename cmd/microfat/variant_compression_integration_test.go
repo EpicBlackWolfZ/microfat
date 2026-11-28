@@ -41,14 +41,14 @@ func mixedCodecEnvironment() []string {
 		"GOAMD64=v1", "GOARM64=v8.0", "CGO_ENABLED=0", "GOTOOLCHAIN=local")
 }
 
-func mixedCodecBuild(t *testing.T, path, pkg, tags string) {
+func mixedCodecBuild(t *testing.T, path, pkg, tags string, extraEnv ...string) {
 	t.Helper()
 	args := []string{"build", "-buildvcs=false", "-trimpath", "-ldflags=-s -w"}
 	if tags != "" {
 		args = append(args, "-tags="+tags)
 	}
 	cmd := exec.Command("go", append(args, "-o", path, pkg)...)
-	cmd.Env = mixedCodecEnvironment()
+	cmd.Env = append(mixedCodecEnvironment(), extraEnv...)
 	out, err := cmd.CombinedOutput()
 	require.NoError(t, err, "building %s: %s", path, out)
 }
@@ -74,17 +74,24 @@ func main() {
 		os.Getenv("MICROFAT_DISPATCH_MODE"), os.Getenv("MICROFAT_SELECTED_SHA256"))
 }
 `), 0o600))
-	payloadPath := filepath.Join(dir, "payload")
-	mixedCodecBuild(t, payloadPath, source, "")
-	payload, err := os.ReadFile(payloadPath)
-	require.NoError(t, err)
 
-	// Direct packaging can reuse a baseline ELF at higher declared tiers. The
-	// launcher still enforces hardware compatibility, so only supported tiers run.
 	levels := []string{microarch.AMD64v1, microarch.AMD64v2, microarch.AMD64v3}
+	envKey := "GOAMD64"
 	if runtime.GOARCH == testArchARM64 {
 		levels = []string{microarch.ARM64v8_0, microarch.ARM64v8_1, microarch.ARM64v8_2}
+		envKey = "GOARM64"
 	}
+	payloadPaths := make([]string, len(levels))
+	payloads := make([][]byte, len(levels))
+	for i, level := range levels {
+		p := filepath.Join(dir, "payload_"+level)
+		mixedCodecBuild(t, p, source, "", envKey+"="+level)
+		data, err := os.ReadFile(p)
+		require.NoError(t, err)
+		payloadPaths[i] = p
+		payloads[i] = data
+	}
+
 	algorithms := []string{codec.AlgorithmNone, codec.AlgorithmLZ4, codec.AlgorithmZstd}
 	for _, version := range []int{format.FormatVersion2} {
 		for _, profile := range []string{"full", "minimal"} {
@@ -99,7 +106,7 @@ func main() {
 						if spec != codec.AlgorithmNone {
 							spec += ":fastest"
 						}
-						args = append(args, "-v", level+"="+payloadPath,
+						args = append(args, "-v", level+"="+payloadPaths[i],
 							"--variant-compression", runtime.GOARCH+"_"+level+"="+spec)
 					}
 					if dictionary {
@@ -109,7 +116,7 @@ func main() {
 					cmd.Env = mixedCodecEnvironment()
 					out, packErr := cmd.CombinedOutput()
 					require.NoError(t, packErr, "packing mixed codecs: %s", out)
-					idx := assertMixedCodecFrames(t, output, payload, version, dictionary, levels, algorithms)
+					idx := assertMixedCodecFrames(t, output, payloads, version, dictionary, levels, algorithms)
 					for _, level := range levels {
 						for _, mode := range []string{format.ExecModeMemfd, format.ExecModeCache} {
 							t.Run(level+"/"+mode, func(t *testing.T) {
@@ -129,7 +136,7 @@ func main() {
 }
 
 func assertMixedCodecFrames(
-	t *testing.T, path string, payload []byte, version int, dictionary bool, levels, algorithms []string,
+	t *testing.T, path string, payloads [][]byte, version int, dictionary bool, levels, algorithms []string,
 ) *format.Index {
 	t.Helper()
 	data, err := os.ReadFile(path)
@@ -150,8 +157,9 @@ func assertMixedCodecFrames(
 		assert.Empty(t, idx.DictionarySHA256)
 		assert.Zero(t, idx.DictionaryID)
 	}
-	digest := sha256.Sum256(payload)
 	for i, level := range levels {
+		payload := payloads[i]
+		digest := sha256.Sum256(payload)
 		entry, ok := idx.FindVariant(level)
 		require.True(t, ok)
 		require.Equal(t, algorithms[i], entry.Compression)

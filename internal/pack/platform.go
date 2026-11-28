@@ -37,14 +37,26 @@ type goBuildInfoAccounting struct {
 // validateELFPlatform examines declared platform evidence after executable load
 // bounds have been validated. SysV ELF is common for Linux binaries and does
 // not identify an operating system; explicit foreign OSABI values do.
-func validateELFPlatform(data []byte, f *elf.File, targetOS string) error {
-	return validateELFPlatformReaderAt(bytes.NewReader(data), uint64(len(data)), f, targetOS)
+func validateELFPlatform(data []byte, f *elf.File, targetOS, targetArch string) error {
+	return validateELFPlatformReaderAt(bytes.NewReader(data), uint64(len(data)), f, targetOS, targetArch)
 }
 
-func validateELFPlatformReaderAt(r io.ReaderAt, fileSize uint64, f *elf.File, targetOS string) error {
+func validateELFPlatformReaderAt(r io.ReaderAt, fileSize uint64, f *elf.File, targetOS, targetArch string) error {
 	if f.OSABI != elf.ELFOSABI_NONE && f.OSABI != elf.ELFOSABI_LINUX {
 		return fmt.Errorf("ELF OSABI %s conflicts with target operating system %s", f.OSABI, targetOS)
 	}
+	info, err := extractGoBuildInfoReaderAt(r, fileSize, f)
+	if err != nil || info == nil {
+		return err
+	}
+	if err := checkGoBuildInfoPlatform(info, targetOS, targetArch); err != nil {
+		return err
+	}
+	_, _, _, err = extractGoTierFromBuildInfo(info, targetArch)
+	return err
+}
+
+func extractGoBuildInfoReaderAt(r io.ReaderAt, fileSize uint64, f *elf.File) (*debug.BuildInfo, error) {
 	loads := make([]loadSegment, 0, len(f.Progs))
 	var maxWritable uint64
 	for _, p := range f.Progs {
@@ -56,7 +68,7 @@ func validateELFPlatformReaderAt(r io.ReaderAt, fileSize uint64, f *elf.File, ta
 		}
 	}
 	if maxWritable == 0 {
-		return nil
+		return nil, nil
 	}
 	scanBuf := make([]byte, min(maxWritable, uint64(goBuildInfoScanWindow)))
 	accounting := &goBuildInfoAccounting{}
@@ -64,26 +76,25 @@ func validateELFPlatformReaderAt(r io.ReaderAt, fileSize uint64, f *elf.File, ta
 		if p.Type != elf.PT_LOAD || p.Flags&elf.PF_W == 0 || p.Filesz < goBuildInfoHeaderSize {
 			continue
 		}
-		found, err := checkGoBuildInfoSegmentReaderAt(r, fileSize, loads, p, targetOS, accounting, scanBuf)
+		info, found, err := findGoBuildInfoInSegmentReaderAt(r, fileSize, loads, p, accounting, scanBuf)
 		if err != nil || found {
-			return err
+			return info, err
 		}
 	}
-	return nil
+	return nil, nil
 }
 
 // Search file-backed writable segments in bounded 64 KiB windows without consulting section names.
 // This works when section headers have been stripped and avoids reading multi-megabyte .text/.rodata
 // or eagerly allocating entire writable segments into heap buffers.
-func checkGoBuildInfoSegmentReaderAt(
+func findGoBuildInfoInSegmentReaderAt(
 	r io.ReaderAt,
 	fileSize uint64,
 	loads []loadSegment,
 	p *elf.Prog,
-	targetOS string,
 	accounting *goBuildInfoAccounting,
 	scanBuf []byte,
-) (bool, error) {
+) (*debug.BuildInfo, bool, error) {
 	segEnd := p.Off + p.Filesz
 	var windowStart uint64
 	for windowStart < p.Filesz {
@@ -94,7 +105,7 @@ func checkGoBuildInfoSegmentReaderAt(
 		windowLen := min(uint64(len(scanBuf)), rem)
 		window := scanBuf[:windowLen]
 		if err := readIntoAt(r, window, p.Off+windowStart); err != nil {
-			return false, err
+			return nil, false, err
 		}
 
 		maxRelStart := windowLen - goBuildInfoHeaderSize
@@ -116,11 +127,11 @@ func checkGoBuildInfoSegmentReaderAt(
 			header := window[candRel : candRel+goBuildInfoHeaderSize]
 			module, err := readGoBuildInfoModuleReaderAt(r, fileSize, loads, header, p.Off+offset+goBuildInfoHeaderSize, segEnd)
 			if err != nil {
-				return false, err
+				return nil, false, err
 			}
-			found, err := checkGoBuildInfoTarget(module, targetOS, accounting)
+			info, found, err := parseGoBuildInfoModule(module, accounting)
 			if err != nil || found {
-				return found, err
+				return info, found, err
 			}
 		}
 
@@ -129,7 +140,7 @@ func checkGoBuildInfoSegmentReaderAt(
 		}
 		windowStart += windowLen - (goBuildInfoHeaderSize - 1)
 	}
-	return false, nil
+	return nil, false, nil
 }
 
 func readGoBuildInfoModuleReaderAt(
@@ -241,34 +252,41 @@ func readGoBuildInfoPointer(data []byte, pointerSize uint8, order binary.ByteOrd
 	return order.Uint64(data)
 }
 
-func checkGoBuildInfoTarget(module []byte, targetOS string, accounting *goBuildInfoAccounting) (bool, error) {
+func parseGoBuildInfoModule(module []byte, accounting *goBuildInfoAccounting) (*debug.BuildInfo, bool, error) {
 	if len(module) <= goBuildInfoFrameSize*goBuildInfoStringWord ||
 		!bytes.HasPrefix(module, []byte(goBuildInfoFrameStart)) || !bytes.HasSuffix(module, []byte(goBuildInfoFrameEnd)) {
-		return false, nil
+		return nil, false, nil
 	}
 	module = module[goBuildInfoFrameSize : len(module)-goBuildInfoFrameSize]
 	if module[len(module)-1] != '\n' {
-		return false, nil
+		return nil, false, nil
 	}
 	// Bound cumulative parser input and record counts, including repeated legacy
 	// pointers to the same data. Preflight columns before ParseBuildInfo can
 	// allocate strings.Split results for malformed module lines with many tabs.
 	if err := accounting.charge(module); err != nil {
-		return false, err
+		return nil, false, err
 	}
 	if !validGoBuildInfoModuleColumns(module) {
-		return false, nil
+		return nil, false, nil
 	}
 	info, err := debug.ParseBuildInfo(string(module))
 	if err != nil {
-		return false, nil
+		return nil, false, nil
 	}
+	return info, true, nil
+}
+
+func checkGoBuildInfoPlatform(info *debug.BuildInfo, targetOS, targetArch string) error {
 	for _, setting := range info.Settings {
 		if setting.Key == goBuildInfoTargetOSKey && setting.Value != "" && setting.Value != targetOS {
-			return true, fmt.Errorf("Go buildinfo GOOS %q conflicts with target operating system %s", setting.Value, targetOS)
+			return fmt.Errorf("Go buildinfo GOOS %q conflicts with target operating system %s", setting.Value, targetOS)
+		}
+		if setting.Key == goBuildInfoTargetArchKey && setting.Value != "" && setting.Value != targetArch {
+			return fmt.Errorf("Go buildinfo GOARCH %q conflicts with target architecture %s", setting.Value, targetArch)
 		}
 	}
-	return true, nil
+	return nil
 }
 
 func (accounting *goBuildInfoAccounting) charge(module []byte) error {
