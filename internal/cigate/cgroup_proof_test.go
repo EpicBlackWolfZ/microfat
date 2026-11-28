@@ -20,6 +20,7 @@ func TestProductionGobraProofGates(t *testing.T) {
 	}{
 		{"cgroup-memory-proof", "task verify-cgroup-memory"},
 		{"format-bounds-proof", "task verify-format-bounds"},
+		{"format-v3-bounds-proof", "task verify-format-v3-bounds"},
 		{"pack-layout-proof", "task verify-pack-layout"},
 		{"cache-metadata-proof", "task verify-cache-metadata"},
 		{"install-metadata-proof", "task verify-install-metadata"},

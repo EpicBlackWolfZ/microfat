@@ -4,6 +4,7 @@ import Microfat.CgroupMath
 import Microfat.ElfFilter
 import Microfat.DispatchState
 import Microfat.InstallTx
+import Microfat.FormatV3
 
 /-!
 Root module importing all formally verified `microfat` invariants and checking exact
@@ -63,3 +64,12 @@ axiom cleanliness across every headline theorem.
 #print axioms Microfat.InstallTx.existing_generation_never_overwritten
 #print axioms Microfat.InstallTx.successful_activation_switches_atomically
 #print axioms Microfat.InstallTx.rollback_restores_previous_active_generation
+
+#print axioms Microfat.FormatV3.V3BlockCodec.ofByte_toByte
+#print axioms Microfat.FormatV3.marshal_unmarshal_roundtrip
+#print axioms Microfat.FormatV3.unmarshal_rejects_trailing_bytes
+#print axioms Microfat.FormatV3.validateV3BlockSeq_sound
+#print axioms Microfat.FormatV3.validateV3Extents_exact_coverage
+#print axioms Microfat.FormatV3.compactBlockPool_preserves_blocks_and_reindexes
+#print axioms Microfat.FormatV3.v3_chunk_local_x86_reassembly
+#print axioms Microfat.FormatV3.v3_chunk_local_arm64_reassembly
