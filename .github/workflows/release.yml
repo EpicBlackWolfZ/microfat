@@ -73,6 +73,11 @@ jobs:
         timeout-minutes: 5
         run: task verify-format-bounds
 
+      - name: Verify Format v3 bounds arithmetic
+        id: format-v3-bounds-proof
+        timeout-minutes: 5
+        run: task verify-format-v3-bounds
+
       - name: Verify pack segment layout arithmetic
         id: pack-layout-proof
         timeout-minutes: 5

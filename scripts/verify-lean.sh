@@ -56,4 +56,20 @@ if [[ "${install_rc}" -eq 0 ]]; then
     exit 1
 fi
 
-printf 'Lean 4 proofs cleanly verified (zero sorryAx), state-machine mutants rejected, and conformance vectors match.\n'
+v3_mutant="${tmp_dir}/FormatV3Mutant.lean"
+sed 's/| \.lz4  => 2/| .lz4  => 1/' formal/lean/Microfat/FormatV3.lean > "${v3_mutant}"
+if cmp -s formal/lean/Microfat/FormatV3.lean "${v3_mutant}"; then
+    echo 'Lean mutant sed did not modify FormatV3.lean' >&2
+    exit 1
+fi
+v3_rc=0
+(
+    cd formal/lean
+    lake env lean "${v3_mutant}" >/dev/null 2>&1
+) || v3_rc=$?
+if [[ "${v3_rc}" -eq 0 ]]; then
+    echo 'Lean unexpectedly verified broken FormatV3 mutant' >&2
+    exit 1
+fi
+
+printf 'Lean 4 proofs cleanly verified (zero sorryAx), state-machine & FormatV3 mutants rejected, and conformance vectors match.\n'
