@@ -34,7 +34,7 @@ if ! grep -Fq "Version: ${verus_ver}" <<< "${actual_ver}"; then
     exit 1
 fi
 
-verus_out="$(verus --crate-type=lib experiments/v3lab/rust-stub/src/lib.rs 2>&1)"
+verus_out="$(verus --crate-type=lib rust/crates/microfat-stub-core/src/lib.rs 2>&1)"
 printf '%s\n' "${verus_out}"
 if ! grep -Fq 'verification results:: 4 verified, 0 errors' <<< "${verus_out}"; then
     echo 'Verus verification did not report 4 verified, 0 errors' >&2
@@ -43,15 +43,15 @@ fi
 
 (
     export RUSTUP_TOOLCHAIN="${RUST_VERSION}"
-    cd experiments/v3lab/rust-stub
-    cargo check --lib
-    cargo build --release --target "${host_musl}"
+    cd rust
+    cargo check -p microfat-stub-core --lib
+    cargo build --release -p microfat-stub-minimal --target "${host_musl}"
 )
 
 # Mutant check: breaking retained_memory_limit subtraction must fail Verus postcondition.
 tmp_dir="$(mktemp -d)"
 trap 'rm -rf -- "${tmp_dir}"' EXIT
-cp -R experiments/v3lab/rust-stub/src "${tmp_dir}/src"
+cp -R rust/crates/microfat-stub-core/src "${tmp_dir}/src"
 sed -i 's/limit - retained/limit/' "${tmp_dir}/src/cgroup.rs"
 if mutant_out="$(verus --crate-type=lib "${tmp_dir}/src/lib.rs" 2>&1)"; then
     printf '%s\n' "${mutant_out}" >&2

@@ -11,7 +11,7 @@ The key words "MUST", "MUST NOT", "REQUIRED", "SHALL", "SHALL NOT", "SHOULD", "S
 
 ## Scope & Terminology
 
-This specification governs Linux cgroup v1/v2 container limit discovery, extraction memory admission budgets, and automatic Go runtime tuning (`GOMEMLIMIT`, `GOMAXPROCS`, `GOGC`) across [`internal/cgroup`](../../internal/cgroup/cgroup.go), [`cmd/microfat-stub`](../../cmd/microfat-stub/runtime_tuning_linux.go), [`experiments/v3lab/rust-stub/src/cgroup.rs`](../../experiments/v3lab/rust-stub/src/cgroup.rs), [`runtimeinit`](../../runtimeinit/runtimeinit.go), and [`runtimeinfo`](../../runtimeinfo/runtimeinfo.go).
+This specification governs Linux cgroup v1/v2 container limit discovery, extraction memory admission budgets, and automatic Go runtime tuning (`GOMEMLIMIT`, `GOMAXPROCS`, `GOGC`) across [`internal/cgroup`](../../internal/cgroup/cgroup.go), [`cmd/microfat-stub`](../../cmd/microfat-stub/runtime_tuning_linux.go), [`rust/crates/microfat-stub-core/src/cgroup.rs`](../../rust/crates/microfat-stub-core/src/cgroup.rs), [`runtimeinit`](../../runtimeinit/runtimeinit.go), and [`runtimeinfo`](../../runtimeinfo/runtimeinfo.go).
 
 ## Normative Requirements
 
@@ -29,8 +29,8 @@ This specification governs Linux cgroup v1/v2 container limit discovery, extract
 - `LAW-CGROUP-03`: (`ZstdDecoderMemory`) Enforces `2*window + overhead` bounded by `maxWindow` and `maxDecoder` without overflow (Gobra proof, `task verify-cgroup-memory`).
 - `LAW-SMT-02`: Exhaustive `QF_BV` SMT proof of cgroup memory and `ZstdDecoderMemory` overflow/monotonicity guards ([`formal/smt/cgroup_memory.smt2`](../../formal/smt/cgroup_memory.smt2), `task verify-z3`).
 - `LAW-LEAN-03`: Overflow guards, `GOMEMLIMIT` monotonicity, worker admission sum, and `zstdDecoderMemory` proof with zero `sorryAx` ([`formal/lean/Microfat/CgroupMath.lean`](../../formal/lean/Microfat/CgroupMath.lean), `task verify-lean`).
-- `LAW-KANI-03`: Symbolic bounds/overflow proof for Rust `extraction_memory`, `retained_memory_limit`, `zstd_decoder_memory`, `GOMEMLIMIT`, and `GOMAXPROCS` ([`experiments/v3lab/rust-stub/src/cgroup.rs`](../../experiments/v3lab/rust-stub/src/cgroup.rs), `task verify-kani`).
-- `LAW-VERUS-01`: Verus unbounded `int` equivalence and `i64` overflow-freedom for `extraction_memory` ([`experiments/v3lab/rust-stub/src/cgroup.rs`](../../experiments/v3lab/rust-stub/src/cgroup.rs), `task verify-verus`).
+- `LAW-KANI-03`: Symbolic bounds/overflow proof for Rust `extraction_memory`, `retained_memory_limit`, `zstd_decoder_memory`, `GOMEMLIMIT`, and `GOMAXPROCS` ([`rust/crates/microfat-stub-core/src/cgroup.rs`](../../rust/crates/microfat-stub-core/src/cgroup.rs), `task verify-kani`).
+- `LAW-VERUS-01`: Verus unbounded `int` equivalence and `i64` overflow-freedom for `extraction_memory` ([`rust/crates/microfat-stub-core/src/cgroup.rs`](../../rust/crates/microfat-stub-core/src/cgroup.rs), `task verify-verus`).
 - `LAW-VERUS-02`: Verus exact subtraction proof for `retained_memory_limit` with automated CI mutant rejection (`task verify-verus`).
 - `LAW-VERUS-03`: Verus bounds proof for `zstd_decoder_memory` (`task verify-verus`).
 - `LAW-VERUS-04`: Verus `effective_memory_limit` exact minimum proof across optional `memory.max` and `memory.high` limits (`task verify-verus`).
@@ -41,7 +41,7 @@ This specification governs Linux cgroup v1/v2 container limit discovery, extract
 | :--- | :--- | :--- | :--- |
 | `REQ-0004-01` | Cgroup v1/v2 hierarchy & tightest ceiling walk | [`internal/cgroup/cgroup.go`](../../internal/cgroup/cgroup.go), [`internal/cgroup/proc.go`](../../internal/cgroup/proc.go) | [`internal/cgroup/v1_detection_test.go`](../../internal/cgroup/v1_detection_test.go), [`internal/cgroup/proc_test.go`](../../internal/cgroup/proc_test.go) |
 | `REQ-0004-02` | Window-accurate extraction memory admission budget | [`internal/cgroup/memory.go`](../../internal/cgroup/memory.go), [`internal/codec/zstd.go`](../../internal/codec/zstd.go) | [`cmd/microfat-stub/memory_fallback_linux_test.go`](../../cmd/microfat-stub/memory_fallback_linux_test.go), [`cmd/microfat-stub/memory_linux_test.go`](../../cmd/microfat-stub/memory_linux_test.go) |
-| `REQ-0004-03` | Retained `memfd` memory subtraction & `GOMEMLIMIT` | [`internal/cgroup/cgroup.go`](../../internal/cgroup/cgroup.go), [`experiments/v3lab/rust-stub/src/cgroup.rs`](../../experiments/v3lab/rust-stub/src/cgroup.rs) | [`cmd/microfat-stub/cgroup_boundaries_linux_test.go`](../../cmd/microfat-stub/cgroup_boundaries_linux_test.go), `TestLeanConformance_CgroupMath` |
+| `REQ-0004-03` | Retained `memfd` memory subtraction & `GOMEMLIMIT` | [`internal/cgroup/cgroup.go`](../../internal/cgroup/cgroup.go), [`rust/crates/microfat-stub-core/src/cgroup.rs`](../../rust/crates/microfat-stub-core/src/cgroup.rs) | [`cmd/microfat-stub/cgroup_boundaries_linux_test.go`](../../cmd/microfat-stub/cgroup_boundaries_linux_test.go), `TestLeanConformance_CgroupMath` |
 | `REQ-0004-04` | Static CPU policy & ambient variable preservation | [`internal/cgroup/cpu_policy.go`](../../internal/cgroup/cpu_policy.go) | [`internal/cgroup/cpu_policy_test.go`](../../internal/cgroup/cpu_policy_test.go), [`tests/e2e/cpu_quota_test.go`](../../tests/e2e/cpu_quota_test.go) |
 | `REQ-0004-05` | `MICROFAT_GC_PROFILE` & `batch_etl` safety | [`internal/cgroup/batch_gc.go`](../../internal/cgroup/batch_gc.go) | [`internal/cgroup/batch_gc_test.go`](../../internal/cgroup/batch_gc_test.go), [`cmd/microfat-stub/batch_gc_linux_test.go`](../../cmd/microfat-stub/batch_gc_linux_test.go) |
 | `REQ-0004-06` | `runtimeinit` & `runtimeinfo` SDK contracts | [`runtimeinit/runtimeinit.go`](../../runtimeinit/runtimeinit.go), [`runtimeinfo/runtimeinfo.go`](../../runtimeinfo/runtimeinfo.go) | [`runtimeinit/memory_test.go`](../../runtimeinit/memory_test.go), [`runtimeinfo/runtimeinfo_test.go`](../../runtimeinfo/runtimeinfo_test.go) |
@@ -50,8 +50,8 @@ This specification governs Linux cgroup v1/v2 container limit discovery, extract
 | `LAW-CGROUP-03` | Gobra `ZstdDecoderMemory` bounds proof | [`internal/cgroup/memory.go`](../../internal/cgroup/memory.go) | `task verify-cgroup-memory` |
 | `LAW-SMT-02` | Z3 cgroup & decoder memory bounds proof | [`formal/smt/cgroup_memory.smt2`](../../formal/smt/cgroup_memory.smt2) | `task verify-z3` |
 | `LAW-LEAN-03` | Lean 4 `CgroupMath` formal proof & vectors | [`formal/lean/Microfat/CgroupMath.lean`](../../formal/lean/Microfat/CgroupMath.lean) | `task verify-lean` |
-| `LAW-KANI-03` | Kani cgroup & runtime tuning symbolic check | [`experiments/v3lab/rust-stub/src/cgroup.rs`](../../experiments/v3lab/rust-stub/src/cgroup.rs) | `task verify-kani` |
-| `LAW-VERUS-01` | Verus `extraction_memory` contract | [`experiments/v3lab/rust-stub/src/cgroup.rs`](../../experiments/v3lab/rust-stub/src/cgroup.rs) | `task verify-verus` |
-| `LAW-VERUS-02` | Verus `retained_memory_limit` & mutant check | [`experiments/v3lab/rust-stub/src/cgroup.rs`](../../experiments/v3lab/rust-stub/src/cgroup.rs) | `task verify-verus` |
-| `LAW-VERUS-03` | Verus `zstd_decoder_memory` contract | [`experiments/v3lab/rust-stub/src/cgroup.rs`](../../experiments/v3lab/rust-stub/src/cgroup.rs) | `task verify-verus` |
-| `LAW-VERUS-04` | Verus `effective_memory_limit` minimum proof | [`experiments/v3lab/rust-stub/src/cgroup.rs`](../../experiments/v3lab/rust-stub/src/cgroup.rs) | `task verify-verus` |
+| `LAW-KANI-03` | Kani cgroup & runtime tuning symbolic check | [`rust/crates/microfat-stub-core/src/cgroup.rs`](../../rust/crates/microfat-stub-core/src/cgroup.rs) | `task verify-kani` |
+| `LAW-VERUS-01` | Verus `extraction_memory` contract | [`rust/crates/microfat-stub-core/src/cgroup.rs`](../../rust/crates/microfat-stub-core/src/cgroup.rs) | `task verify-verus` |
+| `LAW-VERUS-02` | Verus `retained_memory_limit` & mutant check | [`rust/crates/microfat-stub-core/src/cgroup.rs`](../../rust/crates/microfat-stub-core/src/cgroup.rs) | `task verify-verus` |
+| `LAW-VERUS-03` | Verus `zstd_decoder_memory` contract | [`rust/crates/microfat-stub-core/src/cgroup.rs`](../../rust/crates/microfat-stub-core/src/cgroup.rs) | `task verify-verus` |
+| `LAW-VERUS-04` | Verus `effective_memory_limit` minimum proof | [`rust/crates/microfat-stub-core/src/cgroup.rs`](../../rust/crates/microfat-stub-core/src/cgroup.rs) | `task verify-verus` |

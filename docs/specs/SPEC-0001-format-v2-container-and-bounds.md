@@ -11,7 +11,7 @@ The key words "MUST", "MUST NOT", "REQUIRED", "SHALL", "SHALL NOT", "SHOULD", "S
 
 ## Scope & Terminology
 
-This specification defines the physical byte layout, EOF trailer structure, Format v2 binary index table encoding, bounds invariants, and integrity validation rules for `microfat` fat executables produced by [`internal/pack`](../../internal/pack/pack.go) and parsed by [`internal/format`](../../internal/format/format.go) and [`experiments/v3lab/rust-stub/src/format.rs`](../../experiments/v3lab/rust-stub/src/format.rs).
+This specification defines the physical byte layout, EOF trailer structure, Format v2 binary index table encoding, bounds invariants, and integrity validation rules for `microfat` fat executables produced by [`internal/pack`](../../internal/pack/pack.go) and parsed by [`internal/format`](../../internal/format/format.go) and [`rust/crates/microfat-stub-core/src/format.rs`](../../rust/crates/microfat-stub-core/src/format.rs).
 
 - **EOF Trailer**: Fixed 56-byte footer located at `[fileSize - 56, fileSize)` containing `indexOffset` (`uint64` LE), `indexSize` (`uint64` LE), `indexSHA256` (`[32]byte`), and `Magic` (`"\x00\xFA\x7FMICRO"`).
 - **Binary Index Table**: Format v2 compact binary payload (`IndexMagic = "MFAT"`) located immediately before the trailer (`indexOffset + indexSize == fileSize - 56`).
@@ -33,16 +33,16 @@ This specification defines the physical byte layout, EOF trailer structure, Form
 - `LAW-FORMAT-03`: (`checkTrailerAndIndexBounds` in [`internal/format/bounds.go`](../../internal/format/bounds.go), called by `ReadTrailerAndIndex` in [`internal/format/format.go`](../../internal/format/format.go)) Trailer and index size arithmetic (`TrailerSize`, `MaxIndexSize`, EOF adjacency) are free of overflow and enforce fail-closed validation (Gobra proof, `task verify-format-bounds`).
 - `LAW-SMT-01`: Exhaustive `QF_BV` proof over all `2^64` 64-bit unsigned words verifying Format v2 offset, size, overflow, and overlap guards ([`formal/smt/format_v2_bounds.smt2`](../../formal/smt/format_v2_bounds.smt2), `task verify-z3`).
 - `LAW-LEAN-01`: Marshal/unmarshal round-trip bijection, trailing-byte rejection, and segment disjointness with zero `sorryAx` ([`formal/lean/Microfat/FormatV2.lean`](../../formal/lean/Microfat/FormatV2.lean), `task verify-lean`).
-- `LAW-KANI-01`: Bounded symbolic verification (`1..=4` variants, `<= 64B` cursor) on `#![no_std]` `#![forbid(unsafe_code)]` Rust parser ([`experiments/v3lab/rust-stub/src/format.rs`](../../experiments/v3lab/rust-stub/src/format.rs), `task verify-kani`).
+- `LAW-KANI-01`: Bounded symbolic verification (`1..=4` variants, `<= 64B` cursor) on `#![no_std]` `#![forbid(unsafe_code)]` Rust parser ([`rust/crates/microfat-stub-core/src/format.rs`](../../rust/crates/microfat-stub-core/src/format.rs), `task verify-kani`).
 
 ## Traceability Matrix
 
 | ID | Description | Implementation | Verification (Tests / Proofs) |
 | :--- | :--- | :--- | :--- |
-| `REQ-0001-01` | Fixed 56-byte EOF trailer & magic validation | [`internal/format/format.go`](../../internal/format/format.go), [`experiments/v3lab/rust-stub/src/format.rs`](../../experiments/v3lab/rust-stub/src/format.rs) | [`internal/format/format_test.go`](../../internal/format/format_test.go), [`internal/format/trailer_single_read_test.go`](../../internal/format/trailer_single_read_test.go) |
+| `REQ-0001-01` | Fixed 56-byte EOF trailer & magic validation | [`internal/format/format.go`](../../internal/format/format.go), [`rust/crates/microfat-stub-core/src/format.rs`](../../rust/crates/microfat-stub-core/src/format.rs) | [`internal/format/format_test.go`](../../internal/format/format_test.go), [`internal/format/trailer_single_read_test.go`](../../internal/format/trailer_single_read_test.go) |
 | `REQ-0001-02` | Index bounds, EOF adjacency & index SHA-256 check | [`internal/format/format.go`](../../internal/format/format.go), [`internal/format/bounds.go`](../../internal/format/bounds.go) | [`internal/format/bounds_test.go`](../../internal/format/bounds_test.go), [`tests/e2e/corruption_test.go`](../../tests/e2e/corruption_test.go) |
 | `REQ-0001-03` | Format v2 enforcement & Format v1 rejection | [`internal/format/format.go`](../../internal/format/format.go) | [`tests/e2e/legacy_json_test.go`](../../tests/e2e/legacy_json_test.go) |
-| `REQ-0001-04` | Trailing bytes, duplicate levels & fuzz robustness | [`internal/format/format.go`](../../internal/format/format.go), [`experiments/v3lab/rust-stub/src/format.rs`](../../experiments/v3lab/rust-stub/src/format.rs) | [`internal/format/format_fuzz_test.go`](../../internal/format/format_fuzz_test.go), [`internal/format/property_test.go`](../../internal/format/property_test.go) |
+| `REQ-0001-04` | Trailing bytes, duplicate levels & fuzz robustness | [`internal/format/format.go`](../../internal/format/format.go), [`rust/crates/microfat-stub-core/src/format.rs`](../../rust/crates/microfat-stub-core/src/format.rs) | [`internal/format/format_fuzz_test.go`](../../internal/format/format_fuzz_test.go), [`internal/format/property_test.go`](../../internal/format/property_test.go) |
 | `REQ-0001-05` | Disjoint, overflow-free dictionary & variant bounds | [`internal/format/bounds.go`](../../internal/format/bounds.go) | `TestValidateBounds`, [`docs/design/format-bounds-verification.md`](../design/format-bounds-verification.md) |
 | `REQ-0001-06` | Cross-language Go/Rust/Lean binary parity | [`internal/conformance/conformance_test.go`](../../internal/conformance/conformance_test.go) | `TestLeanConformance_FormatV2`, `lean_conformance_format_v2` |
 | `LAW-FORMAT-01` | Dictionary segment overflow & bounds freedom | [`internal/format/bounds.go`](../../internal/format/bounds.go) | `task verify-format-bounds` |
@@ -50,4 +50,4 @@ This specification defines the physical byte layout, EOF trailer structure, Form
 | `LAW-FORMAT-03` | Trailer & index decoding safety | [`internal/format/bounds.go`](../../internal/format/bounds.go) | `task verify-format-bounds` |
 | `LAW-SMT-01` | Exhaustive 64-bit Format v2 SMT bounds proof | [`formal/smt/format_v2_bounds.smt2`](../../formal/smt/format_v2_bounds.smt2) | `task verify-z3` |
 | `LAW-LEAN-01` | Lean 4 Format v2 bijection & disjointness | [`formal/lean/Microfat/FormatV2.lean`](../../formal/lean/Microfat/FormatV2.lean) | `task verify-lean` |
-| `LAW-KANI-01` | Kani bounded model check on Rust Format v2 | [`experiments/v3lab/rust-stub/src/format.rs`](../../experiments/v3lab/rust-stub/src/format.rs) | `task verify-kani` |
+| `LAW-KANI-01` | Kani bounded model check on Rust Format v2 | [`rust/crates/microfat-stub-core/src/format.rs`](../../rust/crates/microfat-stub-core/src/format.rs) | `task verify-kani` |

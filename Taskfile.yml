@@ -369,10 +369,10 @@ tasks:
     - |-
       {{.TASK_ENV}}
       export RUSTUP_TOOLCHAIN={{.RUST_VERSION | shellQuote}}
-      cd experiments/v3lab/rust-stub
-      cargo fmt --check
-      cargo clippy --all-targets -- -D warnings
-      cargo clippy --target aarch64-unknown-linux-musl -- -D warnings
+      cd rust
+      cargo fmt --all --check
+      cargo clippy --workspace --all-targets -- -D warnings
+      cargo clippy --workspace --target aarch64-unknown-linux-musl -- -D warnings
   test-rust:
     desc: Run verified Rust core unit and Lean conformance tests
     preconditions:
@@ -382,8 +382,8 @@ tasks:
     - |-
       {{.TASK_ENV}}
       export RUSTUP_TOOLCHAIN={{.RUST_VERSION | shellQuote}}
-      cd experiments/v3lab/rust-stub
-      cargo test
+      cd rust
+      cargo test --workspace
   coverage-rust:
     desc: Measure Rust core line coverage with cargo-llvm-cov and enforce at least 95 percent
     preconditions:
@@ -393,8 +393,8 @@ tasks:
     - |-
       {{.TASK_ENV}}
       export RUSTUP_TOOLCHAIN={{.RUST_VERSION | shellQuote}}
-      cd experiments/v3lab/rust-stub
-      cargo llvm-cov --no-cfg-coverage --lib --fail-under-lines {{.RUST_COVERAGE_THRESHOLD | shellQuote}} --summary-only
+      cd rust
+      cargo llvm-cov --no-cfg-coverage -p microfat-stub-core --lib --fail-under-lines {{.RUST_COVERAGE_THRESHOLD | shellQuote}} --summary-only
   vuln-rust:
     desc: Run cargo-audit advisories and cargo-deny policy checks on Rust dependencies
     preconditions:
@@ -403,7 +403,7 @@ tasks:
     cmds:
     - |-
       {{.TASK_ENV}}
-      cd experiments/v3lab/rust-stub
+      cd rust
       cargo audit --file Cargo.lock
       cargo deny check
   e2e:
@@ -414,7 +414,7 @@ tasks:
       {{.TASK_ENV}}
       "$GO" test -race -v ./tests/e2e/...
   test-rust-stub-e2e:
-    desc: Build static musl microfat-stub-rs and run full black-box Go E2E parity suite against it
+    desc: Build static musl Rust stubs and run full black-box Go E2E parity suite against them
     cmds:
     - |-
       {{.TASK_ENV}}
@@ -423,10 +423,11 @@ tasks:
       if [ "$("$GO" env GOARCH)" = "arm64" ]; then
         host_musl="aarch64-unknown-linux-musl"
       fi
-      (cd experiments/v3lab/rust-stub && cargo build --release --target "$host_musl")
+      (cd rust && cargo build --release --workspace --target "$host_musl")
       MICROFAT_TEST_LEAKS=1 \
       MICROFAT_RUST_STUB_TESTS=required \
-      MICROFAT_RUST_STUB_PATH="$PWD/experiments/v3lab/rust-stub/target/${host_musl}/release/microfat-stub-rs" \
+      MICROFAT_RUST_STUB_PATH="$PWD/rust/target/${host_musl}/release/microfat-stub-minimal" \
+      MICROFAT_RUST_FULL_STUB_PATH="$PWD/rust/target/${host_musl}/release/microfat-stub-full" \
       "$GO" test -race -v ./tests/e2e -run '^TestRustStub' -count=1
   qualify-mounts:
     desc: Qualify native mount layouts (MOUNT_TESTS=auto|required, MOUNT_BACKEND=userns|sudo)

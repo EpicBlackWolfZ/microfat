@@ -60,3 +60,25 @@ updates:
       fixture-images:
         patterns:
           - "*"
+
+  # Keep production Rust stub workspace dependencies and Cargo.lock current.
+  - package-ecosystem: "cargo"
+    directory: "/rust"
+    schedule:
+      interval: "cron"
+      cronjob: "0 4 * * *"
+      timezone: "UTC"
+    commit-message:
+      prefix: "chore(deps)"
+    labels:
+      - "dependencies"
+      - "rust"
+    groups:
+      rust-dependencies:
+        patterns:
+          - "*"
+
+      rust-security:
+        applies-to: security-updates
+        patterns:
+          - "*"

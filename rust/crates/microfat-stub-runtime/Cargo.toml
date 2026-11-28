@@ -1,0 +1,17 @@
+[package]
+name = "microfat-stub-runtime"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+microfat-stub-core = { version = "=0.1.0", path = "../microfat-stub-core" }
+libc.workspace = true
+zrip-core.workspace = true
+zrip-decode.workspace = true
+lz4_flex.workspace = true
+twox-hash.workspace = true
+
+[lints]
+workspace = true

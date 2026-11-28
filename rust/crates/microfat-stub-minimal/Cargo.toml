@@ -1,0 +1,17 @@
+[package]
+name = "microfat-stub-minimal"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[[bin]]
+name = "microfat-stub-minimal"
+path = "src/main.rs"
+test = false
+
+[dependencies]
+microfat-stub-runtime = { version = "=0.1.0", path = "../microfat-stub-runtime" }
+
+[lints]
+workspace = true
