@@ -3,6 +3,8 @@
 //! and refuses `--microfat:*` meta-commands fail-closed.
 #![cfg_attr(not(test), no_std)]
 #![cfg_attr(not(test), no_main)]
+#![deny(unsafe_op_in_unsafe_fn)]
+#![cfg_attr(not(test), deny(clippy::undocumented_unsafe_blocks))]
 
 #[cfg_attr(not(test), link(name = "c"))]
 extern "C" {}
@@ -36,5 +38,6 @@ pub unsafe extern "C" fn main(
     argc: core::ffi::c_int,
     argv: *const *const core::ffi::c_char,
 ) -> core::ffi::c_int {
-    run_launcher(StubProfile::Minimal, argc, argv)
+    // SAFETY: C runtime startup supplies valid `argc` and NULL-terminated `argv`.
+    unsafe { run_launcher(StubProfile::Minimal, argc, argv) }
 }

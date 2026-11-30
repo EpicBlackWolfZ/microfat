@@ -469,51 +469,56 @@ fn nist_cavp_sha256_conformance() {
         }
     }
 
-    let million = root["million_a_vector"].as_obj();
-    let fill = decode_hex(million["byte_hex"].as_str());
-    assert_eq!(fill.len(), 1);
-    let payload = vec![fill[0]; million["count"].as_u64() as usize];
-    verify_streaming(
-        million["name"].as_str(),
-        &payload,
-        million["sha256"].as_str(),
-    );
+    // Skip 2x1MB payload + 100k-round Monte Carlo SHA-256 loops strictly under Miri's
+    // byte-level interpreter so CI Miri checks complete in seconds while still exercising
+    // every block-boundary and streaming path via `fips_180_4_vectors` and `cavp_boundary_vectors`.
+    if !cfg!(miri) {
+        let million = root["million_a_vector"].as_obj();
+        let fill = decode_hex(million["byte_hex"].as_str());
+        assert_eq!(fill.len(), 1);
+        let payload = vec![fill[0]; million["count"].as_u64() as usize];
+        verify_streaming(
+            million["name"].as_str(),
+            &payload,
+            million["sha256"].as_str(),
+        );
 
-    let monte = root["shavs_monte_carlo"].as_obj();
-    let seed_vec = decode_hex(monte["seed_hex"].as_str());
-    let mut cur_seed: [u8; 32] = seed_vec.try_into().expect("seed must be 32 bytes");
-    let rounds = monte["rounds"].as_u64();
-    let inner = monte["inner_iterations"].as_u64();
-    let mut checkpoints = BTreeMap::new();
-    for cp in monte["checkpoints"].as_arr() {
-        let obj = cp.as_obj();
-        checkpoints.insert(obj["round"].as_u64(), obj["sha256"].as_str());
-    }
-    let mut verified = 0usize;
-    let mut buf = [0u8; 96];
-    for round in 0..rounds {
-        let mut md0 = cur_seed;
-        let mut md1 = cur_seed;
-        let mut md2 = cur_seed;
-        for _ in 0..inner {
-            buf[0..32].copy_from_slice(&md0);
-            buf[32..64].copy_from_slice(&md1);
-            buf[64..96].copy_from_slice(&md2);
-            let next = Sha256::digest(&buf);
-            md0 = md1;
-            md1 = md2;
-            md2 = next;
+        let monte = root["shavs_monte_carlo"].as_obj();
+        let seed_vec = decode_hex(monte["seed_hex"].as_str());
+        let mut cur_seed: [u8; 32] = seed_vec.try_into().expect("seed must be 32 bytes");
+        let rounds = monte["rounds"].as_u64();
+        let inner = monte["inner_iterations"].as_u64();
+        let mut checkpoints = BTreeMap::new();
+        for cp in monte["checkpoints"].as_arr() {
+            let obj = cp.as_obj();
+            checkpoints.insert(obj["round"].as_u64(), obj["sha256"].as_str());
         }
-        cur_seed = md2;
-        if let Some(want) = checkpoints.get(&round) {
-            let got = encode_hex_lower(&cur_seed);
-            assert_eq!(
-                core::str::from_utf8(&got).unwrap(),
-                *want,
-                "monte carlo round {round} mismatch"
-            );
-            verified += 1;
+        let mut verified = 0usize;
+        let mut buf = [0u8; 96];
+        for round in 0..rounds {
+            let mut md0 = cur_seed;
+            let mut md1 = cur_seed;
+            let mut md2 = cur_seed;
+            for _ in 0..inner {
+                buf[0..32].copy_from_slice(&md0);
+                buf[32..64].copy_from_slice(&md1);
+                buf[64..96].copy_from_slice(&md2);
+                let next = Sha256::digest(&buf);
+                md0 = md1;
+                md1 = md2;
+                md2 = next;
+            }
+            cur_seed = md2;
+            if let Some(want) = checkpoints.get(&round) {
+                let got = encode_hex_lower(&cur_seed);
+                assert_eq!(
+                    core::str::from_utf8(&got).unwrap(),
+                    *want,
+                    "monte carlo round {round} mismatch"
+                );
+                verified += 1;
+            }
         }
+        assert_eq!(verified, checkpoints.len());
     }
-    assert_eq!(verified, checkpoints.len());
 }

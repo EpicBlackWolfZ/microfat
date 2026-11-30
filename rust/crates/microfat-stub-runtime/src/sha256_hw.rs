@@ -133,11 +133,20 @@ unsafe fn compress_blocks_shani(state: &mut [u32; 8], blocks: &[u8]) {
     let bswap = _mm_set_epi8(12, 13, 14, 15, 8, 9, 10, 11, 4, 5, 6, 7, 0, 1, 2, 3);
     let mut off = 0usize;
     while off + 64 <= blocks.len() {
-        let ptr = blocks.as_ptr().add(off);
-        let mut msg0 = _mm_shuffle_epi8(_mm_loadu_si128(ptr.cast()), bswap);
-        let mut msg1 = _mm_shuffle_epi8(_mm_loadu_si128(ptr.add(16).cast()), bswap);
-        let mut msg2 = _mm_shuffle_epi8(_mm_loadu_si128(ptr.add(32).cast()), bswap);
-        let mut msg3 = _mm_shuffle_epi8(_mm_loadu_si128(ptr.add(48).cast()), bswap);
+        // SAFETY: Loop guard `off + 64 <= blocks.len()` guarantees all 64 bytes at `off..off + 64` are in bounds.
+        let (m0, m1, m2, m3) = unsafe {
+            let ptr = blocks.as_ptr().add(off);
+            (
+                _mm_loadu_si128(ptr.cast()),
+                _mm_loadu_si128(ptr.add(16).cast()),
+                _mm_loadu_si128(ptr.add(32).cast()),
+                _mm_loadu_si128(ptr.add(48).cast()),
+            )
+        };
+        let mut msg0 = _mm_shuffle_epi8(m0, bswap);
+        let mut msg1 = _mm_shuffle_epi8(m1, bswap);
+        let mut msg2 = _mm_shuffle_epi8(m2, bswap);
+        let mut msg3 = _mm_shuffle_epi8(m3, bswap);
 
         let mut state0 = _mm_set_epi32(
             state[0] as i32,
@@ -176,8 +185,11 @@ unsafe fn compress_blocks_shani(state: &mut [u32; 8], blocks: &[u8]) {
 
         let mut s0 = [0u32; 4];
         let mut s1 = [0u32; 4];
-        _mm_storeu_si128(s0.as_mut_ptr().cast(), state0);
-        _mm_storeu_si128(s1.as_mut_ptr().cast(), state1);
+        // SAFETY: `s0` and `s1` are 16-byte stack buffers valid for unaligned `_mm_storeu_si128`.
+        unsafe {
+            _mm_storeu_si128(s0.as_mut_ptr().cast(), state0);
+            _mm_storeu_si128(s1.as_mut_ptr().cast(), state1);
+        }
 
         state[0] = state[0].wrapping_add(s0[3]);
         state[1] = state[1].wrapping_add(s0[2]);
