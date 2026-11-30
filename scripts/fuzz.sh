@@ -8,7 +8,9 @@ while IFS=' ' read -r package target; do
     "${GO}" test "-fuzz=^${target}$" "-fuzztime=${FUZZTIME}" "./internal/${package}"
 done <<'TARGETS'
 format FuzzUnmarshalBinaryIndex
+format FuzzUnmarshalV3Index
 format FuzzReadTrailerAndIndex
+format FuzzElfFilterRoundTrip
 codec FuzzDecompressZstd
 codec FuzzDecompressLZ4
 cgroup FuzzCalculateGOMEMLIMIT

@@ -1,4 +1,5 @@
 import Microfat.FormatV2
+import Microfat.FormatV3
 import Microfat.Microarch
 import Microfat.CgroupMath
 import Microfat.ElfFilter
@@ -10,6 +11,7 @@ for execution by Go (`internal/conformance`) and Rust (`tests/conformance.rs`).
 -/
 
 open Microfat.FormatV2
+open Microfat.FormatV3
 open Microfat.Microarch
 open Microfat.CgroupMath
 open Microfat.ElfFilter
@@ -470,9 +472,162 @@ def elfCases : List String :=
   , renderElfCase "arm64_bl_b_adrp_pos_4096" "arm64" 0x1000 arm64InputBytes (arm64Transform true arm64InputBytes 0x1000)
   ]
 
+structure FormatV3Case where
+  name                   : String
+  indexOffset            : Nat
+  wireHex                : String
+  validIndex             : Bool
+  boundsValid            : Bool
+  compactedBlocksForFirst : Nat
+
+def mkRawHash (ch : Char) : List UInt8 :=
+  List.replicate 32 (UInt8.ofNat ch.toNat)
+
+def mkV3Block (off csz rsz : Nat) (codec : V3BlockCodec) (ch : Char) : V3BlockMeta :=
+  { offset := UInt64.ofNat off
+    compressedSize := UInt32.ofNat csz
+    rawSize := UInt32.ofNat rsz
+    codec := codec
+    sha256 := mkRawHash ch }
+
+def validateV3VariantsBool (blocks : List V3BlockMeta) : List V3VariantMeta → Bool
+  | [] => true
+  | v :: rest =>
+      !v.extents.isEmpty &&
+      validateV3ExtentSeq blocks v.uncompressedSize.toNat v.extents 0 &&
+      validateV3VariantsBool blocks rest
+
+def validateV3BoundsBool (idx : V3Index) (indexOffset : Nat) : Bool :=
+  let dictOK :=
+    if idx.hasDict then
+      0 < idx.dictSize.toNat &&
+      idx.dictSize.toNat ≤ v3MaxBlockRawSize &&
+      idx.dictOffset.toNat + idx.dictSize.toNat ≤ indexOffset
+    else idx.dictSize == 0
+  let minBlkOff := if idx.hasDict then idx.dictOffset.toNat + idx.dictSize.toNat else 0
+  dictOK &&
+  validateV3BlockSeq indexOffset idx.blocks minBlkOff &&
+  validateV3VariantsBool idx.blocks idx.variants
+
+def formatV3Cases : List FormatV3Case :=
+  let b0 := mkV3Block 1000 100 100 .none 'a'
+  let b1 := mkV3Block 1100 80 200 .zstd 'b'
+  let b2 := mkV3Block 1180 90 150 .lz4 'c'
+  let vAmd1 : V3VariantMeta :=
+    { level := strBytes "v1"
+      filtered := true
+      uncompressedSize := 300
+      origSHA256 := mkRawHash 'A'
+      execRanges := [{ startPos := 100, endPos := 300 }]
+      extents :=
+        [ { blockIdx := 0, variantOffset := 0, length := 100, filtered := false, filterBasePos := 0 }
+        , { blockIdx := 1, variantOffset := 100, length := 200, filtered := true, filterBasePos := 0 }
+        ] }
+  let vAmd3 : V3VariantMeta :=
+    { level := strBytes "v3"
+      filtered := true
+      uncompressedSize := 250
+      origSHA256 := mkRawHash 'B'
+      execRanges := [{ startPos := 100, endPos := 250 }]
+      extents :=
+        [ { blockIdx := 0, variantOffset := 0, length := 100, filtered := false, filterBasePos := 0 }
+        , { blockIdx := 2, variantOffset := 100, length := 150, filtered := true, filterBasePos := 0 }
+        ] }
+  let amdV3Idx : V3Index :=
+    { version := formatVersion3
+      appName := strBytes "v3-demo"
+      targetOS := strBytes "linux"
+      targetArch := archAMD64Bytes
+      createdUnix := 1700000010
+      machine := machineX86_64
+      hasDict := false
+      dictOffset := 0
+      dictSize := 0
+      dictID := 0
+      dictSHA256 := []
+      blocks := [b0, b1, b2]
+      variants := [vAmd1, vAmd3] }
+  let dictArmV3Idx : V3Index :=
+    { version := formatVersion3
+      appName := strBytes "v3-arm"
+      targetOS := strBytes "linux"
+      targetArch := archARM64Bytes
+      createdUnix := 1700000020
+      machine := machineAArch64
+      hasDict := true
+      dictOffset := 512
+      dictSize := 256
+      dictID := 1296450004
+      dictSHA256 := mkRawHash 'D'
+      blocks := [b0, b1]
+      variants :=
+        [ { level := strBytes "v8.0"
+            filtered := true
+            uncompressedSize := 300
+            origSHA256 := mkRawHash 'C'
+            execRanges := [{ startPos := 100, endPos := 300 }]
+            extents :=
+              [ { blockIdx := 0, variantOffset := 0, length := 100, filtered := false, filterBasePos := 0 }
+              , { blockIdx := 1, variantOffset := 100, length := 200, filtered := true, filterBasePos := 0 }
+              ] }
+        ] }
+  let noneMismatchIdx : V3Index :=
+    { amdV3Idx with blocks := [mkV3Block 1000 99 100 .none 'a', b1, b2] }
+  let overlapBlkIdx : V3Index :=
+    { amdV3Idx with blocks := [mkV3Block 1000 100 100 .none 'a', mkV3Block 1050 80 200 .zstd 'b', b2] }
+  let covMismatchIdx : V3Index :=
+    { amdV3Idx with variants := [{ vAmd1 with uncompressedSize := 299 }] }
+
+  let amdBytes := (marshalV3Index amdV3Idx).getD []
+  let armDictBytes := (marshalV3Index dictArmV3Idx).getD []
+  let badMagicBytes := (UInt8.ofNat 0xFF) :: amdBytes.drop 1
+  let trailingBytes := amdBytes ++ [UInt8.ofNat 0x5A]
+  let noneMismatchBytes := (marshalV3Index noneMismatchIdx).getD []
+  let overlapBytes := (marshalV3Index overlapBlkIdx).getD []
+  let covMismatchBytes := (marshalV3Index covMismatchIdx).getD []
+
+  let eval (name : String) (off : Nat) (wire : List UInt8) : FormatV3Case :=
+    let parsed := unmarshalV3Index wire
+    let bOK := match parsed with
+      | some idx => validateV3BoundsBool idx off
+      | none => false
+    let compCount := match parsed with
+      | some idx =>
+          if validateV3BoundsBool idx off then
+            match idx.variants.head? with
+            | some v0 => (compactBlockPool idx.blocks v0).1.length
+            | none => 0
+          else 0
+      | none => 0
+    { name := name
+      indexOffset := off
+      wireHex := bytesToHex wire
+      validIndex := parsed.isSome
+      boundsValid := bOK
+      compactedBlocksForFirst := compCount }
+  [ eval "v3_amd64_filtered_multi_variant" 2000 amdBytes
+  , eval "v3_arm64_dict_mixed_codecs" 2000 armDictBytes
+  , eval "v3_reject_bad_magic" 2000 badMagicBytes
+  , eval "v3_reject_trailing_bytes" 2000 trailingBytes
+  , eval "v3_reject_none_size_mismatch" 2000 noneMismatchBytes
+  , eval "v3_reject_overlapping_blocks" 2000 overlapBytes
+  , eval "v3_reject_coverage_mismatch" 2000 covMismatchBytes
+  ]
+
+def renderFormatV3Case (c : FormatV3Case) : String :=
+  "{" ++
+  "\"name\": " ++ jsonStr c.name ++ ", " ++
+  "\"index_offset\": " ++ toString c.indexOffset ++ ", " ++
+  "\"wire_hex\": " ++ jsonStr c.wireHex ++ ", " ++
+  "\"valid_index\": " ++ jsonBool c.validIndex ++ ", " ++
+  "\"bounds_valid\": " ++ jsonBool c.boundsValid ++ ", " ++
+  "\"compacted_blocks_for_first\": " ++ toString c.compactedBlocksForFirst ++
+  "}"
+
 def renderAll : String :=
   "{\n" ++
   "  \"format_v2\": " ++ jsonArray (formatCases.map renderFormatCase) ++ ",\n" ++
+  "  \"format_v3\": " ++ jsonArray (formatV3Cases.map renderFormatV3Case) ++ ",\n" ++
   "  \"microarch_amd64\": " ++ jsonArray (amd64Masks.map renderAmd64Case) ++ ",\n" ++
   "  \"microarch_arm64\": " ++ jsonArray (arm64Masks.map renderArm64Case) ++ ",\n" ++
   "  \"microarch_selection\": " ++ jsonArray (selectionCases.map renderSelectionCase) ++ ",\n" ++

@@ -69,7 +69,9 @@ type Options struct {
 	MaxSpoolBytes      int64             // Optional staging spool limit in bytes for DictProfitable (0 uses MaxDictProfitabilitySpoolBytes)
 	VariantCompression map[string]VariantCompressionOptions
 	Permissions        os.FileMode
-	FormatVersion      int                                       // FormatVersion2 (compact binary table, default)
+	FormatVersion      int                                       // FormatVersion2 (default) or FormatVersion3
+	V3AvgChunkSize     int                                       // Optional target FastCDC average chunk size for Format v3 (0 uses 128 KiB)
+	V3DisableELFFilter bool                                      // Disable reversible ISA filter normalization in Format v3
 	CreatedUnix        *int64                                    // Optional creation epoch in Unix seconds; nil uses the wall clock
 	SkipELFValidation  bool                                      // Optional flag to bypass ELF header validation (primarily for testing)
 	AllowMixedABI      bool                                      // Allow packaging variants with differing declared ABI requirements
@@ -287,6 +289,10 @@ func Pack(opts Options) (*format.Index, error) {
 		return nil, err
 	}
 
+	if opts.FormatVersion == format.FormatVersion3 {
+		return packV3(&opts, levels, createdUnix)
+	}
+
 	dictBytes, dictSHAHex, err := prepareSharedDictionary(&opts, levels)
 	if err != nil {
 		return nil, err
@@ -468,9 +474,9 @@ func validateDictionaryAndFormatOptions(opts *Options) error {
 	if opts.FormatVersion == format.FormatVersion1 {
 		return fmt.Errorf("%w: Format v1 was removed in v0.4.0; use Format v2", format.ErrUnsupportedVersion)
 	}
-	if opts.FormatVersion != 0 && opts.FormatVersion != format.FormatVersion2 {
-		return fmt.Errorf("%w: got version %d, expected %d",
-			format.ErrUnsupportedVersion, opts.FormatVersion, format.FormatVersion2)
+	if opts.FormatVersion != 0 && opts.FormatVersion != format.FormatVersion2 && opts.FormatVersion != format.FormatVersion3 {
+		return fmt.Errorf("%w: got version %d, expected %d or %d",
+			format.ErrUnsupportedVersion, opts.FormatVersion, format.FormatVersion2, format.FormatVersion3)
 	}
 	if opts.FormatVersion == 0 {
 		opts.FormatVersion = format.FormatVersionCurrent
@@ -631,6 +637,10 @@ func TrimBinaryWithOptions(
 		return nil, fmt.Errorf("reading index: %w", err)
 	}
 
+	if idx.Version == format.FormatVersion3 && idx.V3 != nil {
+		return trimBinaryV3(r, totalSize, idx.V3, targetLevel, out, opts)
+	}
+
 	if len(idx.Variants) == 0 {
 		return nil, errors.New("binary index contains no variants")
 	}
@@ -731,6 +741,10 @@ func VerifyBinary(r io.ReaderAt, totalSize int64) (*format.Index, []Verification
 	idx, err := format.ReadTrailerAndIndex(r, totalSize)
 	if err != nil {
 		return nil, nil, fmt.Errorf("reading index: %w", err)
+	}
+
+	if idx.Version == format.FormatVersion3 && idx.V3 != nil {
+		return verifyBinaryV3(r, idx, idx.V3)
 	}
 
 	var dictBytes []byte
@@ -946,6 +960,21 @@ func PrewarmVariantWithDict(
 	cacheDir string,
 	dict []byte,
 ) (cachedPath string, alreadyCached bool, duration time.Duration, err error) {
+	return prewarmVariantWithExtractor(entry, cacheDir, func(w io.Writer) error {
+		c, lookupErr := codec.Get(entry.Compression)
+		if lookupErr != nil {
+			return fmt.Errorf("lookup codec %q for %s: %w", entry.Compression, entry.Level, lookupErr)
+		}
+		secReader := io.NewSectionReader(r, entry.Offset, entry.CompressedSize)
+		return codec.DecompressWithOptionalDict(c, w, secReader, entry.UncompressedSize, dict)
+	})
+}
+
+func prewarmVariantWithExtractor(
+	entry *format.VariantEntry,
+	cacheDir string,
+	extract func(io.Writer) error,
+) (cachedPath string, alreadyCached bool, duration time.Duration, err error) {
 	if entry == nil {
 		return "", false, 0, errors.New("nil variant entry")
 	}
@@ -978,6 +1007,7 @@ func PrewarmVariantWithDict(
 				format.ErrCacheWrite, cachedBinary, openErr)
 		}
 	} else {
+		// #nosec G703 -- cleanDir resolved via ResolveCacheDirFD and cachedName validated as hex SHA-256
 		fi, lstatErr := os.Lstat(cachedBinary)
 		if lstatErr == nil {
 			if fi.Mode()&os.ModeSymlink != 0 || !fi.Mode().IsRegular() {
@@ -990,16 +1020,8 @@ func PrewarmVariantWithDict(
 		}
 	}
 
-	c, err := codec.Get(entry.Compression)
-	if err != nil {
-		return "", false, 0, fmt.Errorf("lookup codec %q for %s: %w", entry.Compression, entry.Level, err)
-	}
-
-	secReader := io.NewSectionReader(r, entry.Offset, entry.CompressedSize)
 	decompStart := time.Now()
-	cachedBinary, err = cache.MaterializeVariantAtFD(dirFD, cleanDir, entry, func(w io.Writer) error {
-		return codec.DecompressWithOptionalDict(c, w, secReader, entry.UncompressedSize, dict)
-	})
+	cachedBinary, err = cache.MaterializeVariantAtFD(dirFD, cleanDir, entry, extract)
 	if err != nil {
 		return "", false, 0, err
 	}
@@ -1062,9 +1084,22 @@ func PrewarmBinaryWithOptions(
 
 	results := make([]format.PrewarmResult, 0, len(selected))
 	for _, entry := range selected {
-		path, alreadyCached, duration, err := PrewarmVariantWithDict(r, &entry, cacheDir, dictBytes)
-		if err != nil {
-			return idx, results, fmt.Errorf("prewarming variant %s: %w", entry.Level, err)
+		var (
+			path          string
+			alreadyCached bool
+			duration      time.Duration
+			pErr          error
+		)
+		if idx.Version == format.FormatVersion3 && idx.V3 != nil {
+			level := entry.Level
+			path, alreadyCached, duration, pErr = prewarmVariantWithExtractor(&entry, cacheDir, func(w io.Writer) error {
+				return format.ReconstructV3Variant(r, idx.V3, level, w, dictBytes, 0)
+			})
+		} else {
+			path, alreadyCached, duration, pErr = PrewarmVariantWithDict(r, &entry, cacheDir, dictBytes)
+		}
+		if pErr != nil {
+			return idx, results, fmt.Errorf("prewarming variant %s: %w", entry.Level, pErr)
 		}
 		status := format.PrewarmStatusExtracted
 		if alreadyCached {

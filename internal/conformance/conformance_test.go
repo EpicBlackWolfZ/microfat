@@ -21,6 +21,7 @@ const (
 
 type conformanceVectors struct {
 	FormatV2                []formatV2Case       `json:"format_v2"`
+	FormatV3                []formatV3Case       `json:"format_v3"`
 	MicroarchAMD64          []amd64Case          `json:"microarch_amd64"`
 	MicroarchARM64          []arm64Case          `json:"microarch_arm64"`
 	MicroarchSelection      []selectionCase      `json:"microarch_selection"`
@@ -29,6 +30,24 @@ type conformanceVectors struct {
 	CgroupEffectiveMemory   []effectiveCase      `json:"cgroup_effective_memory"`
 	CgroupGOMEMLIMIT        []gomemlimitCase     `json:"cgroup_gomemlimit"`
 	CgroupZstdDecoderMemory []zstdDecoderMemCase `json:"cgroup_zstd_decoder_memory"`
+	ElfFilter               []elfFilterCase      `json:"elf_filter"`
+}
+
+type formatV3Case struct {
+	Name                    string `json:"name"`
+	IndexOffset             int64  `json:"index_offset"`
+	WireHex                 string `json:"wire_hex"`
+	ValidIndex              bool   `json:"valid_index"`
+	BoundsValid             bool   `json:"bounds_valid"`
+	CompactedBlocksForFirst int    `json:"compacted_blocks_for_first"`
+}
+
+type elfFilterCase struct {
+	Name       string `json:"name"`
+	Arch       string `json:"arch"`
+	BasePos    uint32 `json:"base_pos"`
+	InputHex   string `json:"input_hex"`
+	EncodedHex string `json:"encoded_hex"`
 }
 
 type formatV2Case struct {
@@ -341,5 +360,69 @@ func TestLeanConformanceCgroupMath(t *testing.T) {
 			require.NoError(t, err)
 			assert.Equal(t, *tc.Expected, got)
 		}
+	}
+}
+
+func TestLeanConformanceFormatV3(t *testing.T) {
+	t.Parallel()
+	vectors := loadVectors(t)
+	require.NotEmpty(t, vectors.FormatV3)
+	for _, tc := range vectors.FormatV3 {
+		t.Run(tc.Name, func(t *testing.T) {
+			t.Parallel()
+			wire, err := hex.DecodeString(tc.WireHex)
+			require.NoError(t, err)
+
+			idx, err := format.UnmarshalV3Index(wire)
+			if !tc.ValidIndex {
+				require.Error(t, err)
+				return
+			}
+			require.NoError(t, err)
+
+			boundsErr := idx.ValidateBounds(tc.IndexOffset)
+			if !tc.BoundsValid {
+				assert.Error(t, boundsErr)
+				return
+			}
+			require.NoError(t, boundsErr)
+
+			remarshaled, mErr := format.MarshalV3Index(idx)
+			require.NoError(t, mErr)
+			assert.Equal(t, wire, remarshaled)
+
+			kept, _, _, compErr := format.CompactV3BlockPool(idx.Blocks, idx.Variants[0])
+			require.NoError(t, compErr)
+			assert.Len(t, kept, tc.CompactedBlocksForFirst)
+		})
+	}
+}
+
+func TestLeanConformanceElfFilter(t *testing.T) {
+	t.Parallel()
+	vectors := loadVectors(t)
+	require.NotEmpty(t, vectors.ElfFilter)
+	for _, tc := range vectors.ElfFilter {
+		t.Run(tc.Name, func(t *testing.T) {
+			t.Parallel()
+			input, err := hex.DecodeString(tc.InputHex)
+			require.NoError(t, err)
+			wantEncoded, err := hex.DecodeString(tc.EncodedHex)
+			require.NoError(t, err)
+
+			var gotEncoded, gotDecoded []byte
+			switch tc.Arch {
+			case "x86_64":
+				gotEncoded = format.TransformX86_64(input, tc.BasePos, true)
+				gotDecoded = format.TransformX86_64(gotEncoded, tc.BasePos, false)
+			case "arm64":
+				gotEncoded = format.TransformARM64(input, tc.BasePos, true)
+				gotDecoded = format.TransformARM64(gotEncoded, tc.BasePos, false)
+			default:
+				t.Fatalf("unexpected arch %q", tc.Arch)
+			}
+			assert.Equal(t, wantEncoded, gotEncoded)
+			assert.Equal(t, input, gotDecoded)
+		})
 	}
 }

@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"debug/elf"
 	"encoding/binary"
+	"encoding/json"
 	"errors"
 	"os"
 	"path/filepath"
@@ -11,6 +12,7 @@ import (
 	"testing"
 
 	"github.com/EpicBlackWolfZ/microfat"
+	"github.com/EpicBlackWolfZ/microfat/internal/format"
 	"github.com/EpicBlackWolfZ/microfat/internal/pack"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -402,4 +404,131 @@ func TestCLI_DirectPack_StubProfileAndABIIntegration(t *testing.T) {
 	err := cmd.Execute()
 	require.NoError(t, err)
 	assert.Contains(t, errBuf.String(), "microfat-stub-minimal")
+}
+
+func TestCLI_FormatV2AndV3_JSONCoexistence(t *testing.T) {
+	t.Parallel()
+
+	dir := t.TempDir()
+	stub := filepath.Join(dir, "stub")
+	v1Path := filepath.Join(dir, "v1")
+	v3Path := filepath.Join(dir, "v3")
+	shared := bytes.Repeat([]byte("coexistence-block-data\n"), 2000)
+	require.NoError(t, os.WriteFile(stub, []byte("STUB"), 0o755))
+	require.NoError(t, os.WriteFile(v1Path, shared, 0o755))
+	require.NoError(t, os.WriteFile(v3Path, append(append([]byte(nil), shared...), []byte("tail")...), 0o755))
+
+	for _, tc := range []struct {
+		name        string
+		versionFlag string
+		wantFormat  string
+	}{
+		{name: "v2", versionFlag: "2", wantFormat: "v2"},
+		{name: "v3", versionFlag: "3", wantFormat: "v3"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			outPath := filepath.Join(dir, "app_"+tc.name+".fat")
+			packCmd := newPackCmd()
+			packCmd.SetArgs([]string{
+				flagStub, stub,
+				"-o", outPath,
+				flagName, "coexist-" + tc.name,
+				flagFormatVersion, tc.versionFlag,
+				"-v", "v1=" + v1Path,
+				"-v", "v3=" + v3Path,
+				flagSkipELF,
+			})
+			require.NoError(t, packCmd.Execute())
+
+			var inspBuf bytes.Buffer
+			inspCmd := newInspectCmd()
+			inspCmd.SetOut(&inspBuf)
+			inspCmd.SetArgs([]string{outPath, flagJSON})
+			require.NoError(t, inspCmd.Execute())
+
+			var inspMap map[string]any
+			require.NoError(t, json.Unmarshal(inspBuf.Bytes(), &inspMap))
+			assert.Equal(t, tc.wantFormat, inspMap["container_format"])
+
+			var textBuf bytes.Buffer
+			inspText := newInspectCmd()
+			inspText.SetOut(&textBuf)
+			inspText.SetArgs([]string{outPath})
+			require.NoError(t, inspText.Execute())
+
+			var verBuf bytes.Buffer
+			verCmd := newVerifyCmd()
+			verCmd.SetOut(&verBuf)
+			verCmd.SetArgs([]string{outPath, flagJSON})
+			require.NoError(t, verCmd.Execute())
+
+			var verMap map[string]any
+			require.NoError(t, json.Unmarshal(verBuf.Bytes(), &verMap))
+			assert.Equal(t, tc.wantFormat, verMap["container_format"])
+			assert.Equal(t, true, verMap["valid"])
+
+			if tc.wantFormat == "v3" {
+				assert.Contains(t, textBuf.String(), "block-deduplicated container")
+				assert.NotZero(t, inspMap["total_block_count"])
+				assert.NotZero(t, inspMap["unique_block_count"])
+				assert.Equal(t, format.V3ElfFilterNone, inspMap["elffilter_version"])
+				assert.Equal(t, inspMap["unique_block_count"], verMap["unique_block_count"])
+				assert.Equal(t, format.V3ElfFilterNone, verMap["elffilter_version"])
+
+				trimmed := filepath.Join(dir, "trimmed_"+tc.name+".fat")
+				trimCmd := newTrimCmd()
+				trimCmd.SetArgs([]string{outPath, "-o", trimmed, "--level", "v1"})
+				require.NoError(t, trimCmd.Execute())
+			} else {
+				_, hasTotal := inspMap["total_block_count"]
+				assert.False(t, hasTotal)
+				assert.Contains(t, textBuf.String(), "compact binary table")
+			}
+		})
+	}
+
+	// Manifest format_version: 3 honored when --format-version omitted, overridden by --format-version=2.
+	fakeStub := make([]byte, 64)
+	copy(fakeStub, "\x7fELF\x02\x01\x01")
+	elfStub := filepath.Join(dir, "elf-stub")
+	require.NoError(t, os.WriteFile(elfStub, fakeStub, 0o755))
+
+	pkgDir := filepath.Join(dir, "manifestpkg")
+	require.NoError(t, os.MkdirAll(pkgDir, 0o755))
+	require.NoError(t, os.WriteFile(filepath.Join(pkgDir, "main.go"), []byte("package main\nfunc main() {}\n"), 0o644))
+	require.NoError(t, os.WriteFile(filepath.Join(pkgDir, "go.mod"),
+		[]byte("module manifestpkg\ngo "+microfat.GoVersion()+"\n"), 0o644))
+
+	manifestOutV3 := filepath.Join(dir, "manifest-v3.fat")
+	manifestPath := filepath.Join(dir, "manifest.yaml")
+	manifestContent := "name: mf-v3\npackage: " + pkgDir + "\ntarget_os: linux\ntarget_arch: amd64\n" +
+		"format_version: 3\nskip_elf_validation: true\nstub: " + elfStub + "\noutput: " + manifestOutV3 +
+		"\nvariants:\n  - level: v1\n    pgo: \"off\"\n"
+	require.NoError(t, os.WriteFile(manifestPath, []byte(manifestContent), 0o644))
+
+	mPack := newPackCmd()
+	mPack.SetArgs([]string{flagManifest, manifestPath, flagSkipELF})
+	require.NoError(t, mPack.Execute())
+	mf, err := os.Open(manifestOutV3)
+	require.NoError(t, err)
+	mst, err := mf.Stat()
+	require.NoError(t, err)
+	mIdx, err := format.ReadTrailerAndIndex(mf, mst.Size())
+	_ = mf.Close()
+	require.NoError(t, err)
+	assert.Equal(t, format.FormatVersion3, mIdx.Version)
+
+	manifestOutV2 := filepath.Join(dir, "manifest-override-v2.fat")
+	mPack2 := newPackCmd()
+	mPack2.SetArgs([]string{flagManifest, manifestPath, "-o", manifestOutV2, flagFormatVersion, "2", flagSkipELF})
+	require.NoError(t, mPack2.Execute())
+	mf2, err := os.Open(manifestOutV2)
+	require.NoError(t, err)
+	mst2, err := mf2.Stat()
+	require.NoError(t, err)
+	mIdx2, err := format.ReadTrailerAndIndex(mf2, mst2.Size())
+	_ = mf2.Close()
+	require.NoError(t, err)
+	assert.Equal(t, format.FormatVersion2, mIdx2.Version)
 }

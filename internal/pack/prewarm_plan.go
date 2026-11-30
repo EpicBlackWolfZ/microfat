@@ -184,7 +184,7 @@ func PlanPrewarmBinary(
 				plan.BlockedPayloadBytes += size
 			}
 		}
-		result := describePrewarmEntry(entry, observation)
+		result := describePrewarmEntry(idx, entry, observation)
 		if priorLevel := preparedLevels[entry.SHA256]; priorLevel != "" && observation.Status != cache.ObservationValid {
 			result.CanPrewarm = true
 			result.ReuseAfterLevel = priorLevel
@@ -197,8 +197,29 @@ func PlanPrewarmBinary(
 	return idx, plan, nil
 }
 
-func describePrewarmEntry(entry format.VariantEntry, observation cache.VariantObservation) PrewarmPlanEntry {
+func checkPrewarmDecoders(idx *format.Index, entry format.VariantEntry) error {
+	if idx != nil && idx.Version == format.FormatVersion3 && idx.V3 != nil {
+		codecs, err := format.VariantCodecSet(idx.V3, entry.Level)
+		if err != nil {
+			return err
+		}
+		for _, cByte := range codecs {
+			name, nErr := format.V3CodecName(cByte)
+			if nErr != nil {
+				return nErr
+			}
+			if _, gErr := codec.Get(name); gErr != nil {
+				return gErr
+			}
+		}
+		return nil
+	}
 	_, decoderErr := codec.Get(entry.Compression)
+	return decoderErr
+}
+
+func describePrewarmEntry(idx *format.Index, entry format.VariantEntry, observation cache.VariantObservation) PrewarmPlanEntry {
+	decoderErr := checkPrewarmDecoders(idx, entry)
 	result := PrewarmPlanEntry{
 		Level: entry.Level, SHA256: entry.SHA256, UncompressedSize: entry.UncompressedSize,
 		CachePath: observation.CachedPath, CacheStatus: observation.Status, CacheError: observation.Error,

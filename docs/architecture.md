@@ -124,7 +124,11 @@ When packaging multi-variant matrices (e.g. `v1`, `v2`, `v3`, `v4`), embedded bi
 
 ## 5. Legacy Format v1 Removal
 
-Legacy Format v1 JSON manifests were deprecated in `v0.2.3` and permanently removed in `v0.4.0`. Packaging requests specifying `--format-version 1` and runtime/CLI attempts to inspect, verify, transform, or launch legacy Format v1 binaries fail closed with `ErrUnsupportedVersion`. Re-package legacy artifacts into Format v2 using `microfat pack`.
+Legacy Format v1 JSON manifests were deprecated in `v0.2.3` and permanently removed in `v0.4.0`. Packaging requests specifying `--format-version 1` and runtime/CLI attempts to inspect, verify, transform, or launch legacy Format v1 binaries fail closed with `ErrUnsupportedVersion`. Re-package legacy artifacts into Format v2 or Format v3 using `microfat pack`.
+
+### Format v3 Coexistence
+
+Format v3 (`IndexMagicV3 = "\x00\xFAM3"`, [SPEC-0010](specs/SPEC-0010-format-v3-container.md)) shares the unified 56-byte trailer (`MagicString = "\x00\xFA\x7FMICRO"`) with Format v2 (`IndexMagicV2 = "\x00\xFAM2"`).
 
 ---
 

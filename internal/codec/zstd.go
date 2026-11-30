@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"math"
+	"math/bits"
 	"strings"
 
 	"github.com/klauspost/compress/zstd"
@@ -117,6 +118,7 @@ func (c *ZstdCodec) CompressWithDict(w io.Writer, src []byte, level string, dict
 		if initErr != nil {
 			return fmt.Errorf("initializing zstd encoder: %w", initErr)
 		}
+		defer func() { _ = encoder.Close() }()
 		initialCap := len(src)/singleShotCapDivisor + singleShotOverheadBytes
 		encoded := encoder.EncodeAll(src, make([]byte, 0, initialCap))
 		if _, writeErr := w.Write(encoded); writeErr != nil {
@@ -330,4 +332,61 @@ func TrainDictionary(samples [][]byte, targetDictSize int, level string) ([]byte
 	}
 
 	return dict, nil
+}
+
+func zstdBlockWindowSize(maxBytes int) int {
+	if maxBytes <= zstd.MinWindowSize {
+		return zstd.MinWindowSize
+	}
+	maxCap := int(DefaultDecoderMaxWindow)
+	if maxBytes >= maxCap {
+		return maxCap
+	}
+	pow := 1 << bits.Len(uint(maxBytes-1)) // #nosec G115 -- bounded between MinWindowSize and DefaultDecoderMaxWindow
+	if pow > maxCap {
+		return maxCap
+	}
+	return pow
+}
+
+// ZstdBlockEncoder reuses one single-threaded zstd.Encoder sized to bounded block windows.
+type ZstdBlockEncoder struct {
+	enc *zstd.Encoder
+}
+
+// NewZstdBlockEncoder initializes a reusable single-threaded block encoder with a bounded window.
+func NewZstdBlockEncoder(level string, dict []byte, maxBlockBytes int) (*ZstdBlockEncoder, error) {
+	encLevel, err := NewZstdCodec().MapLevel(level)
+	if err != nil {
+		return nil, err
+	}
+	winTarget := max(maxBlockBytes, len(dict))
+	winSize := zstdBlockWindowSize(winTarget)
+	opts := []zstd.EOption{
+		zstd.WithEncoderLevel(encLevel),
+		zstd.WithEncoderConcurrency(singleThreadConcurrency),
+		zstd.WithWindowSize(winSize),
+		zstd.WithZeroFrames(true),
+	}
+	if len(dict) > 0 {
+		opts = append(opts, zstd.WithEncoderDict(dict))
+	}
+	enc, initErr := zstd.NewWriter(nil, opts...)
+	if initErr != nil {
+		return nil, fmt.Errorf("initializing zstd block encoder: %w", initErr)
+	}
+	return &ZstdBlockEncoder{enc: enc}, nil
+}
+
+// Encode compresses src into dst using the configured single-threaded zstd block encoder.
+func (e *ZstdBlockEncoder) Encode(dst, src []byte) []byte {
+	return e.enc.EncodeAll(src, dst)
+}
+
+// Close releases all internal buffers held by the block encoder.
+func (e *ZstdBlockEncoder) Close() error {
+	if e == nil || e.enc == nil {
+		return nil
+	}
+	return e.enc.Close()
 }

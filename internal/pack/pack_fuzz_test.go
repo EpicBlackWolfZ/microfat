@@ -5,6 +5,8 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+
+	"github.com/EpicBlackWolfZ/microfat/internal/format"
 )
 
 func FuzzValidateELFBinary(f *testing.F) {
@@ -62,6 +64,15 @@ func FuzzVerifyBinary(f *testing.F) {
 
 	if _, err := Pack(opts); err == nil {
 		if data, rErr := os.ReadFile(outFat); rErr == nil {
+			f.Add(data)
+		}
+	}
+
+	outFatV3 := filepath.Join(tempDir, "seed-v3.fat")
+	opts.OutputPath = outFatV3
+	opts.FormatVersion = format.FormatVersion3
+	if _, err := Pack(opts); err == nil {
+		if data, rErr := os.ReadFile(outFatV3); rErr == nil {
 			f.Add(data)
 		}
 	}

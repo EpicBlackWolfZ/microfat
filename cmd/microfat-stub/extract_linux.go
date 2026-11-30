@@ -32,6 +32,12 @@ func decompressVariantToWriterWithWindow(
 	w io.Writer,
 	zstdMaxWindow uint64,
 ) error {
+	if idx != nil && idx.Version == format.FormatVersion3 && idx.V3 != nil {
+		if entry.UncompressedSize <= 0 || entry.UncompressedSize > format.V3MaxPayloadSize {
+			return fmt.Errorf("%w: variant %s uncompressed size %d invalid", format.ErrPayloadTooLarge, entry.Level, entry.UncompressedSize)
+		}
+		return format.ReconstructV3Variant(selfFile, idx.V3, entry.Level, w, nil, zstdMaxWindow)
+	}
 	var dictBytes []byte
 	if idx != nil && idx.DictionarySize > 0 {
 		if idx.DictionarySize > format.MaxDictionarySize || idx.DictionaryOffset < 0 {
