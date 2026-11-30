@@ -111,6 +111,12 @@ func configureScenario(c *controller, item Case, lineage Lineage, req *mountfixt
 	return nil
 }
 
+const (
+	corruptPayloadSpan     int64 = 16
+	corruptMidpointDivisor int64 = 2
+	corruptMaskByte        byte  = 0xff
+)
+
 func corruptBundle(path string, dictionary bool) error {
 	// #nosec G304 -- separately copied, private corruption fixture.
 	file, err := os.OpenFile(path, os.O_RDWR, 0)
@@ -134,7 +140,11 @@ func corruptBundle(path string, dictionary bool) error {
 		offsets = append(offsets, index.DictionaryOffset)
 	} else {
 		for _, variant := range index.Variants {
-			offsets = append(offsets, variant.Offset+variant.CompressedSize/2)
+			mid := variant.CompressedSize / corruptMidpointDivisor
+			spanLen := max(int64(1), min(corruptPayloadSpan, variant.CompressedSize-mid))
+			for i := range spanLen {
+				offsets = append(offsets, variant.Offset+mid+i)
+			}
 		}
 	}
 	for _, offset := range offsets {
@@ -142,7 +152,7 @@ func corruptBundle(path string, dictionary bool) error {
 		if _, err := file.ReadAt(value[:], offset); err != nil {
 			return err
 		}
-		value[0] ^= 0xff
+		value[0] ^= corruptMaskByte
 		if _, err := file.WriteAt(value[:], offset); err != nil {
 			return err
 		}

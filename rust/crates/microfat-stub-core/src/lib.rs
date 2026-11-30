@@ -23,6 +23,7 @@ pub mod format_v3;
 pub mod microarch;
 #[cfg(not(verus_keep_ghost))]
 pub mod policy;
+pub mod protocols;
 #[cfg(not(verus_keep_ghost))]
 pub mod sha256;
 

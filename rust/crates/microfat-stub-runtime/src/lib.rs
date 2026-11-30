@@ -1,4 +1,6 @@
 #![cfg_attr(not(test), no_std)]
+#![deny(unsafe_op_in_unsafe_fn)]
+#![cfg_attr(not(test), deny(clippy::undocumented_unsafe_blocks))]
 
 //! Shared `#![no_std]` + `alloc` Linux self-dispatch runtime for `microfat` native
 //! launcher stubs (`microfat-stub-minimal` and `microfat-stub-full`).

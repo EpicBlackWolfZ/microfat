@@ -4,9 +4,8 @@ use alloc::vec::Vec;
 
 use microfat_stub_core::cgroup::{
     effective_memory_limit, parse_cgroup_v1_cpu_quota_and_period, parse_cgroup_v1_memory_bytes,
-    parse_cgroup_v2_cpu_max, parse_cgroup_v2_memory_bytes,
+    parse_cgroup_v2_cpu_max, parse_cgroup_v2_memory_bytes, parse_proc_cgroup_slices,
 };
-use microfat_stub_core::policy::trim_ascii_bytes;
 
 use crate::io::read_nul_bounded;
 
@@ -49,39 +48,12 @@ fn cstr_exists(c_path: &[u8]) -> bool {
 type ProcCgroupPaths = (Option<Vec<u8>>, Option<Vec<u8>>, Option<Vec<u8>>);
 
 fn parse_proc_cgroup_bytes(data: &[u8]) -> ProcCgroupPaths {
-    let mut v2_path: Option<Vec<u8>> = None;
-    let mut v1_mem: Option<Vec<u8>> = None;
-    let mut v1_cpu: Option<Vec<u8>> = None;
-
-    for raw_line in data.split(|&b| b == b'\n') {
-        let line = trim_ascii_bytes(raw_line);
-        if line.is_empty() || line.starts_with(b"#") {
-            continue;
-        }
-        let mut parts = line.splitn(3, |&b| b == b':');
-        let Some(hid) = parts.next().map(trim_ascii_bytes) else {
-            continue;
-        };
-        let Some(ctrls) = parts.next().map(trim_ascii_bytes) else {
-            continue;
-        };
-        let Some(rel) = parts.next().map(trim_ascii_bytes) else {
-            continue;
-        };
-        if hid == b"0" && ctrls.is_empty() {
-            v2_path = Some(rel.to_vec());
-            continue;
-        }
-        for c in ctrls.split(|&b| b == b',') {
-            let ctrl = trim_ascii_bytes(c);
-            if ctrl == b"memory" {
-                v1_mem = Some(rel.to_vec());
-            } else if ctrl == b"cpu" || (ctrl == b"cpu,cpuacct" && v1_cpu.is_none()) {
-                v1_cpu = Some(rel.to_vec());
-            }
-        }
-    }
-    (v2_path, v1_mem, v1_cpu)
+    let (v2, v1_mem, v1_cpu) = parse_proc_cgroup_slices(data);
+    (
+        v2.map(|s| s.to_vec()),
+        v1_mem.map(|s| s.to_vec()),
+        v1_cpu.map(|s| s.to_vec()),
+    )
 }
 
 fn parent_rel_slice(rel: &[u8]) -> Option<&[u8]> {

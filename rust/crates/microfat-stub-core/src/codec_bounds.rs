@@ -181,4 +181,53 @@ mod kani_proofs {
             }
         }
     }
+
+    #[kani::proof]
+    fn verify_zstd_window_descriptor_bounded() {
+        let fhd: u8 = kani::any();
+        let desc: u8 = kani::any();
+        let res = parse_zstd_window_descriptor(fhd, desc);
+        kani::cover!(res.is_ok());
+        kani::cover!(res.is_err());
+        match res {
+            Ok(win) => {
+                if (fhd & 0x20) != 0 {
+                    assert_eq!(win, 0);
+                } else {
+                    assert!(win >= MIN_ZSTD_WINDOW && win <= MAX_ZSTD_WINDOW);
+                }
+            }
+            Err(_) => {
+                assert_eq!(fhd & 0x20, 0);
+            }
+        }
+    }
+
+    #[kani::proof]
+    fn verify_extraction_zstd_max_window_safe() {
+        let has_win: bool = kani::any();
+        let frame_win: u64 = kani::any();
+        let has_rem: bool = kani::any();
+        let rem: i64 = kani::any();
+        let uncomp: i64 = kani::any();
+        let dict_mem: i64 = kani::any();
+        let payload_mem: i64 = kani::any();
+
+        let res = compute_extraction_zstd_max_window(
+            if has_win { Some(frame_win) } else { None },
+            if has_rem { Some(rem) } else { None },
+            uncomp,
+            dict_mem,
+            payload_mem,
+        );
+        kani::cover!(res.is_ok());
+        kani::cover!(res.is_err());
+        if let Ok(w) = res {
+            if has_win {
+                assert!(w <= MAX_ZSTD_WINDOW);
+            } else {
+                assert!(w >= MIN_ZSTD_WINDOW && w <= MAX_ZSTD_WINDOW);
+            }
+        }
+    }
 }
