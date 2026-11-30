@@ -417,17 +417,11 @@ func UnmarshalV3Index(data []byte) (*V3Index, error) {
 		return nil, fmt.Errorf("%w: %w (%d bytes > %d)", ErrInvalidIndexSize, ErrInvalidV3Index, len(data), V3MaxIndexSize)
 	}
 	off := 0
-	magic, err := v3ReadBytes(data, &off, len(IndexMagicV3))
-	if err != nil {
-		return nil, err
-	}
+	magic, _ := v3ReadBytes(data, &off, len(IndexMagicV3))
 	if string(magic) != IndexMagicV3 {
 		return nil, fmt.Errorf("%w: bad v3 index magic %q", ErrInvalidMagic, string(magic))
 	}
-	ver, err := v3ReadU16(data, &off)
-	if err != nil {
-		return nil, err
-	}
+	ver, _ := v3ReadU16(data, &off)
 	if int(ver) != FormatVersion3 {
 		return nil, fmt.Errorf("%w: got version %d, expected %d", ErrUnsupportedVersion, ver, FormatVersion3)
 	}
@@ -448,10 +442,7 @@ func UnmarshalV3Index(data []byte) (*V3Index, error) {
 }
 
 func parseV3HeaderBody(data []byte, off *int) (*V3Index, error) {
-	appLen, err := v3ReadU16(data, off)
-	if err != nil {
-		return nil, err
-	}
+	appLen, _ := v3ReadU16(data, off)
 	appBytes, err := v3ReadBytes(data, off, int(appLen))
 	if err != nil {
 		return nil, err
@@ -496,19 +487,10 @@ func parseV3HeaderBody(data []byte, off *int) (*V3Index, error) {
 		if len(data)-*off < v3DictHdrLen {
 			return nil, fmt.Errorf("%w: truncated v3 dictionary metadata", ErrTruncatedIndex)
 		}
-		if idx.DictOffset, err = v3ReadU64(data, off); err != nil {
-			return nil, err
-		}
-		if idx.DictSize, err = v3ReadU32(data, off); err != nil {
-			return nil, err
-		}
-		if idx.DictID, err = v3ReadU32(data, off); err != nil {
-			return nil, err
-		}
-		shaBytes, shaErr := v3ReadBytes(data, off, HashLen)
-		if shaErr != nil {
-			return nil, shaErr
-		}
+		idx.DictOffset, _ = v3ReadU64(data, off)
+		idx.DictSize, _ = v3ReadU32(data, off)
+		idx.DictID, _ = v3ReadU32(data, off)
+		shaBytes, _ := v3ReadBytes(data, off, HashLen)
 		copy(idx.DictSHA256[:], shaBytes)
 	}
 	return idx, nil

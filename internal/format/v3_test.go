@@ -769,4 +769,31 @@ func TestV3WireExhaustiveTruncationAndReaderErrors(t *testing.T) {
 	copy(sr.trailer[:], validV3Bin[len(validV3Bin)-TrailerSize:])
 	_, err = ReadTrailerAndIndex(sr, sr.total)
 	require.ErrorIs(t, err, io.ErrUnexpectedEOF)
+
+	// 6. Filtered-first extent truncation & long header truncation covers every remaining wire parse error.
+	filtFirstV3 := &V3Index{
+		Version:    FormatVersion3,
+		AppName:    "v3-long-application-name-for-hdr",
+		TargetOS:   testOSLinux,
+		TargetArch: testArchAMD64,
+		Machine:    V3MachineX86_64,
+		Blocks:     []V3BlockMeta{v3.Blocks[1], v3.Blocks[0]},
+		Variants: []V3VariantMeta{{
+			Level:            "v1",
+			Filtered:         true,
+			UncompressedSize: v3.Variants[0].UncompressedSize,
+			OrigSHA256:       v3.Variants[0].OrigSHA256,
+			ExecRanges:       []V3ExecRange{{Start: 0, End: 16}},
+			Extents: []V3Extent{
+				{BlockIdx: 0, VariantOffset: 0, Length: 16, Filtered: true, FilterBasePos: 0},
+				{BlockIdx: 1, VariantOffset: 16, Length: 16, Filtered: false, FilterBasePos: 0},
+			},
+		}},
+	}
+	filtFirstWire, err := MarshalV3Index(filtFirstV3)
+	require.NoError(t, err)
+	for cut := range len(filtFirstWire) {
+		_, uErr := UnmarshalV3Index(filtFirstWire[:cut])
+		require.Error(t, uErr, "expected filtered-first truncation error at cut=%d", cut)
+	}
 }

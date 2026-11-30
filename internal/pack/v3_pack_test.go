@@ -735,10 +735,31 @@ func TestPackV3EdgeCasesAndErrors(t *testing.T) {
 	}, 0, false)
 	assert.GreaterOrEqual(t, len(samples), 3)
 
-	// - trainV3SharedDictionary with DictProfitable=true and 1 tiny block -> returns (nil, nil)
-	tinyDict, err := trainV3SharedDictionary(tinyBlock, []string{"v1", "v2"}, &Options{DictProfitable: true})
+	// - trainV3SharedDictionary with DictProfitable=true and >=2 tiny blocks (<8B total) -> returns (nil, nil)
+	twoTiny := []*v3PendingBlock{
+		{codecByte: format.V3CodecZstd, codecImpl: zc, raw: []byte("a")},
+		{codecByte: format.V3CodecZstd, codecImpl: zc, raw: []byte("b")},
+	}
+	tinyDict, err := trainV3SharedDictionary(twoTiny, []string{"v1", "v2"}, &Options{DictProfitable: true})
 	require.NoError(t, err)
 	assert.Nil(t, tinyDict)
+
+	// - selectV3ProfitableBlocks propagates first-pass compression failure cleanly
+	_, _, err = selectV3ProfitableBlocks(&v3BuildState{
+		blocks: []*v3PendingBlock{{
+			codecByte: format.V3CodecLZ4,
+			codecImpl: stubErrCodec{name: codec.AlgorithmLZ4, err: errors.New("pass1 boom")},
+			raw:       []byte("ab"),
+		}},
+	}, nil, 0, &unprofOpts, nil)
+	require.Error(t, err)
+
+	// - packV3 EnableDict=true with single variant surfaces dictionary training error
+	singleDictOpts := unprofOpts
+	singleDictOpts.Variants = map[string]string{"v1": v1}
+	singleDictOpts.EnableDict = true
+	_, err = Pack(singleDictOpts)
+	require.Error(t, err)
 
 	// - compressV3Blocks fallback when Zstd codec is not *codec.ZstdCodec with non-empty dict
 	fallbackComp, _, _, err := compressV3Blocks([]*v3PendingBlock{
@@ -762,4 +783,25 @@ func TestPackV3EdgeCasesAndErrors(t *testing.T) {
 		bytes.NewReader(rawFat), int64(len(rawFat)), &badTrimExtV3, idxUnprof.Variants[0].Level, &bytes.Buffer{}, TrimOptions{},
 	)
 	require.ErrorIs(t, err, format.ErrInvalidV3Index)
+
+	// Succeed writing stub + blocks, fail on final WriteV3IndexAndTrailer write.
+	var okBuf bytes.Buffer
+	_, err = trimBinaryV3(bytes.NewReader(rawFat), int64(len(rawFat)), idxUnprof.V3, idxUnprof.Variants[0].Level, &okBuf, TrimOptions{})
+	require.NoError(t, err)
+	trimLimit := &limitErrWriter{failAtBytes: len(okBuf.Bytes()) - 10}
+	_, err = trimBinaryV3(bytes.NewReader(rawFat), int64(len(rawFat)), idxUnprof.V3, idxUnprof.Variants[0].Level, trimLimit, TrimOptions{})
+	require.Error(t, err)
+}
+
+type limitErrWriter struct {
+	written     int
+	failAtBytes int
+}
+
+func (w *limitErrWriter) Write(p []byte) (int, error) {
+	if w.written+len(p) > w.failAtBytes {
+		return 0, errors.New("trailer write boom")
+	}
+	w.written += len(p)
+	return len(p), nil
 }

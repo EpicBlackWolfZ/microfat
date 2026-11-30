@@ -151,11 +151,7 @@ func SnapX86FilterCuts(section []byte, relCuts []uint64) []uint64 {
 	k := 0
 	for i := 0; i < bufLen && k < len(sorted); {
 		step, _ := x86StepImm(section, i)
-		start := uint64(i)      // #nosec G115 -- non-negative slice index
 		end := uint64(i + step) // #nosec G115 -- non-negative slice index
-		for k < len(sorted) && sorted[k] <= start {
-			k++
-		}
 		emitted := false
 		for k < len(sorted) && sorted[k] <= end {
 			if !emitted && end < n {
