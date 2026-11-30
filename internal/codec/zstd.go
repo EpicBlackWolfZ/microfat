@@ -342,11 +342,8 @@ func zstdBlockWindowSize(maxBytes int) int {
 	if maxBytes >= maxCap {
 		return maxCap
 	}
-	pow := 1 << bits.Len(uint(maxBytes-1)) // #nosec G115 -- bounded between MinWindowSize and DefaultDecoderMaxWindow
-	if pow > maxCap {
-		return maxCap
-	}
-	return pow
+	// maxCap is a power of two (128 MiB) and maxBytes < maxCap, so 1<<bits.Len(maxBytes-1) <= maxCap.
+	return 1 << bits.Len(uint(maxBytes-1)) // #nosec G115 -- bounded between MinWindowSize and DefaultDecoderMaxWindow
 }
 
 // ZstdBlockEncoder reuses one single-threaded zstd.Encoder sized to bounded block windows.

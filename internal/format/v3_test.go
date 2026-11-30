@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"crypto/sha256"
 	"encoding/binary"
+	"io"
 	"math"
 	"testing"
 
@@ -649,7 +650,123 @@ func TestV3DecodeAndValidationEdgeCases(t *testing.T) {
 	_, err = UnmarshalV3Index(oneBlkVar0)
 	require.ErrorIs(t, err, ErrInvalidV3Index)
 
-	// summarizeVariant default codec on zero extents
+	// summarizeVariant default codec on zero extents and out-of-range block guard
 	emptySummary := v3.summarizeVariant(V3VariantMeta{Level: "v1"})
-	assert.Equal(t, "zstd", emptySummary.Compression)
+	assert.Equal(t, codec.AlgorithmZstd, emptySummary.Compression)
+	oobSummary := v3.summarizeVariant(V3VariantMeta{Level: "v1", Extents: []V3Extent{{BlockIdx: 99}}})
+	assert.Zero(t, oobSummary.CompressedSize)
+}
+
+type splitTrailerErrReader struct {
+	trailer [TrailerSize]byte
+	total   int64
+}
+
+func (s *splitTrailerErrReader) ReadAt(p []byte, off int64) (int, error) {
+	if off == s.total-TrailerSize && len(p) == TrailerSize {
+		copy(p, s.trailer[:])
+		return len(p), nil
+	}
+	return 0, io.ErrUnexpectedEOF
+}
+
+func wrapPayloadWithTrailer(t *testing.T, prefixLen int64, payload []byte) []byte {
+	t.Helper()
+	var buf bytes.Buffer
+	buf.Write(make([]byte, prefixLen))
+	idxOffset := int64(buf.Len())
+	buf.Write(payload)
+	idxSize := int64(len(payload))
+	sum := sha256.Sum256(payload)
+	var trailer [TrailerSize]byte
+	binary.LittleEndian.PutUint64(trailer[0:OffsetLen], uint64(idxOffset))         // #nosec G115 -- non-negative offset
+	binary.LittleEndian.PutUint64(trailer[OffsetLen:OffsetLen*2], uint64(idxSize)) // #nosec G115 -- non-negative size
+	copy(trailer[OffsetLen*2:OffsetLen*2+HashLen], sum[:])
+	copy(trailer[OffsetLen*2+HashLen:], []byte(MagicString))
+	buf.Write(trailer[:])
+	return buf.Bytes()
+}
+
+func TestV3WireExhaustiveTruncationAndReaderErrors(t *testing.T) {
+	t.Parallel()
+
+	_, v3, _, _ := buildTestV3Index(t)
+	wire, err := MarshalV3Index(v3)
+	require.NoError(t, err)
+
+	// Byte-by-byte truncation fails cleanly across header, dict, blocks, variants, exec ranges, and extents.
+	for cut := range len(wire) {
+		_, uErr := UnmarshalV3Index(wire[:cut])
+		require.Error(t, uErr, "expected truncation error at cut=%d/%d", cut, len(wire))
+	}
+
+	// Targeted malformed variant/extent header mutations on exact wire layout.
+	// Build minimal 1-block 1-variant wire with known exact offsets:
+	// magic(4)+ver(2)+appLen=0(2)+os='l'(2)+arch='a'(2)+created(8)+mach(2)+flags(1) = 23 bytes
+	// blkCount=1(4)+blkMeta(49)+varCount=1(4)+lvl='v1'(3) = +60 -> vFlags at 83
+	hdr := append([]byte(IndexMagicV3), 3, 0, 0, 0, 1, 'l', 1, 'a')
+	hdr = append(hdr, make([]byte, 11)...) // created(8) + mach(2)=0 + flags(1)=0
+	hdr = append(hdr, 1, 0, 0, 0)          // blockCount = 1
+	blk := make([]byte, V3BlockMetaWireSize)
+	blk[16] = V3CodecNone
+	hdr = append(hdr, blk...)
+	hdr = append(hdr, 1, 0, 0, 0)  // variantCount = 1
+	hdr = append(hdr, 2, 'v', '1') // lvl = "v1"
+
+	// Reserved variant flags bit (vFlags = 0x02)
+	badVFlags := append(bytes.Clone(hdr), 0x02)
+	badVFlags = append(badVFlags, make([]byte, 40)...)
+	_, err = UnmarshalV3Index(badVFlags)
+	require.ErrorIs(t, err, ErrInvalidV3Index)
+
+	// Valid vFlags + uncomp + origSHA + execRangeCount=0, then extCount=0
+	varHdr := append(bytes.Clone(hdr), 0)
+	varHdr = append(varHdr, make([]byte, 8+HashLen+4)...)
+	ext0 := append(bytes.Clone(varHdr), 0, 0, 0, 0)
+	_, err = UnmarshalV3Index(ext0)
+	require.ErrorIs(t, err, ErrInvalidV3Extent)
+
+	// extCount=1 with reserved extent flag 0x02
+	extHeader := append(bytes.Clone(varHdr), 1, 0, 0, 0)
+	extHeader = append(extHeader, make([]byte, 16)...) // blockIdx(4)+vOff(8)+len(4)
+	extBadFlags := append(bytes.Clone(extHeader), 0x02)
+	_, err = UnmarshalV3Index(extBadFlags)
+	require.ErrorIs(t, err, ErrInvalidV3Extent)
+
+	// Filtered extent flag 0x01 when Machine == EM_NONE
+	extFiltNoMach := append(bytes.Clone(extHeader), V3ExtentFlagFiltered, 0, 0, 0, 0)
+	_, err = UnmarshalV3Index(extFiltNoMach)
+	require.ErrorIs(t, err, ErrInvalidV3Extent)
+
+	// ReadTrailerAndIndex coverage on Format v3 and oversized v2 paths in format.go:
+	// 1. V3 magic at indexOffset == 0 -> checkV3TrailerAndIndexBounds failure
+	zeroOffV3 := wrapPayloadWithTrailer(t, 0, wire)
+	_, err = ReadTrailerAndIndex(bytes.NewReader(zeroOffV3), int64(len(zeroOffV3)))
+	require.Error(t, err)
+
+	// 2. V3 magic with corrupt body -> UnmarshalV3Index failure
+	badV3Body := wrapPayloadWithTrailer(t, 16, append([]byte(IndexMagicV3), make([]byte, v3HeaderMinLen)...))
+	_, err = ReadTrailerAndIndex(bytes.NewReader(badV3Body), int64(len(badV3Body)))
+	require.Error(t, err)
+
+	// 3. Valid V3 wire with bad TargetArch ("sparc64") -> ValidateBounds failure
+	badArchV3 := *v3
+	badArchV3.TargetArch = "sparc64"
+	badArchWire, err := MarshalV3Index(&badArchV3)
+	require.NoError(t, err)
+	badArchBin := wrapPayloadWithTrailer(t, 16, badArchWire)
+	_, err = ReadTrailerAndIndex(bytes.NewReader(badArchBin), int64(len(badArchBin)))
+	require.ErrorIs(t, err, ErrInvalidVariant)
+
+	// 4. Non-V3 index exceeding Format v2 1 MiB MaxIndexSize limit
+	oversizedV2 := wrapPayloadWithTrailer(t, 16, make([]byte, MaxIndexSize+1))
+	_, err = ReadTrailerAndIndex(bytes.NewReader(oversizedV2), int64(len(oversizedV2)))
+	require.ErrorIs(t, err, ErrInvalidIndexSize)
+
+	// 5. ReaderAt succeeds for trailer but fails when reading index body
+	validV3Bin := wrapPayloadWithTrailer(t, 16, wire)
+	sr := &splitTrailerErrReader{total: int64(len(validV3Bin))}
+	copy(sr.trailer[:], validV3Bin[len(validV3Bin)-TrailerSize:])
+	_, err = ReadTrailerAndIndex(sr, sr.total)
+	require.ErrorIs(t, err, io.ErrUnexpectedEOF)
 }

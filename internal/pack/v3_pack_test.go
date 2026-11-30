@@ -707,4 +707,59 @@ func TestPackV3EdgeCasesAndErrors(t *testing.T) {
 	// verifyBinaryV3 dictionary read failure
 	_, _, err = verifyBinaryV3(bytes.NewReader(rawFat), idxUnprof, &dictV3)
 	require.Error(t, err)
+
+	// Step 4 extra patch coverage cases:
+	// - checkPrewarmDecoders with missing level on valid V3 index
+	require.Error(t, checkPrewarmDecoders(idxUnprof, format.VariantEntry{Level: "v4-absent"}))
+
+	// - v3SectionAlignedSpans(nil) & ELF with SHT_NOBITS + zero-size SHF_EXECINSTR section
+	assert.Nil(t, v3SectionAlignedSpans(nil))
+	noBitsELF := bytes.Clone(adjELF)
+	// Point first section header SHT_PROGBITS -> SHT_NOBITS (type = 8) at shoff+shdrSize+4.
+	shoff := int(binary.LittleEndian.Uint64(noBitsELF[40:48]))
+	binary.LittleEndian.PutUint32(noBitsELF[shoff+64+4:shoff+64+8], uint32(elf.SHT_NOBITS))
+	binary.LittleEndian.PutUint64(noBitsELF[shoff+128+32:shoff+128+40], 0)
+	nbRanges, nbMach, err := v3ExecutableRangesELF(noBitsELF)
+	require.NoError(t, err)
+	assert.Empty(t, nbRanges)
+	assert.Equal(t, format.V3MachineX86_64, nbMach)
+	assert.GreaterOrEqual(t, len(v3SectionAlignedSpans(noBitsELF)), 1)
+
+	// - v3StratifiedDictSamples with targetDictSize=0 and block > v3MaxDictSampleBytes
+	bigRaw := make([]byte, v3MaxDictSampleBytes+512)
+	for i := range bigRaw {
+		bigRaw[i] = byte(i)
+	}
+	samples := v3StratifiedDictSamples([]*v3PendingBlock{
+		{codecByte: format.V3CodecZstd, raw: bigRaw},
+	}, 0, false)
+	assert.GreaterOrEqual(t, len(samples), 3)
+
+	// - trainV3SharedDictionary with DictProfitable=true and 1 tiny block -> returns (nil, nil)
+	tinyDict, err := trainV3SharedDictionary(tinyBlock, []string{"v1", "v2"}, &Options{DictProfitable: true})
+	require.NoError(t, err)
+	assert.Nil(t, tinyDict)
+
+	// - compressV3Blocks fallback when Zstd codec is not *codec.ZstdCodec with non-empty dict
+	fallbackComp, _, _, err := compressV3Blocks([]*v3PendingBlock{
+		{codecByte: format.V3CodecZstd, codecImpl: stubErrCodec{name: codec.AlgorithmZstd, err: errors.New("fallback err")}, raw: []byte("ab")},
+	}, []byte("non-empty-dict"), 0)
+	require.Error(t, err)
+	assert.Nil(t, fallbackComp)
+
+	// - writeV3FatBinaryFile finalizeOutputFile failure when OutputPath is an existing directory
+	dirOutOpts := unprofOpts
+	dirOutOpts.OutputPath = filepath.Join(work, "existing-dir-out")
+	require.NoError(t, os.MkdirAll(dirOutOpts.OutputPath, 0o700))
+	_, err = Pack(dirOutOpts)
+	require.Error(t, err)
+
+	// - trimBinaryV3 CompactV3BlockPool error (empty extents) and WriteV3IndexAndTrailer failure
+	badTrimExtV3 := *idxUnprof.V3
+	badTrimExtV3.Variants = append([]format.V3VariantMeta(nil), idxUnprof.V3.Variants...)
+	badTrimExtV3.Variants[0].Extents = nil
+	_, err = trimBinaryV3(
+		bytes.NewReader(rawFat), int64(len(rawFat)), &badTrimExtV3, idxUnprof.Variants[0].Level, &bytes.Buffer{}, TrimOptions{},
+	)
+	require.ErrorIs(t, err, format.ErrInvalidV3Index)
 }

@@ -107,6 +107,7 @@ func TestApplyELFFilterAndMachineErrors(t *testing.T) {
 	err = ApplyELFFilter(buf, ranges, V3MachineNone, true)
 	require.ErrorIs(t, err, ErrInvalidELFRange)
 
-	// Cut inside E8 call at offset 16..21 snaps to instruction end at 21.
-	assert.Equal(t, []uint64{21}, SnapX86FilterCuts(orig, []uint64{17, 18, 21}))
+	// Duplicate / prior interior cuts snap cleanly to next instruction boundary.
+	assert.Equal(t, []uint64{21}, SnapX86FilterCuts(orig, []uint64{17, 17, 18, 21}))
+	assert.Equal(t, []uint64{1, 6, 21}, SnapX86FilterCuts(orig, []uint64{0, 1, 1, 6, 17, 64}))
 }
