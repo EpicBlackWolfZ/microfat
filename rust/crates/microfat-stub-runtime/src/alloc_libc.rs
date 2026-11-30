@@ -7,6 +7,7 @@ use core::ptr;
 
 pub struct LibcAllocator;
 
+// SAFETY: All `GlobalAlloc` methods uphold size/alignment/zero-init/dealloc invariants via `libc` allocation APIs.
 unsafe impl GlobalAlloc for LibcAllocator {
     unsafe fn alloc(&self, layout: Layout) -> *mut u8 {
         if layout.size() == 0 {

@@ -29,7 +29,7 @@ This specification governs Linux cgroup v1/v2 container limit discovery, extract
 - `LAW-CGROUP-03`: (`ZstdDecoderMemory`) Enforces `2*window + overhead` bounded by `maxWindow` and `maxDecoder` without overflow (Gobra proof, `task verify-cgroup-memory`).
 - `LAW-SMT-02`: Exhaustive `QF_BV` SMT proof of cgroup memory and `ZstdDecoderMemory` overflow/monotonicity guards ([`formal/smt/cgroup_memory.smt2`](../../formal/smt/cgroup_memory.smt2), `task verify-z3`).
 - `LAW-LEAN-03`: Overflow guards, `GOMEMLIMIT` monotonicity, worker admission sum, and `zstdDecoderMemory` proof with zero `sorryAx` ([`formal/lean/Microfat/CgroupMath.lean`](../../formal/lean/Microfat/CgroupMath.lean), `task verify-lean`).
-- `LAW-KANI-03`: Symbolic bounds/overflow proof for Rust `extraction_memory`, `retained_memory_limit`, `zstd_decoder_memory`, `GOMEMLIMIT`, and `GOMAXPROCS` ([`rust/crates/microfat-stub-core/src/cgroup.rs`](../../rust/crates/microfat-stub-core/src/cgroup.rs), `task verify-kani`).
+- `LAW-KANI-03`: Symbolic bounds/overflow proof for Rust `extraction_memory`, `retained_memory_limit`, `zstd_decoder_memory`, `GOMEMLIMIT`, `GOMAXPROCS`, `parse_proc_cgroup_line`, and cgroup v1/v2 limit parsers ([`rust/crates/microfat-stub-core/src/cgroup.rs`](../../rust/crates/microfat-stub-core/src/cgroup.rs), `task verify-kani`).
 - `LAW-VERUS-01`: Verus unbounded `int` equivalence and `i64` overflow-freedom for `extraction_memory` ([`rust/crates/microfat-stub-core/src/cgroup.rs`](../../rust/crates/microfat-stub-core/src/cgroup.rs), `task verify-verus`).
 - `LAW-VERUS-02`: Verus exact subtraction proof for `retained_memory_limit` with automated CI mutant rejection (`task verify-verus`).
 - `LAW-VERUS-03`: Verus bounds proof for `zstd_decoder_memory` (`task verify-verus`).

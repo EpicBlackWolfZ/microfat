@@ -1,0 +1,42 @@
+[package]
+name = "microfat-stub-fuzz"
+version = "0.0.0"
+edition = "2021"
+publish = false
+
+[package.metadata]
+cargo-fuzz = true
+
+[workspace]
+
+[dependencies]
+libfuzzer-sys = "0.4"
+microfat-stub-core = { path = "../crates/microfat-stub-core" }
+
+[[bin]]
+name = "format_v2_parse"
+path = "fuzz_targets/format_v2_parse.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "format_v3_parse"
+path = "fuzz_targets/format_v3_parse.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "elffilter_roundtrip"
+path = "fuzz_targets/elffilter_roundtrip.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "codec_and_policy_bounds"
+path = "fuzz_targets/codec_and_policy_bounds.rs"
+test = false
+doc = false
+bench = false

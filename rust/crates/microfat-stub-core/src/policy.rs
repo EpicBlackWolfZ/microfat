@@ -364,3 +364,110 @@ mod tests {
         assert_eq!(tok2, Some(b"v2".as_slice()));
     }
 }
+
+#[cfg(kani)]
+mod kani_proofs {
+    use super::*;
+
+    #[kani::proof]
+    #[kani::unwind(10)]
+    fn verify_resolve_exec_mode_and_diag_mode_no_panic() {
+        let buf: [u8; 8] = kani::any();
+        let len: usize = kani::any();
+        kani::assume(len <= buf.len());
+        let has_val: bool = kani::any();
+        let opt = if has_val { Some(&buf[..len]) } else { None };
+        let mode = resolve_exec_mode_from(opt);
+        kani::cover!(mode == ExecMode::Auto);
+        kani::cover!(mode == ExecMode::Memfd);
+        kani::cover!(mode == ExecMode::Cache);
+
+        let dbg_buf: [u8; 6] = kani::any();
+        let log_buf: [u8; 6] = kani::any();
+        let d_len: usize = kani::any();
+        let l_len: usize = kani::any();
+        kani::assume(d_len <= dbg_buf.len() && l_len <= log_buf.len());
+        let diag = resolve_diag_mode_from(Some(&dbg_buf[..d_len]), Some(&log_buf[..l_len]));
+        kani::cover!(diag == DiagMode::Off);
+        kani::cover!(diag == DiagMode::Debug);
+        kani::cover!(diag == DiagMode::Json);
+    }
+
+    #[kani::proof]
+    #[kani::unwind(26)]
+    fn verify_internal_env_scrubber_preserves_exec_mode() {
+        // `#516`: caller MICROFAT_EXEC_MODE must never be classified as an internal stripped key.
+        assert!(!is_microfat_internal_env(b"MICROFAT_EXEC_MODE"));
+        assert!(is_microfat_internal_env(b"MICROFAT_DISPATCH_MODE"));
+
+        let buf: [u8; 24] = kani::any();
+        let len: usize = kani::any();
+        kani::assume(len <= buf.len());
+        let entry = &buf[..len];
+        let key = env_key_of(entry);
+        if is_microfat_internal_env(key) {
+            assert!(key.starts_with(b"MICROFAT_"));
+            assert!(key != b"MICROFAT_EXEC_MODE");
+        }
+    }
+
+    #[kani::proof]
+    #[kani::unwind(16)]
+    fn verify_selection_policy_bounds_avx512_cap() {
+        let host_rank: u8 = kani::any();
+        kani::assume((1..=4).contains(&host_rank));
+        let is_skylake: bool = kani::any();
+        let max_choice: u8 = kani::any();
+        let max_raw = match max_choice {
+            0 => None,
+            1 => Some(b"v2".as_slice()),
+            2 => Some(b"v4".as_slice()),
+            _ => Some(b"bad".as_slice()),
+        };
+        let policy_choice: bool = kani::any();
+        let policy_raw = if policy_choice {
+            Some(b"safe_avx512".as_slice())
+        } else {
+            None
+        };
+        let (policy, _, _) = resolve_selection_policy_bounds(
+            HostCaps::Amd64(host_rank),
+            None,
+            max_raw,
+            None,
+            policy_raw,
+            None,
+            is_skylake,
+        );
+        if policy_choice && is_skylake && host_rank >= 4 {
+            assert!(policy.max_rank.is_some());
+            if let Some(mr) = policy.max_rank {
+                assert!(mr <= 3);
+            }
+        }
+    }
+
+    #[kani::proof]
+    fn verify_cache_mode_noexec_and_capability_predicates() {
+        let mode: u32 = kani::any();
+        let mask: u32 = kani::any();
+        assert_eq!(is_unsafe_cache_mode_bits(mode, mask), (mode & mask) != 0);
+        if (mask & 0o022) == 0o022 && (mode & 0o022) != 0 {
+            assert!(is_unsafe_cache_mode_bits(mode, mask));
+        }
+
+        let flags: u64 = kani::any();
+        let st_noexec: u64 = 0x8;
+        assert_eq!(
+            is_noexec_mount_flags(flags, st_noexec),
+            (flags & st_noexec) != 0
+        );
+
+        let ret: isize = kani::any();
+        let missing: bool = kani::any();
+        let safe = is_safe_capability_xattr_result(ret, missing);
+        if ret >= 0 || !missing {
+            assert!(!safe);
+        }
+    }
+}

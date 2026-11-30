@@ -8,6 +8,9 @@ use microfat_stub_core::format::{
 };
 use microfat_stub_core::microarch::{is_compatible_level, HostCaps};
 use microfat_stub_core::policy::{resolve_exec_mode_from, DiagMode, ExecMode};
+use microfat_stub_core::protocols::{
+    auto_dispatch_step, may_access_env_or_cache, DispatchAction, WarmLookupStatus,
+};
 
 use crate::cache::{
     ensure_secure_cache_dir, materialize_and_open_in_dir_fd, try_warm_cache, CacheOutcome,
@@ -22,7 +25,7 @@ use crate::io::{
     argv_bytes, fstat_fd, getenv_bytes, open_cstr_readonly, read_range, readlink_proc_self_exe,
     write_stderr, ByteCow, CacheError, MappedFile,
 };
-use crate::memfd::{create_sealable_memfd, exec_verified_fd, seal_memfd};
+use crate::memfd::{create_sealable_memfd, exec_verified_fd, seal_verified_memfd};
 use crate::privilege::check_unprivileged;
 use crate::sha256_hw::FastSha256;
 use crate::telemetry::{
@@ -101,7 +104,10 @@ pub unsafe fn run_launcher(
     argc: libc::c_int,
     argv: *const *const libc::c_char,
 ) -> ! {
-    check_unprivileged();
+    let phase = check_unprivileged();
+    if !may_access_env_or_cache(phase.privilege_checked, phase.unprivileged_ok) {
+        fatal("privilege verification gate rejected environment/cache access");
+    }
 
     let diag_mode = resolve_diag_mode();
     let start_ns = if diag_mode != DiagMode::Off {
@@ -214,20 +220,29 @@ pub unsafe fn run_launcher(
         cgroup_limits,
     };
 
+    let mode_code = match exec_mode {
+        ExecMode::Auto => 0u8,
+        ExecMode::Memfd => 1u8,
+        ExecMode::Cache => 2u8,
+    };
+
     if exec_mode == ExecMode::Cache {
-        let hit_fd = match try_warm_cache(
+        let (warm_status, hit_fd, unsafe_reason) = match try_warm_cache(
             &validated.selected.sha256,
             validated.selected.uncompressed_size,
         ) {
-            Ok(CacheOutcome::Hit(fd)) => Some(fd),
-            Ok(CacheOutcome::Miss) => None,
-            Err(CacheError::Unsafe(reason)) => fatal_pair("unsafe cache state", reason),
+            Ok(CacheOutcome::Hit(fd)) => (WarmLookupStatus::VerifiedHit, Some(fd), ""),
+            Ok(CacheOutcome::Miss) => (WarmLookupStatus::MissingOrCorruptSafe, None, ""),
+            Err(CacheError::Unsafe(reason)) => (WarmLookupStatus::UnsafeEntry, None, reason),
         };
         let mut decomp_ns: u64 = 0;
         let mut cold_extract = false;
-        let target_fd = match hit_fd {
-            Some(fd) => fd,
-            None => {
+        let target_fd = match auto_dispatch_step(mode_code, warm_status, false, false) {
+            DispatchAction::ExecWarmCache => match hit_fd {
+                Some(fd) => fd,
+                None => fatal("warm cache state invariant violated"),
+            },
+            DispatchAction::MaterializeCache => {
                 cold_extract = true;
                 // SAFETY: `libc::geteuid` takes no arguments and cannot fail.
                 let euid = unsafe { libc::geteuid() };
@@ -267,6 +282,8 @@ pub unsafe fn run_launcher(
                 drop(dict_bytes);
                 fd
             }
+            DispatchAction::FailClosed => fatal_pair("unsafe cache state", unsafe_reason),
+            DispatchAction::TryMemfd => fatal("unreachable cache dispatch action"),
         };
         let env_lines = prepare_dispatch_env(&dispatch_ctx, b"cache", cold_extract, decomp_ns);
         drop(index_cow);
@@ -279,17 +296,24 @@ pub unsafe fn run_launcher(
 
     let mut warm_hit_exec_failed = false;
     if exec_mode == ExecMode::Auto {
-        match try_warm_cache(
+        let (warm_status, hit_fd, unsafe_reason) = match try_warm_cache(
             &validated.selected.sha256,
             validated.selected.uncompressed_size,
         ) {
-            Ok(CacheOutcome::Hit(cached_fd)) => {
-                let env_lines = prepare_dispatch_env(&dispatch_ctx, b"cache", false, 0);
-                let _err = exec_verified_fd(cached_fd, argc, argv, &env_lines);
-                warm_hit_exec_failed = true;
+            Ok(CacheOutcome::Hit(fd)) => (WarmLookupStatus::VerifiedHit, Some(fd), ""),
+            Ok(CacheOutcome::Miss) => (WarmLookupStatus::MissingOrCorruptSafe, None, ""),
+            Err(CacheError::Unsafe(reason)) => (WarmLookupStatus::UnsafeEntry, None, reason),
+        };
+        match auto_dispatch_step(mode_code, warm_status, true, false) {
+            DispatchAction::ExecWarmCache => {
+                if let Some(cached_fd) = hit_fd {
+                    let env_lines = prepare_dispatch_env(&dispatch_ctx, b"cache", false, 0);
+                    let _err = exec_verified_fd(cached_fd, argc, argv, &env_lines);
+                    warm_hit_exec_failed = true;
+                }
             }
-            Ok(CacheOutcome::Miss) => {}
-            Err(CacheError::Unsafe(reason)) => fatal_pair("unsafe warm cache state", reason),
+            DispatchAction::FailClosed => fatal_pair("unsafe warm cache state", unsafe_reason),
+            DispatchAction::TryMemfd | DispatchAction::MaterializeCache => {}
         }
     }
 
@@ -328,7 +352,7 @@ pub unsafe fn run_launcher(
             } else {
                 0
             };
-            if !seal_memfd(&memfd) {
+            if !seal_verified_memfd(&memfd, true, true) {
                 true
             } else {
                 let env_lines = prepare_dispatch_env(&dispatch_ctx, b"memfd", true, decomp_ns);
@@ -339,7 +363,13 @@ pub unsafe fn run_launcher(
         Err(_) => true,
     };
 
-    if memfd_failed && exec_mode == ExecMode::Auto && !warm_hit_exec_failed {
+    let next_action = auto_dispatch_step(
+        mode_code,
+        WarmLookupStatus::MissingOrCorruptSafe,
+        !memfd_failed,
+        !warm_hit_exec_failed,
+    );
+    if next_action == DispatchAction::MaterializeCache {
         if diag_mode == DiagMode::Debug {
             write_stderr(
                 b"[microfat:debug] memfd_create is unsupported or denied; falling back to cache\n",

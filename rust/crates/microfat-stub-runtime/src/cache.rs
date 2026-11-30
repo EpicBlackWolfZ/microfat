@@ -9,6 +9,7 @@ use microfat_stub_core::policy::{
     encode_hex_8, encode_hex_sha256, format_u64_decimal, is_noexec_mount_flags,
     is_unsafe_cache_mode_bits, trim_ascii_bytes,
 };
+use microfat_stub_core::protocols::{cache_dir_safe, CacheEntryCheck};
 
 use crate::extract::{extract_variant_to_fd, hash_fd_stream};
 use crate::io::{
@@ -24,6 +25,19 @@ pub enum CacheOutcome {
 
 const UNSAFE_CACHE_MODE_BITS: libc::mode_t =
     libc::S_IWGRP | libc::S_IWOTH | libc::S_ISUID | libc::S_ISGID | libc::S_ISVTX;
+#[allow(clippy::unnecessary_cast)]
+const UNSAFE_CACHE_MODE_MASK_U32: u32 = UNSAFE_CACHE_MODE_BITS as u32;
+
+#[allow(clippy::unnecessary_cast)]
+#[inline]
+fn dir_stat_protocol_ok(st: &libc::stat, euid: libc::uid_t, dir_not_noexec: bool) -> bool {
+    cache_dir_safe(
+        (st.st_mode & libc::S_IFMT) == libc::S_IFDIR,
+        st.st_uid == euid,
+        dir_not_noexec,
+        !is_unsafe_cache_mode_bits(st.st_mode as u32, UNSAFE_CACHE_MODE_MASK_U32),
+    )
+}
 
 #[inline]
 pub fn is_noexec_mount(flags: u64) -> bool {
@@ -119,10 +133,18 @@ pub fn open_secure_cache_dir(
     }
     if !tighten {
         validate_stat_metadata(&st, euid, true)?;
+        if !dir_stat_protocol_ok(&st, euid, true) {
+            return Err(CacheError::Unsafe("unsafe cache directory protocol state"));
+        }
         return Ok(Some(fd));
     }
     match validate_stat_metadata(&st, euid, true) {
-        Ok(()) => Ok(Some(fd)),
+        Ok(()) => {
+            if !dir_stat_protocol_ok(&st, euid, true) {
+                return Err(CacheError::Unsafe("unsafe cache directory protocol state"));
+            }
+            Ok(Some(fd))
+        }
         Err(_) => {
             // SAFETY: open descriptor to own-UID directory tightened to 0700.
             if unsafe { libc::fchmod(fd.as_raw_fd(), 0o700) } != 0 {
@@ -131,6 +153,9 @@ pub fn open_secure_cache_dir(
             let st2 = fstat_fd(fd.as_raw_fd())
                 .ok_or(CacheError::Unsafe("unable to re-fstat cache directory"))?;
             validate_stat_metadata(&st2, euid, true)?;
+            if !dir_stat_protocol_ok(&st2, euid, true) {
+                return Err(CacheError::Unsafe("unsafe cache directory protocol state"));
+            }
             Ok(Some(fd))
         }
     }
@@ -201,13 +226,30 @@ pub fn validate_cache_entry_at_fd(
         fstat_fd(entry_fd.as_raw_fd()).ok_or(CacheError::Unsafe("unable to fstat cache entry"))?;
     validate_stat_metadata(&st, euid, false)?;
 
-    if (st.st_mode & libc::S_IXUSR) == 0 || st.st_size != expected_size_i64 {
+    let owner_exec_set = (st.st_mode & libc::S_IXUSR) != 0;
+    let size_matches = st.st_size == expected_size_i64;
+    if !owner_exec_set || !size_matches {
         return Ok(None);
     }
     let Ok(actual_sha) = hash_fd_stream(entry_fd.as_raw_fd(), expected_size) else {
         return Ok(None);
     };
-    if actual_sha != *expected_sha256 {
+    #[allow(clippy::unnecessary_cast)]
+    let check = CacheEntryCheck {
+        opened_nofollow: true,
+        opened_nonblock: true,
+        dir_not_noexec: true,
+        is_regular: (st.st_mode & libc::S_IFMT) == libc::S_IFREG,
+        uid_matches: st.st_uid == euid,
+        unsafe_mode_bits_clear: !is_unsafe_cache_mode_bits(
+            st.st_mode as u32,
+            UNSAFE_CACHE_MODE_MASK_U32,
+        ),
+        owner_exec_set,
+        size_matches,
+        sha256_matches: actual_sha == *expected_sha256,
+    };
+    if !check.exec_allowed() {
         return Ok(None);
     }
     Ok(Some(entry_fd))

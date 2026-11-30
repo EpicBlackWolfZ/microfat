@@ -5,7 +5,7 @@
 - **Date**: 2026-11-28
 - **Related ADRs**: [`ADR-0004`](../adr/ADR-0004-sealed-memfd-cache-first-dispatch-and-privilege-refusal.md), [`ADR-0011`](../adr/ADR-0011-observability-runtimeinfo-and-benchmark-methodology.md), [`ADR-0013`](../adr/ADR-0013-native-rust-launcher-stubs-and-go-stub-retirement.md)
 - **Related Issues**: [#516](https://github.com/EpicBlackWolfZ/microfat/issues/516), [#517](https://github.com/EpicBlackWolfZ/microfat/issues/517), [#520](https://github.com/EpicBlackWolfZ/microfat/issues/520), [#527](https://github.com/EpicBlackWolfZ/microfat/issues/527), [#528](https://github.com/EpicBlackWolfZ/microfat/issues/528)
-- **Verified By**: [`internal/cache`](../../internal/cache/cache_test.go), [`cmd/microfat-stub`](../../cmd/microfat-stub/cache_first_linux_test.go), [`internal/runtimequalify`](../../internal/runtimequalify/validate.go), [`tests/e2e/cache_first_test.go`](../../tests/e2e/cache_first_test.go), `LAW-CACHE-01`, `LAW-LEAN-05`
+- **Verified By**: [`internal/cache`](../../internal/cache/cache_test.go), [`cmd/microfat-stub`](../../cmd/microfat-stub/cache_first_linux_test.go), [`internal/runtimequalify`](../../internal/runtimequalify/validate.go), [`tests/e2e/cache_first_test.go`](../../tests/e2e/cache_first_test.go), `LAW-CACHE-01`, `LAW-LEAN-05`, `LAW-KANI-07`, `LAW-VERUS-05`, `LAW-VERUS-06`, `LAW-VERUS-07`
 
 The key words "MUST", "MUST NOT", "REQUIRED", "SHALL", "SHALL NOT", "SHOULD", "SHOULD NOT", "RECOMMENDED", "MAY", and "OPTIONAL" in this document are to be interpreted as described in RFC 2119.
 
@@ -31,6 +31,10 @@ This specification defines runtime self-dispatch semantics across Go ([`cmd/micr
 
 - `LAW-CACHE-01`: Safe cache metadata predicates and descriptor validation invariants ([`checkCacheMetadataFields`](../../internal/cache/metadata.go), [`checkCacheEntryFields`](../../internal/cache/metadata.go), called by [`internal/cache/cache_unix.go`](../../internal/cache/cache_unix.go)) reject non-regular files, symlinks, foreign UIDs, and `0o6022` mode bits prior to execution (`task verify-cache-metadata`).
 - `LAW-LEAN-05`: Formal dispatch state machine ([`formal/lean/Microfat/DispatchState.lean`](../../formal/lean/Microfat/DispatchState.lean)) proving mode separation (`auto`/`memfd`/`cache`), 4-seal monotonicity, unsafe-entry fail-closed termination, single-retry bound, and corruption/budget non-materialization (`task verify-lean`).
+- `LAW-KANI-07`: Bounded symbolic proof for Rust launcher exec/diag modes, `#516` `MICROFAT_EXEC_MODE` preservation across internal env scrubbing, cache mode bits / `ST_NOEXEC` / capability xattr predicates, and protocol state transitions ([`rust/crates/microfat-stub-core/src/policy.rs`](../../rust/crates/microfat-stub-core/src/policy.rs), [`rust/crates/microfat-stub-core/src/protocols.rs`](../../rust/crates/microfat-stub-core/src/protocols.rs), `task verify-kani`).
+- `LAW-VERUS-05`: Verus proof of the Rust sealed `memfd` protocol: zero writable mappings before `F_ADD_SEALS`, all 4 mandatory seals required prior to `execve`, and single `MFD_EXEC` retry strictly on `EINVAL` ([`rust/crates/microfat-stub-core/src/protocols.rs`](../../rust/crates/microfat-stub-core/src/protocols.rs), `task verify-verus`; mutant check drops `F_SEAL_SEAL`).
+- `LAW-VERUS-06`: Verus proof of descriptor-bound cache safety (`O_NOFOLLOW | O_NONBLOCK`, `ST_NOEXEC` clear, owner/mode/size/SHA-256) and `auto`/`memfd`/`cache` dispatch state transitions ([`rust/crates/microfat-stub-core/src/protocols.rs`](../../rust/crates/microfat-stub-core/src/protocols.rs), `task verify-verus`).
+- `LAW-VERUS-07`: Verus proof that privilege refusal (`uid/euid`, `gid/egid`, `AT_SECURE`, `security.capability`) strictly precedes environment, index, or cache access ([`rust/crates/microfat-stub-core/src/protocols.rs`](../../rust/crates/microfat-stub-core/src/protocols.rs), `task verify-verus`).
 
 ## Traceability Matrix
 
@@ -45,3 +49,7 @@ This specification defines runtime self-dispatch semantics across Go ([`cmd/micr
 | `REQ-0003-07` | Full vs minimal meta-command profile routing & hint | [`cmd/microfat-stub/meta_minimal.go`](../../cmd/microfat-stub/meta_minimal.go), [`cmd/microfat-stub/meta_full.go`](../../cmd/microfat-stub/meta_full.go) | [`cmd/microfat-stub/minimal_test.go`](../../cmd/microfat-stub/minimal_test.go), [`tests/e2e/stub_profile_e2e_test.go`](../../tests/e2e/stub_profile_e2e_test.go) |
 | `LAW-CACHE-01` | Cache descriptor metadata safety | [`internal/cache/metadata.go`](../../internal/cache/metadata.go) | `task verify-cache-metadata` |
 | `LAW-LEAN-05` | `DispatchState.lean` transition model | [`formal/lean/Microfat/DispatchState.lean`](../../formal/lean/Microfat/DispatchState.lean) | `task verify-lean` |
+| `LAW-KANI-07` | Policy, env scrubber & protocol harnesses | [`policy.rs`](../../rust/crates/microfat-stub-core/src/policy.rs), [`protocols.rs`](../../rust/crates/microfat-stub-core/src/protocols.rs) | `task verify-kani` |
+| `LAW-VERUS-05` | Sealed `memfd` & `MFD_EXEC` retry protocol | [`rust/crates/microfat-stub-core/src/protocols.rs`](../../rust/crates/microfat-stub-core/src/protocols.rs) | `task verify-verus` |
+| `LAW-VERUS-06` | Descriptor cache + `ST_NOEXEC` + `auto` dispatch | [`rust/crates/microfat-stub-core/src/protocols.rs`](../../rust/crates/microfat-stub-core/src/protocols.rs) | `task verify-verus` |
+| `LAW-VERUS-07` | Privilege refusal ordering gate | [`rust/crates/microfat-stub-core/src/protocols.rs`](../../rust/crates/microfat-stub-core/src/protocols.rs) | `task verify-verus` |

@@ -576,6 +576,69 @@ mod parsers_and_policy {
         }
         Some(total)
     }
+
+    /// Slice tuple `(hid, controllers, relpath)` parsed from a `/proc/self/cgroup` line.
+    pub type ProcCgroupLine<'a> = (&'a [u8], &'a [u8], &'a [u8]);
+
+    /// Parses one `/proc/self/cgroup` line (`hid:controllers:relpath`) without nested iterators.
+    pub fn parse_proc_cgroup_line(raw_line: &[u8]) -> Option<ProcCgroupLine<'_>> {
+        let line = trim_ascii_ws(raw_line);
+        if line.is_empty() || line[0] == b'#' {
+            return None;
+        }
+        let mut c1 = None;
+        let mut c2 = None;
+        let mut i = 0usize;
+        while i < line.len() {
+            if line[i] == b':' {
+                if c1.is_none() {
+                    c1 = Some(i);
+                } else {
+                    c2 = Some(i);
+                    break;
+                }
+            }
+            i += 1;
+        }
+        let first = c1?;
+        let second = c2?;
+        Some((
+            trim_ascii_ws(&line[..first]),
+            trim_ascii_ws(&line[first + 1..second]),
+            trim_ascii_ws(&line[second + 1..]),
+        ))
+    }
+
+    /// Slice tuple `(v2_rel_path, v1_memory_rel_path, v1_cpu_rel_path)` parsed from `/proc/self/cgroup`.
+    pub type ProcCgroupSlices<'a> = (Option<&'a [u8]>, Option<&'a [u8]>, Option<&'a [u8]>);
+
+    /// Parses `/proc/self/cgroup` content without heap allocation, returning
+    /// `(v2_rel_path, v1_memory_rel_path, v1_cpu_rel_path)`.
+    pub fn parse_proc_cgroup_slices(data: &[u8]) -> ProcCgroupSlices<'_> {
+        let mut v2_path: Option<&[u8]> = None;
+        let mut v1_mem: Option<&[u8]> = None;
+        let mut v1_cpu: Option<&[u8]> = None;
+
+        for raw_line in data.split(|&b| b == b'\n') {
+            let (hid, ctrls, rel) = match parse_proc_cgroup_line(raw_line) {
+                Some(parsed) => parsed,
+                None => continue,
+            };
+            if hid == b"0" && ctrls.is_empty() {
+                v2_path = Some(rel);
+                continue;
+            }
+            for c in ctrls.split(|&b| b == b',') {
+                let ctrl = trim_ascii_ws(c);
+                if ctrl == b"memory" {
+                    v1_mem = Some(rel);
+                } else if ctrl == b"cpu" || (ctrl == b"cpu,cpuacct" && v1_cpu.is_none()) {
+                    v1_cpu = Some(rel);
+                }
+            }
+        }
+        (v2_path, v1_mem, v1_cpu)
+    }
 } // mod parsers_and_policy
 
 #[cfg(not(verus_keep_ghost))]
@@ -840,6 +903,17 @@ mod tests {
         assert_eq!(parse_cgroup_v1_cpu_quota_and_period(b"100", b"0"), None);
         assert_eq!(parse_cgroup_v1_cpu_quota_and_period(b"0", b"100"), None);
 
+        let proc_raw =
+            b"# comment\n0::/user.slice\n1:memory:/m\n2:cpu,cpuacct:/c\n3:cpu:/c2\nbad\n";
+        assert_eq!(
+            parse_proc_cgroup_slices(proc_raw),
+            (
+                Some(b"/user.slice".as_slice()),
+                Some(b"/m".as_slice()),
+                Some(b"/c2".as_slice())
+            )
+        );
+
         assert_eq!(parse_ratio_bps(b"  "), None);
         assert_eq!(parse_ratio_bps(b"0.1.2"), None);
         assert_eq!(parse_ratio_bps(b"0.9a"), None);
@@ -956,6 +1030,47 @@ mod kani_proofs {
         } else {
             assert!((cpus as i128) * (period as i128) <= quota as i128);
             assert!(((cpus as i128) + 1) * (period as i128) > quota as i128);
+        }
+    }
+
+    #[kani::proof]
+    #[kani::unwind(10)]
+    fn verify_parse_proc_cgroup_line_no_panic() {
+        let buf: [u8; 8] = kani::any();
+        let len: usize = kani::any();
+        kani::assume(len <= buf.len());
+        let slice = &buf[..len];
+
+        let parsed = parse_proc_cgroup_line(slice);
+        kani::cover!(parsed.is_some());
+        kani::cover!(parsed.is_none());
+        if let Some((hid, ctrls, rel)) = parsed {
+            assert!(hid.len() + ctrls.len() + rel.len() <= len);
+        }
+    }
+
+    #[kani::proof]
+    #[kani::unwind(6)]
+    fn verify_parse_cgroup_limit_parsers_no_panic() {
+        let lim_buf: [u8; 4] = kani::any();
+        let lim_len: usize = kani::any();
+        kani::assume(lim_len <= lim_buf.len());
+        let lim_slice = &lim_buf[..lim_len];
+
+        let m = parse_cgroup_v2_memory_bytes(lim_slice);
+        kani::cover!(m == Some(None));
+        if let Some(Some(v)) = m {
+            assert!(v >= 0);
+        }
+
+        let cpu = parse_cgroup_v2_cpu_max(lim_slice);
+        if let Some(Some((q, p))) = cpu {
+            assert!(q > 0 && p > 0);
+        }
+
+        let v1_mem = parse_cgroup_v1_memory_bytes(lim_slice);
+        if let Some(Some(v)) = v1_mem {
+            assert!(v > 0 && v < UNLIMITED_CGROUP_V1_THRESHOLD);
         }
     }
 }

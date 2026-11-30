@@ -23,6 +23,10 @@ on:
         description: Run Verus contracts, RUST_VERSION dual-build, and mutant sensitivity
         type: boolean
         default: true
+      run_miri:
+        description: Run Miri undefined-behavior tests on microfat-stub-core
+        type: boolean
+        default: true
 
 permissions:
   contents: read
@@ -136,3 +140,26 @@ jobs:
           echo "$RUNNER_TEMP/microfat-tools" >> "$GITHUB_PATH"
       - name: Run Verus verification and mutant check
         run: bash scripts/verify-verus.sh
+
+  miri:
+    name: Miri Undefined-Behavior Check (microfat-stub-core)
+    if: inputs.run_miri
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Read shared tool versions
+        id: toolchain
+        uses: ./.github/actions/toolchain-config
+      - uses: ./.github/actions/setup-task
+        with:
+          version: ${{ steps.toolchain.outputs.task }}
+      - name: Install pinned Miri toolchain
+        run: |
+          source .config/tool-versions.env
+          rustup toolchain install "${RUST_MIRI_TOOLCHAIN}" --profile minimal \
+            --component miri --component rust-src
+      - name: Run Miri on microfat-stub-core
+        run: task test-rust-miri

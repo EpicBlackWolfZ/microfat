@@ -12,6 +12,7 @@ import (
 	"testing"
 
 	"github.com/EpicBlackWolfZ/microfat/benchmarks/process"
+	"github.com/EpicBlackWolfZ/microfat/internal/format"
 	"github.com/EpicBlackWolfZ/microfat/internal/releaseaudit"
 	"github.com/stretchr/testify/require"
 )
@@ -345,5 +346,40 @@ func TestFailedWorkersAndEvidenceWritesCannotPass(t *testing.T) {
 				require.DirExists(t, c.summary.Results[0].Request.Root, "a failed fixture must remain replayable")
 			}
 		})
+	}
+}
+
+func TestCorruptBundleMutatesMultiBytePayloadSpan(t *testing.T) {
+	t.Parallel()
+	c, _ := fakeController(t, runtime.GOARCH)
+	require.NoError(t, c.acquire())
+	require.NoError(t, c.buildHelpers())
+	l, err := c.pack(Configurations()[0])
+	require.NoError(t, err)
+
+	before, err := os.ReadFile(l.Bundle)
+	require.NoError(t, err)
+	f, err := os.Open(l.Bundle)
+	require.NoError(t, err)
+	stat, err := f.Stat()
+	require.NoError(t, err)
+	index, err := format.ReadTrailerAndIndex(f, stat.Size())
+	require.NoError(t, err)
+	require.NoError(t, f.Close())
+	require.NotEmpty(t, index.Variants)
+
+	require.NoError(t, corruptBundle(l.Bundle, false))
+	after, err := os.ReadFile(l.Bundle)
+	require.NoError(t, err)
+	require.Len(t, after, len(before))
+
+	for _, variant := range index.Variants {
+		mid := variant.Offset + variant.CompressedSize/corruptMidpointDivisor
+		spanLen := max(int64(1), min(corruptPayloadSpan, variant.Offset+variant.CompressedSize-mid))
+		require.Equal(t, before[variant.Offset], after[variant.Offset], "variant header byte must remain untouched")
+		for i := range spanLen {
+			pos := mid + i
+			require.Equal(t, before[pos]^corruptMaskByte, after[pos], "midpoint payload span byte must be XOR inverted")
+		}
 	}
 }

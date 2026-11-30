@@ -4,18 +4,22 @@ use alloc::vec::Vec;
 use core::ptr;
 
 use microfat_stub_core::policy::format_u64_decimal;
+use microfat_stub_core::protocols::{
+    memfd_should_retry_without_exec, MemfdState, MANDATORY_MEMFD_SEALS,
+};
 
 use crate::io::{last_errno, OwnedFd};
 
 const MFD_EXEC: libc::c_uint = 0x0010;
 const SEAL_MASK: libc::c_int =
     libc::F_SEAL_SEAL | libc::F_SEAL_SHRINK | libc::F_SEAL_GROW | libc::F_SEAL_WRITE;
+const _: () = assert!(SEAL_MASK as u32 == MANDATORY_MEMFD_SEALS);
 
 pub fn create_sealable_memfd(expected_size: u64) -> Result<OwnedFd, i32> {
     let base_flags = (libc::MFD_CLOEXEC | libc::MFD_ALLOW_SEALING) as libc::c_uint;
     // SAFETY: static NUL-terminated string passed to `libc::memfd_create`.
     let mut raw_fd = unsafe { libc::memfd_create(c"microfat-rs".as_ptr(), base_flags | MFD_EXEC) };
-    if raw_fd < 0 && last_errno() == libc::EINVAL {
+    if memfd_should_retry_without_exec(true, raw_fd < 0 && last_errno() == libc::EINVAL) {
         // SAFETY: retry once without `MFD_EXEC` strictly for older kernels (< 6.3).
         raw_fd = unsafe { libc::memfd_create(c"microfat-rs".as_ptr(), base_flags) };
     }
@@ -34,9 +38,29 @@ pub fn create_sealable_memfd(expected_size: u64) -> Result<OwnedFd, i32> {
 }
 
 #[inline]
-pub fn seal_memfd(fd: &OwnedFd) -> bool {
+pub fn seal_verified_memfd(fd: &OwnedFd, size_verified: bool, hash_verified: bool) -> bool {
+    let pre_seal = MemfdState {
+        fd_open: true,
+        writable_mappings: 0,
+        size_verified,
+        hash_verified,
+        seals: 0,
+    };
+    if !pre_seal.can_seal() {
+        return false;
+    }
     // SAFETY: `fd` is an open memfd with `MFD_ALLOW_SEALING` and writable mappings dropped.
-    unsafe { libc::fcntl(fd.as_raw_fd(), libc::F_ADD_SEALS, SEAL_MASK) == 0 }
+    if unsafe { libc::fcntl(fd.as_raw_fd(), libc::F_ADD_SEALS, SEAL_MASK) } != 0 {
+        return false;
+    }
+    // SAFETY: `fd` is open; `F_GET_SEALS` returns a non-negative seal mask on sealed memfds.
+    let raw_seals = unsafe { libc::fcntl(fd.as_raw_fd(), libc::F_GET_SEALS) };
+    if raw_seals < 0 {
+        return false;
+    }
+    pre_seal
+        .apply_mandatory_seals(raw_seals as u32)
+        .is_some_and(MemfdState::ready_for_exec)
 }
 
 pub fn format_proc_fd_path(fd: libc::c_int, buf: &mut [u8; 32]) -> *const libc::c_char {

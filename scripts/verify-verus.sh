@@ -36,8 +36,8 @@ fi
 
 verus_out="$(verus --crate-type=lib rust/crates/microfat-stub-core/src/lib.rs 2>&1)"
 printf '%s\n' "${verus_out}"
-if ! grep -Fq 'verification results:: 4 verified, 0 errors' <<< "${verus_out}"; then
-    echo 'Verus verification did not report 4 verified, 0 errors' >&2
+if ! grep -Fq 'verification results:: 17 verified, 0 errors' <<< "${verus_out}"; then
+    echo 'Verus verification did not report 17 verified, 0 errors' >&2
     exit 1
 fi
 
@@ -48,7 +48,7 @@ fi
     cargo build --release -p microfat-stub-minimal --target "${host_musl}"
 )
 
-# Mutant check: breaking retained_memory_limit subtraction must fail Verus postcondition.
+# Mutant check 1: breaking retained_memory_limit subtraction must fail Verus postcondition.
 tmp_dir="$(mktemp -d)"
 trap 'rm -rf -- "${tmp_dir}"' EXIT
 cp -R rust/crates/microfat-stub-core/src "${tmp_dir}/src"
@@ -63,4 +63,19 @@ if ! grep -Fq 'postcondition not satisfied' <<< "${mutant_out}"; then
     echo 'Verus mutant failed, but not on the expected postcondition violation' >&2
     exit 1
 fi
-printf 'Verus %s verified 4/4 contracts, confirmed %s dual-build, and rejected mutant.\n' "${verus_ver}" "${RUST_VERSION}"
+
+# Mutant check 2: dropping F_SEAL_SEAL completeness in memfd_ready_for_exec body must fail Verus protocol proof.
+rm -rf -- "${tmp_dir}/src"
+cp -R rust/crates/microfat-stub-core/src "${tmp_dir}/src"
+sed -i '/pub const fn memfd_ready_for_exec/,/^}/ s/0x000Fu32/0x0007u32/g' "${tmp_dir}/src/protocols.rs"
+if proto_mutant_out="$(verus --crate-type=lib "${tmp_dir}/src/lib.rs" 2>&1)"; then
+    printf '%s\n' "${proto_mutant_out}" >&2
+    echo 'Verus protocol mutant regression check unexpectedly passed!' >&2
+    exit 1
+fi
+if ! grep -Fq 'postcondition not satisfied' <<< "${proto_mutant_out}"; then
+    printf '%s\n' "${proto_mutant_out}" >&2
+    echo 'Verus protocol mutant failed, but not on expected postcondition violation' >&2
+    exit 1
+fi
+printf 'Verus %s verified 17/17 contracts, confirmed %s dual-build, and rejected 2 mutants.\n' "${verus_ver}" "${RUST_VERSION}"

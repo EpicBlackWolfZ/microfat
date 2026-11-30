@@ -5,7 +5,7 @@
 - **Date**: 2026-11-28
 - **Related ADRs**: [`ADR-0001`](../design/adr-0001-formal-verification-and-v3-lab.md), [`ADR-0002`](../adr/ADR-0002-format-v2-compact-binary-index-and-v1-removal.md), [`ADR-0006`](../adr/ADR-0006-compression-engine-codec-policy-and-shared-dictionaries.md)
 - **Related Issues**: [#410](https://github.com/EpicBlackWolfZ/microfat/issues/410), [#423](https://github.com/EpicBlackWolfZ/microfat/issues/423), [#518](https://github.com/EpicBlackWolfZ/microfat/issues/518), [#527](https://github.com/EpicBlackWolfZ/microfat/issues/527), [#528](https://github.com/EpicBlackWolfZ/microfat/issues/528)
-- **Verified By**: [`internal/pack`](../../internal/pack/pack_test.go), [`internal/codec`](../../internal/codec/codec_test.go), [`formal/lean/Microfat/ElfFilter.lean`](../../formal/lean/Microfat/ElfFilter.lean), [`tests/e2e/abi_consistency_e2e_test.go`](../../tests/e2e/abi_consistency_e2e_test.go), `LAW-LEAN-04`, `LAW-KANI-04`, `LAW-PACK-01`, `LAW-SMT-04`
+- **Verified By**: [`internal/pack`](../../internal/pack/pack_test.go), [`internal/codec`](../../internal/codec/codec_test.go), [`formal/lean/Microfat/ElfFilter.lean`](../../formal/lean/Microfat/ElfFilter.lean), [`tests/e2e/abi_consistency_e2e_test.go`](../../tests/e2e/abi_consistency_e2e_test.go), `LAW-LEAN-04`, `LAW-KANI-04`, `LAW-KANI-06`, `LAW-PACK-01`, `LAW-SMT-04`
 
 The key words "MUST", "MUST NOT", "REQUIRED", "SHALL", "SHALL NOT", "SHOULD", "SHOULD NOT", "RECOMMENDED", "MAY", and "OPTIONAL" in this document are to be interpreted as described in RFC 2119.
 
@@ -26,6 +26,7 @@ This specification defines input binary validation, compression codec resolution
 
 - `LAW-LEAN-04`: Reversible x86-64 BCJ+RIP and ARM64 `BL`/`B`/`ADRP` pre-filter bijections and chunk-local boundary preservation with zero `sorryAx` ([`formal/lean/Microfat/ElfFilter.lean`](../../formal/lean/Microfat/ElfFilter.lean), `task verify-lean`).
 - `LAW-KANI-04`: Bounded (`len <= 8`) symbolic bijection and chunk-split round-trip checks for Rust ELF filters ([`rust/crates/microfat-stub-core/src/elffilter.rs`](../../rust/crates/microfat-stub-core/src/elffilter.rs), `task verify-kani`).
+- `LAW-KANI-06`: Bounded symbolic verification of Rust LZ4 block maximum sizes, Zstd frame `Window_Descriptor` bounds (`<= 128 MiB`), and cgroup extraction window budgets ([`rust/crates/microfat-stub-core/src/codec_bounds.rs`](../../rust/crates/microfat-stub-core/src/codec_bounds.rs), `task verify-kani`).
 - `LAW-PACK-01`: Overflow-free segment layout arithmetic and positive compressed segment extent invariants ([`advanceLayoutOffset`](../../internal/pack/layout.go), [`computeSegmentExtent`](../../internal/pack/layout.go), called by [`internal/pack/pack.go`](../../internal/pack/pack.go), `task verify-pack-layout`).
 - `LAW-SMT-04`: Bounded LZ4/Zstd window & content-size arithmetic SMT proof ([`formal/smt/lz4_zstd_bounds.smt2`](../../formal/smt/lz4_zstd_bounds.smt2), `task verify-z3`).
 
@@ -41,6 +42,7 @@ This specification defines input binary validation, compression codec resolution
 | `REQ-0005-06` | Staged `fsync` & atomic container publication | [`internal/pack/pack.go`](../../internal/pack/pack.go) | [`tests/e2e/input_safety_test.go`](../../tests/e2e/input_safety_test.go), [`tests/e2e/manifest_build_test.go`](../../tests/e2e/manifest_build_test.go) |
 | `LAW-LEAN-04` | Lean 4 ELF pre-filter bijection proofs | [`formal/lean/Microfat/ElfFilter.lean`](../../formal/lean/Microfat/ElfFilter.lean) | `task verify-lean` |
 | `LAW-KANI-04` | Kani Rust ELF pre-filter round-trip proof | [`rust/crates/microfat-stub-core/src/elffilter.rs`](../../rust/crates/microfat-stub-core/src/elffilter.rs) | `task verify-kani` |
+| `LAW-KANI-06` | Kani LZ4/Zstd window & extraction budget bounds | [`rust/crates/microfat-stub-core/src/codec_bounds.rs`](../../rust/crates/microfat-stub-core/src/codec_bounds.rs) | `task verify-kani` |
 | `LAW-PACK-01` | Pack segment offset & extent bounds | [`internal/pack/layout.go`](../../internal/pack/layout.go) | `task verify-pack-layout` |
 | `LAW-SMT-04` | Z3 `lz4_zstd_bounds.smt2` | [`formal/smt/lz4_zstd_bounds.smt2`](../../formal/smt/lz4_zstd_bounds.smt2) | `task verify-z3` |
 

@@ -1031,4 +1031,67 @@ mod kani_proofs {
             assert!(!filtered || machine == V3_MACHINE_X86_64 || machine == V3_MACHINE_AARCH64);
         }
     }
+
+    #[kani::proof]
+    fn verify_v3_trailer_no_panic() {
+        let file_size: u64 = kani::any();
+        let trailer: [u8; TRAILER_SIZE] = kani::any();
+        let trailer_res = parse_v3_trailer(file_size, &trailer);
+        kani::cover!(trailer_res.is_ok());
+        kani::cover!(trailer_res.is_err());
+        if let Ok(info) = trailer_res {
+            assert!(info.index_size > 0 && (info.index_size as u64) <= V3_MAX_INDEX_SIZE);
+            assert_eq!(
+                info.index_offset + (info.index_size as u64),
+                file_size - (TRAILER_SIZE as u64)
+            );
+        }
+    }
+
+    #[kani::proof]
+    fn verify_v3_wire_decoders_and_coverage_no_panic() {
+        let block_raw: [u8; V3_BLOCK_META_WIRE_SIZE] = kani::any();
+        let b_len: usize = kani::any();
+        kani::assume(b_len <= V3_BLOCK_META_WIRE_SIZE);
+        let blk_res = if b_len < V3_BLOCK_META_WIRE_SIZE {
+            Err(V3FormatError::TruncatedIndex)
+        } else {
+            decode_v3_block_slice(&block_raw[..b_len])
+        };
+        kani::cover!(blk_res.is_ok());
+        kani::cover!(blk_res.is_err());
+        if let Ok(bm) = blk_res {
+            assert_eq!(b_len, V3_BLOCK_META_WIRE_SIZE);
+            assert!(bm.codec.to_byte() <= 2);
+        }
+
+        let ext_raw: [u8; 21] = kani::any();
+        let e_len: usize = kani::any();
+        kani::assume(e_len <= ext_raw.len());
+        let machine: u16 = kani::any();
+        let mut cur = Cursor {
+            data: &ext_raw[..e_len],
+            pos: 0,
+        };
+        let ext_res = decode_v3_extent(&mut cur, machine);
+        kani::cover!(ext_res.is_ok());
+        kani::cover!(ext_res.is_err());
+        if let Ok(ext) = ext_res {
+            assert!(!ext.filtered || machine == V3_MACHINE_X86_64 || machine == V3_MACHINE_AARCH64);
+            let min_len = if ext.filtered { 21 } else { 17 };
+            assert!(e_len >= min_len);
+            assert_eq!(cur.pos, min_len);
+        }
+
+        let final_off: u64 = kani::any();
+        let uncomp: u64 = kani::any();
+        let ext_cnt: u32 = kani::any();
+        let cov_res = check_v3_variant_coverage(final_off, uncomp, ext_cnt);
+        let expected_ok = uncomp > 0
+            && uncomp <= V3_MAX_PAYLOAD_SIZE
+            && ext_cnt > 0
+            && ext_cnt <= V3_MAX_EXTENTS_PER_VARIANT
+            && final_off == uncomp;
+        assert_eq!(cov_res.is_ok(), expected_ok);
+    }
 }

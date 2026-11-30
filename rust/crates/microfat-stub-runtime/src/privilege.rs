@@ -2,6 +2,10 @@
 
 use core::ptr;
 
+use microfat_stub_core::protocols::{
+    evaluate_privilege_gate, may_access_env_or_cache, LauncherPhase, PrivilegeSnapshot,
+};
+
 use microfat_stub_core::policy::is_safe_capability_xattr_result as is_safe_cap_core;
 
 use crate::io::{clear_errno, last_errno, read_cstr_bounded};
@@ -52,16 +56,15 @@ pub fn at_secure_nonzero() -> bool {
     false
 }
 
-pub fn check_unprivileged() {
+pub fn check_unprivileged() -> LauncherPhase {
     // SAFETY: `getuid`/`geteuid`/`getgid`/`getegid` take no pointers and cannot fail.
-    unsafe {
-        if libc::getuid() != libc::geteuid() || libc::getgid() != libc::getegid() {
-            fatal_privilege("uid/gid mismatch");
-        }
-    }
-    if at_secure_nonzero() {
-        fatal_privilege("AT_SECURE != 0");
-    }
+    let (uid_eq_euid, gid_eq_egid) = unsafe {
+        (
+            libc::getuid() == libc::geteuid(),
+            libc::getgid() == libc::getegid(),
+        )
+    };
+    let at_secure_zero = !at_secure_nonzero();
     // SAFETY: static NUL-terminated path & xattr key with NULL buffer (size probe).
     let ret = unsafe {
         libc::getxattr(
@@ -71,9 +74,23 @@ pub fn check_unprivileged() {
             0,
         )
     };
-    if !is_safe_capability_xattr_result(ret, last_errno()) {
+    let cap_xattr_safe = is_safe_capability_xattr_result(ret, last_errno());
+    let phase = evaluate_privilege_gate(PrivilegeSnapshot {
+        uid_eq_euid,
+        gid_eq_egid,
+        at_secure_zero,
+        cap_xattr_safe,
+    });
+    if !may_access_env_or_cache(phase.privilege_checked, phase.unprivileged_ok) {
+        if !uid_eq_euid || !gid_eq_egid {
+            fatal_privilege("uid/gid mismatch");
+        }
+        if !at_secure_zero {
+            fatal_privilege("AT_SECURE != 0");
+        }
         fatal_privilege("executable carries file capabilities or capabilities are uncheckable");
     }
+    phase
 }
 
 #[cfg(test)]
