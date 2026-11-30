@@ -117,11 +117,6 @@ const (
 	corruptMaskByte        byte  = 0xff
 )
 
-type corruptSpan struct {
-	offset int64
-	length int64
-}
-
 func corruptBundle(path string, dictionary bool) error {
 	// #nosec G304 -- separately copied, private corruption fixture.
 	file, err := os.OpenFile(path, os.O_RDWR, 0)
@@ -137,32 +132,28 @@ func corruptBundle(path string, dictionary bool) error {
 	if err != nil {
 		return err
 	}
-	var spans []corruptSpan
+	var offsets []int64
 	if dictionary {
 		if index.DictionarySize == 0 {
 			return errors.New("missing dictionary fixture")
 		}
-		spans = append(spans, corruptSpan{offset: index.DictionaryOffset, length: 1})
+		offsets = append(offsets, index.DictionaryOffset)
 	} else {
 		for _, variant := range index.Variants {
-			if variant.CompressedSize <= 0 {
-				continue
-			}
 			mid := variant.CompressedSize / corruptMidpointDivisor
-			length := min(corruptPayloadSpan, variant.CompressedSize-mid)
-			length = max(int64(1), length)
-			spans = append(spans, corruptSpan{offset: variant.Offset + mid, length: length})
+			spanLen := max(int64(1), min(corruptPayloadSpan, variant.CompressedSize-mid))
+			for i := range spanLen {
+				offsets = append(offsets, variant.Offset+mid+i)
+			}
 		}
 	}
-	for _, span := range spans {
-		buf := make([]byte, span.length)
-		if _, err := file.ReadAt(buf, span.offset); err != nil {
+	for _, offset := range offsets {
+		var value [1]byte
+		if _, err := file.ReadAt(value[:], offset); err != nil {
 			return err
 		}
-		for i := range buf {
-			buf[i] ^= corruptMaskByte
-		}
-		if _, err := file.WriteAt(buf, span.offset); err != nil {
+		value[0] ^= corruptMaskByte
+		if _, err := file.WriteAt(value[:], offset); err != nil {
 			return err
 		}
 	}
