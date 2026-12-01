@@ -63,6 +63,9 @@ func ClassifySeccompResult(r1 uintptr, errno syscall.Errno) (SeccompAction, erro
 	return SeccompActionHardError, ErrNotSupportedOnOS
 }
 
+// FlagBlockThreads configures RunRunner to deny thread creation via SYS_clone/SYS_clone3 EPERM.
+const FlagBlockThreads = "--block-threads"
+
 // InstallStrictMemfdDenialFilter is not supported on non-linux OS.
 func InstallStrictMemfdDenialFilter() error {
 	return ErrNotSupportedOnOS
@@ -70,6 +73,16 @@ func InstallStrictMemfdDenialFilter() error {
 
 // InstallStrictMemfdDenialFilterWithAdapter is not supported on non-linux OS.
 func InstallStrictMemfdDenialFilterWithAdapter(_ SyscallAdapter) error {
+	return ErrNotSupportedOnOS
+}
+
+// InstallStrictThreadDenialFilter is not supported on non-linux OS.
+func InstallStrictThreadDenialFilter() error {
+	return ErrNotSupportedOnOS
+}
+
+// InstallStrictThreadDenialFilterWithAdapter is not supported on non-linux OS.
+func InstallStrictThreadDenialFilterWithAdapter(_ SyscallAdapter) error {
 	return ErrNotSupportedOnOS
 }
 

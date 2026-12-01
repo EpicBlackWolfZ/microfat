@@ -3,7 +3,6 @@
 use alloc::vec::Vec;
 use core::cmp;
 
-use microfat_stub_core::format::SelectedVariant;
 use microfat_stub_core::microarch::{highest_arm64_level_str, HostCaps};
 use microfat_stub_core::policy::{
     encode_hex_sha256, format_u64_decimal, resolve_diag_mode_from, DiagMode,
@@ -11,6 +10,7 @@ use microfat_stub_core::policy::{
 
 use crate::cgroup_linux::CgroupLimits;
 use crate::env::{env_val_of, format_quota_2dec};
+use crate::extract::DispatchVariant;
 use crate::io::{getenv_bytes, write_stderr};
 
 #[inline]
@@ -121,7 +121,7 @@ pub fn fatal_pair(prefix: &str, detail: &str) -> ! {
 pub fn emit_dispatch_telemetry(
     diag: DiagMode,
     host: HostCaps,
-    variant: &SelectedVariant<'_>,
+    variant: &DispatchVariant<'_>,
     exec_mode_str: &[u8],
     policy_applied: Option<&'static str>,
     override_reason: Option<&[u8]>,

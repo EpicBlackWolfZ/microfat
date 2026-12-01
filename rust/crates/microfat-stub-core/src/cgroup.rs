@@ -28,6 +28,12 @@ pub const DEFAULT_MEMORY_RATIO_BPS: u64 = 9000;
 /// Basis-point denominator (100% = 10000).
 pub const RATIO_BPS_DENOMINATOR: u64 = 10_000;
 
+/// Maximum number of concurrent Format v3 decode workers in the Rust launcher stub.
+pub const V3_MAX_DECODE_WORKERS: usize = 4;
+
+/// Explicit POSIX thread stack reserve per Format v3 helper worker (512 KiB).
+pub const V3_WORKER_STACK_BYTES: i64 = 512 * 1024;
+
 /// Overflow-safe extraction memory budget estimate matching `internal/cgroup/memory.go`.
 /// Succeeds iff all four operands are non-negative and their exact sum fits in `i64`.
 #[cfg_attr(verus_keep_ghost, verus_spec(
@@ -136,6 +142,99 @@ pub const fn effective_memory_limit(max_opt: Option<i64>, high_opt: Option<i64>)
         (None, None) => None,
     }
 }
+
+/// Admits `1..=4` Format v3 parallel decode workers bounded by CPU cap, unique block count,
+/// and container cgroup memory ceiling (`extraction_memory + (workers - 1) * extra_worker <= ceiling`).
+#[cfg_attr(verus_keep_ghost, verus_spec(
+    result =>
+        ensures
+            match result {
+                Some(w) =>
+                    1usize <= w && w <= 4usize
+                    && w <= (if cpu_cap == 0usize { 1usize } else { cpu_cap })
+                    && w <= (if unique_blocks == 0usize { 1usize } else { unique_blocks })
+                    && 0 <= payload && 0 <= dictionary && 0 <= base_decoder
+                    && 0 <= extra_worker && 0 <= reserve
+                    && (payload as int) + (dictionary as int) + (base_decoder as int) + (reserve as int) <= i64::MAX as int
+                    && match ceiling_opt {
+                        Some(c) if c < 1_125_899_906_842_624i64 =>
+                            (payload as int) + (dictionary as int) + (base_decoder as int) + (reserve as int)
+                            + (if w == 1usize {
+                                0int
+                            } else if w == 2usize {
+                                extra_worker as int
+                            } else if w == 3usize {
+                                2 * (extra_worker as int)
+                            } else {
+                                3 * (extra_worker as int)
+                            }) <= (c as int),
+                        _ => true,
+                    },
+                None =>
+                    extra_worker < 0
+                    || !(0 <= payload && 0 <= dictionary && 0 <= base_decoder && 0 <= reserve
+                         && (payload as int) + (dictionary as int) + (base_decoder as int) + (reserve as int) <= i64::MAX as int)
+                    || match ceiling_opt {
+                        Some(c) if c < 1_125_899_906_842_624i64 =>
+                            (c as int) < (payload as int) + (dictionary as int) + (base_decoder as int) + (reserve as int),
+                        _ => false,
+                    },
+            }
+))]
+#[allow(clippy::too_many_arguments, clippy::question_mark)]
+pub fn admit_v3_decode_workers(
+    cpu_cap: usize,
+    unique_blocks: usize,
+    payload: i64,
+    dictionary: i64,
+    base_decoder: i64,
+    extra_worker: i64,
+    reserve: i64,
+    ceiling_opt: Option<i64>,
+) -> Option<usize> {
+    if extra_worker < 0 {
+        return None;
+    }
+    let base_total = match extraction_memory(payload, dictionary, base_decoder, reserve) {
+        Some(v) => v,
+        None => return None,
+    };
+    let eff_cpu = if cpu_cap == 0 { 1 } else { cpu_cap };
+    let eff_blocks = if unique_blocks == 0 { 1 } else { unique_blocks };
+    let mut cap = if eff_cpu < eff_blocks {
+        eff_cpu
+    } else {
+        eff_blocks
+    };
+    if cap > 4usize {
+        cap = 4usize;
+    }
+    let ceiling = match ceiling_opt {
+        Some(c) if c < 1_125_899_906_842_624i64 => c,
+        _ => return Some(cap),
+    };
+    if base_total > ceiling {
+        return None;
+    }
+    if cap < 2 || extra_worker > ceiling - base_total {
+        return Some(1);
+    }
+    let total2 = base_total + extra_worker;
+    if cap < 3 || extra_worker > ceiling - total2 {
+        return Some(2);
+    }
+    let total3 = total2 + extra_worker;
+    if cap < 4 || extra_worker > ceiling - total3 {
+        return Some(3);
+    }
+    Some(4)
+}
+
+#[cfg(not(verus_keep_ghost))]
+const _: () = {
+    assert!(V3_MAX_DECODE_WORKERS == 4);
+    assert!(UNLIMITED_CGROUP_V1_THRESHOLD == 1_125_899_906_842_624i64);
+};
 
 #[cfg(not(verus_keep_ghost))]
 mod parsers_and_policy {
@@ -928,6 +1027,58 @@ mod tests {
         assert_eq!(zstd_decoder_memory(10, 10, -1, 500), None);
         assert_eq!(zstd_decoder_memory(10, 10, 0, 0), None);
         assert_eq!(zstd_decoder_memory(100, 100, 0, 150), None);
+
+        // Parallel v3 worker memory admission across container ceilings, CPU caps, and overflow edges.
+        const MB: i64 = 1024 * 1024;
+        assert_eq!(
+            admit_v3_decode_workers(8, 12, 32 * MB, MB, 8 * MB, -1, 64 * MB, None),
+            None
+        );
+        assert_eq!(
+            admit_v3_decode_workers(8, 12, i64::MAX, 0, 1, 1, 0, None),
+            None
+        );
+        assert_eq!(
+            admit_v3_decode_workers(8, 12, 32 * MB, MB, 8 * MB, 12 * MB, 64 * MB, None),
+            Some(4)
+        );
+        assert_eq!(
+            admit_v3_decode_workers(
+                0,
+                0,
+                32 * MB,
+                MB,
+                8 * MB,
+                12 * MB,
+                64 * MB,
+                Some(UNLIMITED_CGROUP_V1_THRESHOLD)
+            ),
+            Some(1)
+        );
+        assert_eq!(
+            admit_v3_decode_workers(2, 10, 32 * MB, MB, 8 * MB, 12 * MB, 64 * MB, Some(256 * MB)),
+            Some(2)
+        );
+        assert_eq!(
+            admit_v3_decode_workers(4, 10, 32 * MB, MB, 8 * MB, 12 * MB, 64 * MB, Some(128 * MB)),
+            Some(2)
+        );
+        assert_eq!(
+            admit_v3_decode_workers(4, 10, 32 * MB, MB, 8 * MB, 12 * MB, 64 * MB, Some(130 * MB)),
+            Some(3)
+        );
+        assert_eq!(
+            admit_v3_decode_workers(4, 10, 32 * MB, MB, 8 * MB, 12 * MB, 64 * MB, Some(142 * MB)),
+            Some(4)
+        );
+        assert_eq!(
+            admit_v3_decode_workers(4, 10, 32 * MB, MB, 8 * MB, 12 * MB, 64 * MB, Some(105 * MB)),
+            Some(1)
+        );
+        assert_eq!(
+            admit_v3_decode_workers(4, 10, 32 * MB, MB, 8 * MB, 12 * MB, 64 * MB, Some(104 * MB)),
+            None
+        );
     }
 }
 
@@ -1071,6 +1222,58 @@ mod kani_proofs {
         let v1_mem = parse_cgroup_v1_memory_bytes(lim_slice);
         if let Some(Some(v)) = v1_mem {
             assert!(v > 0 && v < UNLIMITED_CGROUP_V1_THRESHOLD);
+        }
+    }
+
+    #[kani::proof]
+    fn verify_admit_v3_decode_workers() {
+        let cpu_cap: usize = kani::any();
+        let unique_blocks: usize = kani::any();
+        let payload: i64 = kani::any();
+        let dict: i64 = kani::any();
+        let base_dec: i64 = kani::any();
+        let extra_worker: i64 = kani::any();
+        let reserve: i64 = kani::any();
+        let ceiling_opt: Option<i64> = kani::any();
+
+        let got = admit_v3_decode_workers(
+            cpu_cap,
+            unique_blocks,
+            payload,
+            dict,
+            base_dec,
+            extra_worker,
+            reserve,
+            ceiling_opt,
+        );
+        let eff_cpu = if cpu_cap == 0 { 1 } else { cpu_cap };
+        let eff_blocks = if unique_blocks == 0 { 1 } else { unique_blocks };
+        let base = extraction_memory(payload, dict, base_dec, reserve);
+
+        if let Some(w) = got {
+            let base_v = base.unwrap();
+            assert!((1..=V3_MAX_DECODE_WORKERS).contains(&w));
+            assert!(w <= eff_cpu && w <= eff_blocks);
+            assert!(extra_worker >= 0);
+            if let Some(c) = ceiling_opt {
+                if c < UNLIMITED_CGROUP_V1_THRESHOLD {
+                    let extra = extra_worker as i128;
+                    let worker_overhead = match w {
+                        1 => 0i128,
+                        2 => extra,
+                        3 => extra + extra,
+                        _ => extra + extra + extra,
+                    };
+                    let total = (base_v as i128) + worker_overhead;
+                    assert!(total <= c as i128);
+                }
+            }
+        } else {
+            let finite_too_small = matches!(
+                (ceiling_opt, base),
+                (Some(c), Some(bv)) if c < UNLIMITED_CGROUP_V1_THRESHOLD && c < bv
+            );
+            assert!(extra_worker < 0 || base.is_none() || finite_too_small);
         }
     }
 }

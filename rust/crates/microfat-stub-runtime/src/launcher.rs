@@ -3,10 +3,14 @@
 use alloc::vec::Vec;
 
 use microfat_stub_core::format::{
-    parse_and_select_v2_index_with_policy, parse_trailer, FormatError, SelectedVariant,
-    TRAILER_SIZE,
+    parse_and_select_v2_index_with_policy, FormatError, ValidatedIndex, INDEX_MAGIC_V2,
+    MAX_INDEX_SIZE, TRAILER_SIZE,
 };
-use microfat_stub_core::microarch::{is_compatible_level, HostCaps};
+use microfat_stub_core::format_v3::{
+    parse_and_select_v3_index_with_policy, parse_v3_trailer, V3FormatError, V3ValidatedIndex,
+    INDEX_MAGIC_V3,
+};
+use microfat_stub_core::microarch::{is_compatible_level, HostCaps, SelectionPolicy};
 use microfat_stub_core::policy::{resolve_exec_mode_from, DiagMode, ExecMode};
 use microfat_stub_core::protocols::{
     auto_dispatch_step, may_access_env_or_cache, DispatchAction, WarmLookupStatus,
@@ -19,7 +23,7 @@ use crate::cgroup_linux::{resolve_cgroup_limits_custom, CgroupLimits};
 use crate::cpuid::{detect_host_caps, is_skylake_x_or_cascade_lake};
 use crate::env::{build_runtime_exec_env, resolve_selection_policy_full};
 use crate::extract::{
-    check_extraction_budget, extract_variant_to_fd, format_err_msg, load_verified_dict,
+    check_extraction_budget, format_err_msg, load_verified_dict, v3_format_err_msg, DispatchVariant,
 };
 use crate::io::{
     argv_bytes, fstat_fd, getenv_bytes, open_cstr_readonly, read_range, readlink_proc_self_exe,
@@ -30,6 +34,10 @@ use crate::privilege::check_unprivileged;
 use crate::sha256_hw::FastSha256;
 use crate::telemetry::{
     emit_dispatch_telemetry, fatal, fatal_pair, monotonic_ns, resolve_diag_mode,
+};
+use crate::v3_extract::{
+    extract_source_to_fd, load_verified_v3_dict, plan_v3_extraction, ExtractionSource,
+    V3ExtractionPlan,
 };
 
 #[derive(Copy, Clone, Debug, Eq, PartialEq)]
@@ -44,10 +52,33 @@ struct DispatchContext<'a> {
     diag_mode: DiagMode,
     start_ns: u64,
     host_caps: HostCaps,
-    selected: &'a SelectedVariant<'a>,
+    selected: &'a DispatchVariant<'a>,
     policy_applied: Option<&'static str>,
     override_reason: Option<&'a [u8]>,
     cgroup_limits: Option<CgroupLimits>,
+}
+
+enum SelectedIndex<'a> {
+    V2(ValidatedIndex<'a>),
+    V3(V3ValidatedIndex<'a>),
+}
+
+impl<'a> SelectedIndex<'a> {
+    fn summary(&self) -> DispatchVariant<'_> {
+        match self {
+            Self::V2(v) => DispatchVariant::from(&v.selected),
+            Self::V3(v) => DispatchVariant {
+                level: v.selected.level,
+                sha256: v.selected.orig_sha256,
+                uncompressed_size: v.selected.uncompressed_size,
+            },
+        }
+    }
+}
+
+enum PreparedBudget {
+    V2(u64),
+    V3(V3ExtractionPlan),
 }
 
 fn prepare_dispatch_env(
@@ -92,6 +123,62 @@ fn refuse_meta_command(profile: StubProfile) -> ! {
         StubProfile::Full => fatal(
             "meta-commands in microfat-stub-full are scaffolded and will be completed in #534; run without --microfat:* flags or use microfat CLI",
         ),
+    }
+}
+
+fn fatal_no_compatible_variant(host_caps: HostCaps, policy: &SelectionPolicy) -> ! {
+    match policy.force_rank {
+        Some(0) => fatal("selecting compatible CPU microarchitecture variant: unknown forced level"),
+        Some(r) if !is_compatible_level(host_caps, r) => fatal(
+            "selecting compatible CPU microarchitecture variant: forced variant is incompatible with host CPU hardware",
+        ),
+        Some(_) => fatal(
+            "selecting compatible CPU microarchitecture variant: requested variant is not embedded in the fat binary",
+        ),
+        None => fatal(format_err_msg(FormatError::NoCompatibleVariant)),
+    }
+}
+
+fn prepare_extraction<'a>(
+    selected: &'a SelectedIndex<'a>,
+    cgroup_limits: Option<CgroupLimits>,
+    exe_fd: libc::c_int,
+    mapped: Option<&'a MappedFile>,
+) -> (PreparedBudget, Option<ByteCow<'a>>) {
+    match selected {
+        SelectedIndex::V2(v2) => {
+            let zstd_max_win =
+                check_extraction_budget(cgroup_limits, exe_fd, mapped, &v2.selected, v2.dict)
+                    .unwrap_or_else(|msg| fatal(msg));
+            let dict = load_verified_dict(exe_fd, mapped, v2.dict);
+            (PreparedBudget::V2(zstd_max_win), dict)
+        }
+        SelectedIndex::V3(v3) => {
+            let plan = plan_v3_extraction(cgroup_limits, exe_fd, mapped, v3)
+                .unwrap_or_else(|msg| fatal(msg));
+            let dict = load_verified_v3_dict(exe_fd, mapped, v3.dict);
+            (PreparedBudget::V3(plan), dict)
+        }
+    }
+}
+
+fn as_extraction_source<'a>(
+    selected: &'a SelectedIndex<'a>,
+    budget: &'a PreparedBudget,
+    dict_bytes: Option<&'a [u8]>,
+) -> ExtractionSource<'a> {
+    match (selected, budget) {
+        (SelectedIndex::V2(v2), PreparedBudget::V2(zstd_max_win)) => ExtractionSource::V2 {
+            variant: &v2.selected,
+            dict_bytes,
+            zstd_max_window: *zstd_max_win,
+        },
+        (SelectedIndex::V3(v3), PreparedBudget::V3(plan)) => ExtractionSource::V3 {
+            index: v3,
+            dict_bytes,
+            plan,
+        },
+        _ => fatal("internal extraction state mismatch"),
     }
 }
 
@@ -142,7 +229,7 @@ pub unsafe fn run_launcher(
         .try_into()
         .unwrap_or_else(|_| fatal("cannot read trailer"));
     let trailer =
-        parse_trailer(file_size, trailer_arr).unwrap_or_else(|e| fatal(format_err_msg(e)));
+        parse_v3_trailer(file_size, trailer_arr).unwrap_or_else(|e| fatal(v3_format_err_msg(e)));
 
     let index_cow = read_range(
         exe_fd.as_raw_fd(),
@@ -172,38 +259,53 @@ pub unsafe fn run_launcher(
         getenv_bytes(b"MICROFAT_AVX512_DOWNCLOCK_PROTECTION\0"),
         is_skylake_x_or_cascade_lake(),
     );
-    let validated = match parse_and_select_v2_index_with_policy(
-        index_slice,
-        trailer.index_offset,
-        host_caps.expected_arch_bytes(),
-        host_caps,
-        &policy,
-    ) {
-        Ok(v) => v,
-        Err(FormatError::NoCompatibleVariant) => {
-            if is_meta_cmd {
-                refuse_meta_command(profile);
-            }
-            match policy.force_rank {
-                Some(0) => {
-                    fatal("selecting compatible CPU microarchitecture variant: unknown forced level")
+
+    let validated = if index_slice.starts_with(INDEX_MAGIC_V3) {
+        match parse_and_select_v3_index_with_policy(
+            index_slice,
+            trailer.index_offset,
+            host_caps.expected_arch_bytes(),
+            host_caps,
+            &policy,
+        ) {
+            Ok(v) => SelectedIndex::V3(v),
+            Err(V3FormatError::NoCompatibleVariant) => {
+                if is_meta_cmd {
+                    refuse_meta_command(profile);
                 }
-                Some(r) if !is_compatible_level(host_caps, r) => fatal(
-                    "selecting compatible CPU microarchitecture variant: forced variant is incompatible with host CPU hardware",
-                ),
-                Some(_) => fatal(
-                    "selecting compatible CPU microarchitecture variant: requested variant is not embedded in the fat binary",
-                ),
-                None => fatal(format_err_msg(FormatError::NoCompatibleVariant)),
+                fatal_no_compatible_variant(host_caps, &policy);
             }
+            Err(e) => fatal(v3_format_err_msg(e)),
         }
-        Err(e) => fatal(format_err_msg(e)),
+    } else if index_slice.starts_with(INDEX_MAGIC_V2) {
+        if (trailer.index_size as u64) > MAX_INDEX_SIZE {
+            fatal(format_err_msg(FormatError::InvalidIndexSize));
+        }
+        match parse_and_select_v2_index_with_policy(
+            index_slice,
+            trailer.index_offset,
+            host_caps.expected_arch_bytes(),
+            host_caps,
+            &policy,
+        ) {
+            Ok(v) => SelectedIndex::V2(v),
+            Err(FormatError::NoCompatibleVariant) => {
+                if is_meta_cmd {
+                    refuse_meta_command(profile);
+                }
+                fatal_no_compatible_variant(host_caps, &policy);
+            }
+            Err(e) => fatal(format_err_msg(e)),
+        }
+    } else {
+        fatal(format_err_msg(FormatError::InvalidMagic));
     };
 
     if is_meta_cmd {
         refuse_meta_command(profile);
     }
 
+    let summary = validated.summary();
     // SAFETY: caller guarantees `argc` and `argv` are valid C runtime arguments.
     let argv0_fallback = unsafe { argv_bytes(argc, argv, 0) }.unwrap_or(b"microfat");
     let original_exe = readlink_proc_self_exe(argv0_fallback);
@@ -214,7 +316,7 @@ pub unsafe fn run_launcher(
         diag_mode,
         start_ns,
         host_caps,
-        selected: &validated.selected,
+        selected: &summary,
         policy_applied,
         override_reason: override_reason.as_deref(),
         cgroup_limits,
@@ -227,14 +329,12 @@ pub unsafe fn run_launcher(
     };
 
     if exec_mode == ExecMode::Cache {
-        let (warm_status, hit_fd, unsafe_reason) = match try_warm_cache(
-            &validated.selected.sha256,
-            validated.selected.uncompressed_size,
-        ) {
-            Ok(CacheOutcome::Hit(fd)) => (WarmLookupStatus::VerifiedHit, Some(fd), ""),
-            Ok(CacheOutcome::Miss) => (WarmLookupStatus::MissingOrCorruptSafe, None, ""),
-            Err(CacheError::Unsafe(reason)) => (WarmLookupStatus::UnsafeEntry, None, reason),
-        };
+        let (warm_status, hit_fd, unsafe_reason) =
+            match try_warm_cache(&summary.sha256, summary.uncompressed_size) {
+                Ok(CacheOutcome::Hit(fd)) => (WarmLookupStatus::VerifiedHit, Some(fd), ""),
+                Ok(CacheOutcome::Miss) => (WarmLookupStatus::MissingOrCorruptSafe, None, ""),
+                Err(CacheError::Unsafe(reason)) => (WarmLookupStatus::UnsafeEntry, None, reason),
+            };
         let mut decomp_ns: u64 = 0;
         let mut cold_extract = false;
         let target_fd = match auto_dispatch_step(mode_code, warm_status, false, false) {
@@ -246,21 +346,19 @@ pub unsafe fn run_launcher(
                 cold_extract = true;
                 // SAFETY: `libc::geteuid` takes no arguments and cannot fail.
                 let euid = unsafe { libc::geteuid() };
-                // Validate cache destination (including `ST_NOEXEC`) before extraction (#517).
                 let dir_fd = ensure_secure_cache_dir(euid)
                     .unwrap_or_else(|CacheError::Unsafe(msg)| fatal_pair("cache init failed", msg));
-                let zstd_max_win = match check_extraction_budget(
+                let (budget, dict_bytes) = prepare_extraction(
+                    &validated,
                     cgroup_limits,
                     exe_fd.as_raw_fd(),
                     mapped.as_ref(),
-                    &validated.selected,
-                    validated.dict,
-                ) {
-                    Ok(w) => w,
-                    Err(msg) => fatal(msg),
-                };
-                let dict_bytes =
-                    load_verified_dict(exe_fd.as_raw_fd(), mapped.as_ref(), validated.dict);
+                );
+                let source = as_extraction_source(
+                    &validated,
+                    &budget,
+                    dict_bytes.as_ref().map(ByteCow::as_slice),
+                );
                 let ds = if diag_mode != DiagMode::Off {
                     monotonic_ns()
                 } else {
@@ -271,9 +369,8 @@ pub unsafe fn run_launcher(
                     euid,
                     exe_fd.as_raw_fd(),
                     mapped.as_ref(),
-                    &validated.selected,
-                    dict_bytes.as_ref().map(ByteCow::as_slice),
-                    zstd_max_win,
+                    &summary,
+                    source,
                 )
                 .unwrap_or_else(|msg| fatal_pair("cache materialization failed", msg));
                 if diag_mode != DiagMode::Off {
@@ -296,14 +393,12 @@ pub unsafe fn run_launcher(
 
     let mut warm_hit_exec_failed = false;
     if exec_mode == ExecMode::Auto {
-        let (warm_status, hit_fd, unsafe_reason) = match try_warm_cache(
-            &validated.selected.sha256,
-            validated.selected.uncompressed_size,
-        ) {
-            Ok(CacheOutcome::Hit(fd)) => (WarmLookupStatus::VerifiedHit, Some(fd), ""),
-            Ok(CacheOutcome::Miss) => (WarmLookupStatus::MissingOrCorruptSafe, None, ""),
-            Err(CacheError::Unsafe(reason)) => (WarmLookupStatus::UnsafeEntry, None, reason),
-        };
+        let (warm_status, hit_fd, unsafe_reason) =
+            match try_warm_cache(&summary.sha256, summary.uncompressed_size) {
+                Ok(CacheOutcome::Hit(fd)) => (WarmLookupStatus::VerifiedHit, Some(fd), ""),
+                Ok(CacheOutcome::Miss) => (WarmLookupStatus::MissingOrCorruptSafe, None, ""),
+                Err(CacheError::Unsafe(reason)) => (WarmLookupStatus::UnsafeEntry, None, reason),
+            };
         match auto_dispatch_step(mode_code, warm_status, true, false) {
             DispatchAction::ExecWarmCache => {
                 if let Some(cached_fd) = hit_fd {
@@ -317,19 +412,18 @@ pub unsafe fn run_launcher(
         }
     }
 
-    let zstd_max_win = match check_extraction_budget(
+    let (budget, dict_bytes) = prepare_extraction(
+        &validated,
         cgroup_limits,
         exe_fd.as_raw_fd(),
         mapped.as_ref(),
-        &validated.selected,
-        validated.dict,
-    ) {
-        Ok(w) => w,
-        Err(msg) => fatal(msg),
-    };
-
-    let dict_bytes = load_verified_dict(exe_fd.as_raw_fd(), mapped.as_ref(), validated.dict);
-    let memfd_res = create_sealable_memfd(validated.selected.uncompressed_size);
+    );
+    let source = as_extraction_source(
+        &validated,
+        &budget,
+        dict_bytes.as_ref().map(ByteCow::as_slice),
+    );
+    let memfd_res = create_sealable_memfd(summary.uncompressed_size);
     let memfd_failed = match memfd_res {
         Ok(memfd) => {
             let ds = if diag_mode != DiagMode::Off {
@@ -337,12 +431,10 @@ pub unsafe fn run_launcher(
             } else {
                 0
             };
-            if let Err(msg) = extract_variant_to_fd(
+            if let Err(msg) = extract_source_to_fd(
                 exe_fd.as_raw_fd(),
                 mapped.as_ref(),
-                &validated.selected,
-                dict_bytes.as_ref().map(ByteCow::as_slice),
-                zstd_max_win,
+                source,
                 memfd.as_raw_fd(),
             ) {
                 fatal_pair("decompressing variant payload", msg);
@@ -390,9 +482,8 @@ pub unsafe fn run_launcher(
             euid,
             exe_fd.as_raw_fd(),
             mapped.as_ref(),
-            &validated.selected,
-            dict_bytes.as_ref().map(ByteCow::as_slice),
-            zstd_max_win,
+            &summary,
+            source,
         )
         .unwrap_or_else(|msg| fatal_pair("cache fallback materialization failed", msg));
         let decomp_ns = if diag_mode != DiagMode::Off {

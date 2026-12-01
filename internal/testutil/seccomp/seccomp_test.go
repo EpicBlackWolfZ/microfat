@@ -576,3 +576,143 @@ func TestResolveRunnerArgsAndAdapter_EnvAndEdgeCases(t *testing.T) {
 		assert.True(t, pid > 0)
 	})
 }
+
+func TestInstallStrictThreadDenialFilterAndRunnerMode(t *testing.T) {
+	t.Run("AdapterSuccessAndFallback", func(t *testing.T) {
+		t.Parallel()
+		for _, tc := range []struct {
+			name    string
+			adapter seccomp.SyscallAdapter
+			wantErr string
+		}{
+			{
+				name: "Success",
+				adapter: seccomp.SyscallAdapter{
+					Prctl: func(_ int, _, _, _, _ uintptr) error { return nil },
+					RawSyscall: func(_ uintptr, _, _, _ uintptr) (uintptr, uintptr, syscall.Errno) {
+						return 0, 0, 0
+					},
+				},
+			},
+			{
+				name: "ENOSYSFallbackSuccess",
+				adapter: seccomp.SyscallAdapter{
+					Prctl: func(_ int, _, _, _, _ uintptr) error { return nil },
+					RawSyscall: func(trap, _, _, _ uintptr) (uintptr, uintptr, syscall.Errno) {
+						if trap == unix.SYS_SECCOMP {
+							return 0, 0, unix.ENOSYS
+						}
+						return 0, 0, 0
+					},
+				},
+			},
+			{
+				name: "HardError",
+				adapter: seccomp.SyscallAdapter{
+					Prctl: func(_ int, _, _, _, _ uintptr) error { return nil },
+					RawSyscall: func(_ uintptr, _, _, _ uintptr) (uintptr, uintptr, syscall.Errno) {
+						return 0, 0, unix.EPERM
+					},
+				},
+				wantErr: "seccomp filter installation failed",
+			},
+			{
+				name: "NoNewPrivsError",
+				adapter: seccomp.SyscallAdapter{
+					Prctl: func(_ int, _, _, _, _ uintptr) error { return unix.EPERM },
+				},
+				wantErr: "prctl PR_SET_NO_NEW_PRIVS",
+			},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				t.Parallel()
+				err := seccomp.InstallStrictThreadDenialFilterWithAdapter(tc.adapter)
+				if tc.wantErr == "" {
+					require.NoError(t, err)
+					return
+				}
+				require.Error(t, err)
+				assert.Contains(t, err.Error(), tc.wantErr)
+			})
+		}
+	})
+
+	t.Run("DefaultWrapperFailureWithoutNoNewPrivsProbe", func(t *testing.T) {
+		restore := seccomp.SetDefaultSyscallAdapter(func() seccomp.SyscallAdapter {
+			return seccomp.SyscallAdapter{
+				Prctl: func(_ int, _, _, _, _ uintptr) error { return unix.EPERM },
+			}
+		})
+		defer restore()
+		err := seccomp.InstallStrictThreadDenialFilter()
+		require.ErrorContains(t, err, "prctl PR_SET_NO_NEW_PRIVS")
+	})
+
+	t.Run("RunRunnerBlockThreadsUsageError", func(t *testing.T) {
+		t.Parallel()
+		var stderr bytes.Buffer
+		code := seccomp.RunRunner([]string{testRunnerBin, seccomp.FlagBlockThreads}, seccomp.DefaultSyscallAdapter(), nil, &stderr)
+		assert.Equal(t, seccomp.ExitCodeUsageError, code)
+		assert.Contains(t, stderr.String(), seccomp.FlagBlockThreads)
+	})
+
+	t.Run("RunRunnerBlockThreadsFilterError", func(t *testing.T) {
+		t.Parallel()
+		var stderr bytes.Buffer
+		adapter := seccomp.SyscallAdapter{
+			Prctl: func(_ int, _, _, _, _ uintptr) error { return nil },
+			RawSyscall: func(_ uintptr, _, _, _ uintptr) (uintptr, uintptr, syscall.Errno) {
+				return 0, 0, unix.EPERM
+			},
+		}
+		code := seccomp.RunRunner([]string{testRunnerBin, seccomp.FlagBlockThreads, testTrueBin}, adapter, nil, &stderr)
+		assert.Equal(t, seccomp.ExitCodeSelfTestFailure, code)
+		assert.Contains(t, stderr.String(), "filter installation failed")
+	})
+
+	t.Run("RunRunnerBlockThreadsPostFilterError", func(t *testing.T) {
+		var calls int
+		restore := seccomp.SetOpenDevNullProbe(func() (int, error) {
+			calls++
+			if calls > 1 {
+				return -1, unix.EPERM
+			}
+			return unix.Open("/dev/null", unix.O_RDONLY|unix.O_CLOEXEC, 0)
+		})
+		defer restore()
+
+		var stderr bytes.Buffer
+		adapter := seccomp.SyscallAdapter{
+			Prctl: func(_ int, _, _, _, _ uintptr) error { return nil },
+			RawSyscall: func(_ uintptr, _, _, _ uintptr) (uintptr, uintptr, syscall.Errno) {
+				return 0, 0, 0
+			},
+		}
+		code := seccomp.RunRunner([]string{testRunnerBin, seccomp.FlagBlockThreads, testTrueBin}, adapter, nil, &stderr)
+		assert.Equal(t, seccomp.ExitCodeSelfTestFailure, code)
+		assert.Contains(t, stderr.String(), "post-filter self-test failed")
+	})
+
+	t.Run("RunRunnerBlockThreadsSuccess", func(t *testing.T) {
+		t.Parallel()
+		var stderr bytes.Buffer
+		var gotExe string
+		var gotArgs []string
+		adapter := seccomp.SyscallAdapter{
+			Prctl: func(_ int, _, _, _, _ uintptr) error { return nil },
+			RawSyscall: func(_ uintptr, _, _, _ uintptr) (uintptr, uintptr, syscall.Errno) {
+				return 0, 0, 0
+			},
+		}
+		execFn := func(argv0 string, argv []string, _ []string) error {
+			gotExe = argv0
+			gotArgs = argv
+			return nil
+		}
+		code := seccomp.RunRunner([]string{testRunnerBin, seccomp.FlagBlockThreads, testEchoBin, "ok"}, adapter, execFn, &stderr)
+		assert.Equal(t, 0, code)
+		assert.Equal(t, testEchoBin, gotExe)
+		assert.Equal(t, []string{testEchoBin, "ok"}, gotArgs)
+		assert.Empty(t, stderr.String())
+	})
+}

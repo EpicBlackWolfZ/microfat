@@ -477,12 +477,19 @@ jobs:
           cargo build --release --workspace --target x86_64-unknown-linux-musl
           cargo build --release --workspace --target aarch64-unknown-linux-musl
 
+      - name: Extract authenticated ARM64 user-mode emulator
+        id: rust-qemu-setup
+        timeout-minutes: 5
+        run: bash scripts/acquire-qemu.sh .work/qemu-tool
+
       - name: Run Rust stub black-box Go E2E parity suite
         id: rust-e2e
         timeout-minutes: 10
         run: |
           tooling_path=$(bash scripts/tooling-path.sh)
           export PATH="$tooling_path"
+          export QEMU_AARCH64="$PWD/.work/qemu-tool/qemu-aarch64-static"
+          export MICROFAT_RUST_AARCH64_QEMU_REQUIRED=1
           task test-rust-stub-e2e
 
 
