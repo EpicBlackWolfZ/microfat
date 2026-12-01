@@ -43,8 +43,11 @@ func fileStatMetadata(fi os.FileInfo) (dev uint64, ino uint64, nlink uint64, uid
 	return stat.Dev, stat.Ino, uint64(stat.Nlink), int(stat.Uid), int(stat.Gid), true
 }
 
-func readXattrs(path string) (map[string][]byte, error) {
-	sz, err := listxattrFunc(path, nil)
+func readXattrsWith(
+	listFn func([]byte) (int, error),
+	getFn func(string, []byte) (int, error),
+) (map[string][]byte, error) {
+	sz, err := listFn(nil)
 	if err != nil {
 		if errors.Is(err, unix.ENOTSUP) || errors.Is(err, unix.EOPNOTSUPP) || errors.Is(err, unix.ENOSYS) {
 			return nil, nil
@@ -56,7 +59,7 @@ func readXattrs(path string) (map[string][]byte, error) {
 	}
 
 	buf := make([]byte, sz)
-	sz, err = listxattrFunc(path, buf)
+	sz, err = listFn(buf)
 	if err != nil {
 		if errors.Is(err, unix.ENOTSUP) || errors.Is(err, unix.EOPNOTSUPP) || errors.Is(err, unix.ENOSYS) {
 			return nil, nil
@@ -71,7 +74,7 @@ func readXattrs(path string) (map[string][]byte, error) {
 			continue
 		}
 		attr := string(raw)
-		valSz, err := getxattrFunc(path, attr, nil)
+		valSz, err := getFn(attr, nil)
 		if err != nil {
 			if errors.Is(err, unix.ENODATA) || errors.Is(err, unix.ENOTSUP) || errors.Is(err, unix.EOPNOTSUPP) {
 				continue
@@ -79,7 +82,7 @@ func readXattrs(path string) (map[string][]byte, error) {
 			return nil, err
 		}
 		val := make([]byte, valSz)
-		_, err = getxattrFunc(path, attr, val)
+		_, err = getFn(attr, val)
 		if err != nil {
 			if errors.Is(err, unix.ENODATA) || errors.Is(err, unix.ENOTSUP) || errors.Is(err, unix.EOPNOTSUPP) {
 				continue
@@ -91,52 +94,18 @@ func readXattrs(path string) (map[string][]byte, error) {
 	return xattrs, nil
 }
 
+func readXattrs(path string) (map[string][]byte, error) {
+	return readXattrsWith(
+		func(dest []byte) (int, error) { return listxattrFunc(path, dest) },
+		func(attr string, dest []byte) (int, error) { return getxattrFunc(path, attr, dest) },
+	)
+}
+
 func readFdXattrs(fd int) (map[string][]byte, error) {
-	sz, err := flistxattrFunc(fd, nil)
-	if err != nil {
-		if errors.Is(err, unix.ENOTSUP) || errors.Is(err, unix.EOPNOTSUPP) || errors.Is(err, unix.ENOSYS) {
-			return nil, nil
-		}
-		return nil, err
-	}
-	if sz <= 0 {
-		return nil, nil
-	}
-
-	buf := make([]byte, sz)
-	sz, err = flistxattrFunc(fd, buf)
-	if err != nil {
-		if errors.Is(err, unix.ENOTSUP) || errors.Is(err, unix.EOPNOTSUPP) || errors.Is(err, unix.ENOSYS) {
-			return nil, nil
-		}
-		return nil, err
-	}
-
-	rawAttrs := bytes.Split(buf[:sz], []byte{0})
-	xattrs := make(map[string][]byte)
-	for _, raw := range rawAttrs {
-		if len(raw) == 0 {
-			continue
-		}
-		attr := string(raw)
-		valSz, err := fgetxattrFunc(fd, attr, nil)
-		if err != nil {
-			if errors.Is(err, unix.ENODATA) || errors.Is(err, unix.ENOTSUP) || errors.Is(err, unix.EOPNOTSUPP) {
-				continue
-			}
-			return nil, err
-		}
-		val := make([]byte, valSz)
-		_, err = fgetxattrFunc(fd, attr, val)
-		if err != nil {
-			if errors.Is(err, unix.ENODATA) || errors.Is(err, unix.ENOTSUP) || errors.Is(err, unix.EOPNOTSUPP) {
-				continue
-			}
-			return nil, err
-		}
-		xattrs[attr] = val
-	}
-	return xattrs, nil
+	return readXattrsWith(
+		func(dest []byte) (int, error) { return flistxattrFunc(fd, dest) },
+		func(attr string, dest []byte) (int, error) { return fgetxattrFunc(fd, attr, dest) },
+	)
 }
 
 func setFdXattr(fd int, attr string, val []byte) error {

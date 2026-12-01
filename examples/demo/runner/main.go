@@ -808,74 +808,63 @@ func printStartupTable(configs []Config, startupStats []Stats) {
 	}
 }
 
-func printComputeTable(configs []Config, pureComputeStats []Stats, isUltra bool) {
-	fmt.Println("\n### Table 3: Pure In-Process Compute Time (Isolated Hardware Speed)")
+type latencyTableSpec struct {
+	heading       string
+	ultraHeader   string
+	stdHeader     string
+	speedupSuffix string
+}
+
+func printLatencyTable(configs []Config, stats []Stats, isUltra bool, spec latencyTableSpec) {
+	fmt.Println(spec.heading)
 	if isUltra {
-		fmt.Println("| Binary Configuration | Mean Compute (s) | StdDev (s) | Median p50 (s) | Delta vs Native v1 (s) | Compute Speedup |")
+		fmt.Println(spec.ultraHeader)
 		fmt.Println("| :--- | :--- | :--- | :--- | :--- | :--- |")
-		v1Sec := float64(pureComputeStats[0].Mean.Microseconds()) / (msPerMicro * secPerMilli)
+		v1Sec := float64(stats[0].Mean.Microseconds()) / (msPerMicro * secPerMilli)
 		for i, c := range configs {
-			meanSec := float64(pureComputeStats[i].Mean.Microseconds()) / (msPerMicro * secPerMilli)
-			stdSec := float64(pureComputeStats[i].StdDev.Microseconds()) / (msPerMicro * secPerMilli)
-			medSec := float64(pureComputeStats[i].Median.Microseconds()) / (msPerMicro * secPerMilli)
+			meanSec := float64(stats[i].Mean.Microseconds()) / (msPerMicro * secPerMilli)
+			stdSec := float64(stats[i].StdDev.Microseconds()) / (msPerMicro * secPerMilli)
+			medSec := float64(stats[i].Median.Microseconds()) / (msPerMicro * secPerMilli)
 			deltaSec := meanSec - v1Sec
 			speedup := v1Sec / meanSec
 			deltaStr := fmt.Sprintf("%+.3f s", deltaSec)
 			if i == 0 {
 				deltaStr = "baseline (0.000 s)"
 			}
-			fmt.Printf("| **%s** | `%.3f s` | `±%.3f s` | `%.3f s` | `%s` | `%.2fx speedup` |\n",
-				c.Name, meanSec, stdSec, medSec, deltaStr, speedup)
+			fmt.Printf("| **%s** | `%.3f s` | `±%.3f s` | `%.3f s` | `%s` | `%.2fx%s` |\n",
+				c.Name, meanSec, stdSec, medSec, deltaStr, speedup, spec.speedupSuffix)
 		}
-	} else {
-		fmt.Println("| Binary Configuration | Mean Compute (ms) | StdDev (ms) | Median p50 (ms) | p95 (ms) | Compute Speedup vs Native v1 |")
-		fmt.Println("| :--- | :--- | :--- | :--- | :--- | :--- |")
-		v1Compute := float64(pureComputeStats[0].Mean.Microseconds()) / msPerMicro
-		for i, c := range configs {
-			meanMs := float64(pureComputeStats[i].Mean.Microseconds()) / msPerMicro
-			stdMs := float64(pureComputeStats[i].StdDev.Microseconds()) / msPerMicro
-			medMs := float64(pureComputeStats[i].Median.Microseconds()) / msPerMicro
-			p95Ms := float64(pureComputeStats[i].P95.Microseconds()) / msPerMicro
-			speedup := (v1Compute / meanMs)
-			fmt.Printf("| **%s** | `%.2f ms` | `±%.2f ms` | `%.2f ms` | `%.2f ms` | `%.2fx speedup` |\n",
-				c.Name, meanMs, stdMs, medMs, p95Ms, speedup)
-		}
+		return
+	}
+	fmt.Println(spec.stdHeader)
+	fmt.Println("| :--- | :--- | :--- | :--- | :--- | :--- |")
+	v1Baseline := float64(stats[0].Mean.Microseconds()) / msPerMicro
+	for i, c := range configs {
+		meanMs := float64(stats[i].Mean.Microseconds()) / msPerMicro
+		stdMs := float64(stats[i].StdDev.Microseconds()) / msPerMicro
+		medMs := float64(stats[i].Median.Microseconds()) / msPerMicro
+		p95Ms := float64(stats[i].P95.Microseconds()) / msPerMicro
+		speedup := v1Baseline / meanMs
+		fmt.Printf("| **%s** | `%.2f ms` | `±%.2f ms` | `%.2f ms` | `%.2f ms` | `%.2fx%s` |\n",
+			c.Name, meanMs, stdMs, medMs, p95Ms, speedup, spec.speedupSuffix)
 	}
 }
 
+func printComputeTable(configs []Config, pureComputeStats []Stats, isUltra bool) {
+	printLatencyTable(configs, pureComputeStats, isUltra, latencyTableSpec{
+		heading:       "\n### Table 3: Pure In-Process Compute Time (Isolated Hardware Speed)",
+		ultraHeader:   "| Binary Configuration | Mean Compute (s) | StdDev (s) | Median p50 (s) | Delta vs Native v1 (s) | Compute Speedup |",
+		stdHeader:     "| Binary Configuration | Mean Compute (ms) | StdDev (ms) | Median p50 (ms) | p95 (ms) | Compute Speedup vs Native v1 |",
+		speedupSuffix: " speedup",
+	})
+}
+
 func printWallTable(configs []Config, totalWallStats []Stats, isUltra bool) {
-	fmt.Println("\n### Table 4: Total End-to-End Latency (Startup + Workload Combined)")
-	if isUltra {
-		fmt.Println("| Binary Configuration | Total Mean (s) | StdDev (s) | Median p50 (s) | Delta vs Native v1 (s) | Total Speedup |")
-		fmt.Println("| :--- | :--- | :--- | :--- | :--- | :--- |")
-		v1TotalSec := float64(totalWallStats[0].Mean.Microseconds()) / (msPerMicro * secPerMilli)
-		for i, c := range configs {
-			meanSec := float64(totalWallStats[i].Mean.Microseconds()) / (msPerMicro * secPerMilli)
-			stdSec := float64(totalWallStats[i].StdDev.Microseconds()) / (msPerMicro * secPerMilli)
-			medSec := float64(totalWallStats[i].Median.Microseconds()) / (msPerMicro * secPerMilli)
-			deltaSec := meanSec - v1TotalSec
-			speedup := v1TotalSec / meanSec
-			deltaStr := fmt.Sprintf("%+.3f s", deltaSec)
-			if i == 0 {
-				deltaStr = "baseline (0.000 s)"
-			}
-			fmt.Printf("| **%s** | `%.3f s` | `±%.3f s` | `%.3f s` | `%s` | `%.2fx` |\n",
-				c.Name, meanSec, stdSec, medSec, deltaStr, speedup)
-		}
-	} else {
-		fmt.Println("| Binary Configuration | Total Mean (ms) | StdDev (ms) | Median p50 (ms) | p95 (ms) | Total Speed vs Native v1 |")
-		fmt.Println("| :--- | :--- | :--- | :--- | :--- | :--- |")
-		v1Total := float64(totalWallStats[0].Mean.Microseconds()) / msPerMicro
-		for i, c := range configs {
-			meanMs := float64(totalWallStats[i].Mean.Microseconds()) / msPerMicro
-			stdMs := float64(totalWallStats[i].StdDev.Microseconds()) / msPerMicro
-			medMs := float64(totalWallStats[i].Median.Microseconds()) / msPerMicro
-			p95Ms := float64(totalWallStats[i].P95.Microseconds()) / msPerMicro
-			speedup := (v1Total / meanMs)
-			fmt.Printf("| **%s** | `%.2f ms` | `±%.2f ms` | `%.2f ms` | `%.2f ms` | `%.2fx` |\n",
-				c.Name, meanMs, stdMs, medMs, p95Ms, speedup)
-		}
-	}
+	printLatencyTable(configs, totalWallStats, isUltra, latencyTableSpec{
+		heading:     "\n### Table 4: Total End-to-End Latency (Startup + Workload Combined)",
+		ultraHeader: "| Binary Configuration | Total Mean (s) | StdDev (s) | Median p50 (s) | Delta vs Native v1 (s) | Total Speedup |",
+		stdHeader:   "| Binary Configuration | Total Mean (ms) | StdDev (ms) | Median p50 (ms) | p95 (ms) | Total Speed vs Native v1 |",
+	})
 }
 
 func mustRun(dir string, name string, args ...string) {

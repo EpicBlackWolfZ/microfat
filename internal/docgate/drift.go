@@ -13,7 +13,6 @@ const (
 	cliRefRelPath    = "docs/cli-reference.md"
 	archDocRelPath   = "docs/architecture.md"
 	goFormatRelPath  = "internal/format/format.go"
-	rustFormatRel    = "experiments/v3lab/rust-stub/src/format.rs"
 	rustProdFmtRel   = "rust/crates/microfat-stub-core/src/format.rs"
 	cobraUseFieldPat = `Use:\s*"([^"]+)"`
 )
@@ -62,14 +61,12 @@ func checkCodeDocDrift(absRoot string) ([]Finding, error) {
 	}
 	findings = append(findings, checkArchitectureConstantDrift(goFormat, string(archData))...)
 
-	for _, rustPath := range []string{rustProdFmtRel, rustFormatRel} {
-		if repoPathExists(absRoot, rustPath) {
-			rsData, rsErr := readRepoFile(absRoot, rustPath)
-			if rsErr != nil {
-				return nil, rsErr
-			}
-			findings = append(findings, checkRustFormatDrift(rustPath, string(rsData), goFormat)...)
+	if repoPathExists(absRoot, rustProdFmtRel) {
+		rsData, rsErr := readRepoFile(absRoot, rustProdFmtRel)
+		if rsErr != nil {
+			return nil, rsErr
 		}
+		findings = append(findings, checkRustFormatDrift(rustProdFmtRel, string(rsData), goFormat)...)
 	}
 
 	return findings, nil

@@ -42,6 +42,8 @@ const (
 	blPatternStride = 16
 	arm64InsnNOP    = uint32(0xD503201F)
 	arm64ConstImm   = uint32(0x1234)
+	arm64Imm26Mask  = uint32(0x03FFFFFF)
+	arm64OpBL       = uint32(0x94000000)
 )
 
 func mutateVariantTextSection(t *testing.T, baseELF []byte, xorByte byte) []byte {

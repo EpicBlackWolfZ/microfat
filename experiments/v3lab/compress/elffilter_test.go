@@ -201,3 +201,19 @@ func TestARM64ChunkLocalAlignedEquivalence(t *testing.T) {
 	require.NoError(t, ApplyExtentFilterInPlace(partB, elf.EM_AARCH64, uint32(split), false)) // #nosec G115 -- small test split
 	require.Equal(t, section, append(partA, partB...))
 }
+
+func TestTransformInPlaceWrappers(t *testing.T) {
+	t.Parallel()
+
+	x86Raw := []byte{0xE8, 0x10, 0x00, 0x00, 0x00, 0xC3}
+	x86Buf := append([]byte(nil), x86Raw...)
+	TransformX86_64InPlace(x86Buf, 0, true)
+	TransformX86_64InPlace(x86Buf, 0, false)
+	require.Equal(t, x86Raw, x86Buf)
+
+	armRaw := []byte{0x01, 0x00, 0x00, 0x94, 0x1F, 0x20, 0x03, 0xD5}
+	armBuf := append([]byte(nil), armRaw...)
+	TransformARM64InPlace(armBuf, leanARM64BasePos, true)
+	TransformARM64InPlace(armBuf, leanARM64BasePos, false)
+	require.Equal(t, armRaw, armBuf)
+}
