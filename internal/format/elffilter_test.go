@@ -111,3 +111,60 @@ func TestApplyELFFilterAndMachineErrors(t *testing.T) {
 	assert.Equal(t, []uint64{21}, SnapX86FilterCuts(orig, []uint64{17, 17, 18, 21}))
 	assert.Equal(t, []uint64{1, 6, 21}, SnapX86FilterCuts(orig, []uint64{0, 1, 1, 6, 17, 64}))
 }
+
+func TestAlignChunksToExecRanges(t *testing.T) {
+	t.Parallel()
+
+	t.Run("empty_inputs_returned_unchanged", func(t *testing.T) {
+		t.Parallel()
+		rawChunks := []V3ExecRange{{Start: 0, End: 16}}
+		assert.Nil(t, AlignChunksToExecRanges(nil, nil, []V3ExecRange{{Start: 0, End: 8}}, V3MachineX86_64))
+		assert.Equal(t, rawChunks, AlignChunksToExecRanges(rawChunks, make([]byte, 16), nil, V3MachineX86_64))
+	})
+
+	t.Run("x86_64_snaps_interior_call_and_preserves_non_exec", func(t *testing.T) {
+		t.Parallel()
+		raw := make([]byte, 40)
+		// Exec range [10, 26): CALL rel32 at relative [0, 5), NOPs afterward.
+		copy(raw[10:15], []byte{0xE8, 0x04, 0x00, 0x00, 0x00})
+		rawChunks := []V3ExecRange{
+			{Start: 0, End: 5},
+			{Start: 5, End: 12},
+			{Start: 12, End: 26},
+			{Start: 26, End: 40},
+		}
+		execRanges := []V3ExecRange{{Start: 10, End: 26}}
+		got := AlignChunksToExecRanges(rawChunks, raw, execRanges, V3MachineX86_64)
+		want := []V3ExecRange{
+			{Start: 0, End: 5},
+			{Start: 5, End: 10},
+			{Start: 10, End: 15},
+			{Start: 15, End: 26},
+			{Start: 26, End: 40},
+		}
+		assert.Equal(t, want, got)
+	})
+
+	t.Run("arm64_and_other_machines", func(t *testing.T) {
+		t.Parallel()
+		raw := make([]byte, 24)
+		rawChunks := []V3ExecRange{{Start: 0, End: 6}, {Start: 6, End: 24}}
+		execRanges := []V3ExecRange{{Start: 4, End: 20}}
+
+		gotARM64 := AlignChunksToExecRanges(rawChunks, raw, execRanges, V3MachineAArch64)
+		assert.Equal(t, []V3ExecRange{
+			{Start: 0, End: 4},
+			{Start: 4, End: 8},
+			{Start: 8, End: 20},
+			{Start: 20, End: 24},
+		}, gotARM64)
+
+		gotNone := AlignChunksToExecRanges(rawChunks, raw, execRanges, V3MachineNone)
+		assert.Equal(t, []V3ExecRange{
+			{Start: 0, End: 4},
+			{Start: 4, End: 6},
+			{Start: 6, End: 20},
+			{Start: 20, End: 24},
+		}, gotNone)
+	})
+}

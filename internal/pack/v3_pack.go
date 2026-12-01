@@ -249,76 +249,7 @@ func v3AlignChunksToExecRanges(
 	execRanges []format.V3ExecRange,
 	machine uint16,
 ) []format.V3ExecRange {
-	if len(rawChunks) == 0 || len(execRanges) == 0 {
-		return v3SplitOversizedChunks(rawChunks)
-	}
-	totalLen := uint64(len(raw))
-	cuts := make([]uint64, 0, v3CDCSizeMult+len(rawChunks)*v3CDCSizeMult+len(execRanges)*v3CDCSizeMult)
-	cuts = append(cuts, 0, totalLen)
-	for _, ch := range rawChunks {
-		cuts = append(cuts, ch.Start, ch.End)
-	}
-	for _, er := range execRanges {
-		cuts = append(cuts, er.Start, er.End)
-	}
-	sort.Slice(cuts, func(i, j int) bool { return cuts[i] < cuts[j] })
-
-	uniq := make([]uint64, 0, len(cuts))
-	for _, c := range cuts {
-		if len(uniq) == 0 || c > uniq[len(uniq)-1] {
-			uniq = append(uniq, c)
-		}
-	}
-
-	finalCuts := make([]uint64, 0, len(uniq))
-	finalCuts = append(finalCuts, 0)
-	appendCut := func(c uint64) {
-		if c > finalCuts[len(finalCuts)-1] {
-			finalCuts = append(finalCuts, c)
-		}
-	}
-
-	ci := 0
-	for ci < len(uniq) && uniq[ci] == 0 {
-		ci++
-	}
-	for _, er := range execRanges {
-		for ci < len(uniq) && uniq[ci] <= er.Start {
-			appendCut(uniq[ci])
-			ci++
-		}
-		appendCut(er.Start)
-		var relCuts []uint64
-		for ci < len(uniq) && uniq[ci] < er.End {
-			relCuts = append(relCuts, uniq[ci]-er.Start)
-			ci++
-		}
-		switch machine {
-		case format.V3MachineX86_64:
-			relCuts = format.SnapX86FilterCuts(raw[er.Start:er.End], relCuts)
-		case format.V3MachineAArch64:
-			relCuts = format.SnapARM64FilterCuts(er.End-er.Start, relCuts)
-		}
-		for _, rc := range relCuts {
-			appendCut(er.Start + rc)
-		}
-		appendCut(er.End)
-		for ci < len(uniq) && uniq[ci] == er.End {
-			ci++
-		}
-	}
-	for ci < len(uniq) {
-		appendCut(uniq[ci])
-		ci++
-	}
-
-	out := make([]format.V3ExecRange, 0, len(finalCuts)-1)
-	for i := 0; i+1 < len(finalCuts); i++ {
-		if finalCuts[i+1] > finalCuts[i] {
-			out = append(out, format.V3ExecRange{Start: finalCuts[i], End: finalCuts[i+1]})
-		}
-	}
-	return v3SplitOversizedChunks(out)
+	return v3SplitOversizedChunks(format.AlignChunksToExecRanges(rawChunks, raw, execRanges, machine))
 }
 
 // v3SplitOversizedChunks guarantees no chunk exceeds V3MaxBlockRawSize even if snapping merged adjacent cuts.
