@@ -27,31 +27,32 @@ const (
 	x86ModRMNoIndex   byte = 0xC7
 	x86ModRMRIPRelTag byte = 0x05
 
-	x86Rel8InsnLen  = 5
-	x86JccInsnLen   = 6
-	x86RipInsnLen   = 7
-	x86ImmOffset1   = 1
-	x86ImmOffset2   = 2
-	x86ImmOffset3   = 3
-	x86ModRMOffset  = 2
-	arm64InsnLen    = 4
-	arm64AlignMask  = uint64(arm64InsnLen - 1)
-	arm64AlignRound = uint64(arm64InsnLen - 1)
-	arm64PageShift  = 12
-	arm64WordShift  = 2
-	arm64LoShift    = 29
-	arm64HiShift    = 5
-	arm64Imm26Mask  = uint32(0x03FFFFFF)
-	arm64Op26Mask   = uint32(0xFC000000)
-	arm64OpBL       = uint32(0x94000000)
-	arm64OpB        = uint32(0x14000000)
-	arm64ADRPCheck  = uint32(0x9F000000)
-	arm64ADRPTag    = uint32(0x90000000)
-	arm64ADRPKeep   = uint32(0x9F00001F)
-	arm64Imm21Mask  = uint32(0x001FFFFF)
-	arm64ImmLoMask  = uint32(0x3)
-	arm64ImmHiMask  = uint32(0x7FFFF)
-	adrpLoBitCount  = 2
+	x86Rel8InsnLen     = 5
+	x86JccInsnLen      = 6
+	x86RipInsnLen      = 7
+	x86ImmOffset1      = 1
+	x86ImmOffset2      = 2
+	x86ImmOffset3      = 3
+	x86ModRMOffset     = 2
+	arm64InsnLen       = 4
+	arm64AlignMask     = uint64(arm64InsnLen - 1)
+	arm64AlignRound    = uint64(arm64InsnLen - 1)
+	arm64PageShift     = 12
+	arm64WordShift     = 2
+	arm64LoShift       = 29
+	arm64HiShift       = 5
+	arm64Imm26Mask     = uint32(0x03FFFFFF)
+	arm64Op26Mask      = uint32(0xFC000000)
+	arm64OpBL          = uint32(0x94000000)
+	arm64OpB           = uint32(0x14000000)
+	arm64ADRPCheck     = uint32(0x9F000000)
+	arm64ADRPTag       = uint32(0x90000000)
+	arm64ADRPKeep      = uint32(0x9F00001F)
+	arm64Imm21Mask     = uint32(0x001FFFFF)
+	arm64ImmLoMask     = uint32(0x3)
+	arm64ImmHiMask     = uint32(0x7FFFF)
+	adrpLoBitCount     = 2
+	rangeEndpointCount = 2
 )
 
 // ErrInvalidELFRange indicates an executable section range lies outside the ELF buffer or unsupported machine.
@@ -285,4 +286,86 @@ func ApplyELFFilter(buf []byte, ranges []V3ExecRange, machine uint16, encode boo
 		}
 	}
 	return nil
+}
+
+func dedupeSortedRangeCuts(rawChunks, execRanges []V3ExecRange, totalLen uint64) []uint64 {
+	cuts := make([]uint64, 0, rangeEndpointCount+len(rawChunks)*rangeEndpointCount+len(execRanges)*rangeEndpointCount)
+	cuts = append(cuts, 0, totalLen)
+	for _, ch := range rawChunks {
+		cuts = append(cuts, ch.Start, ch.End)
+	}
+	for _, er := range execRanges {
+		cuts = append(cuts, er.Start, er.End)
+	}
+	sort.Slice(cuts, func(i, j int) bool { return cuts[i] < cuts[j] })
+
+	uniq := make([]uint64, 0, len(cuts))
+	for _, c := range cuts {
+		if len(uniq) == 0 || c > uniq[len(uniq)-1] {
+			uniq = append(uniq, c)
+		}
+	}
+	return uniq
+}
+
+// AlignChunksToExecRanges splits chunk boundaries at executable section edges and snaps interior cuts
+// inside executable ranges to instruction-safe offsets for the target ELF machine architecture.
+func AlignChunksToExecRanges(
+	rawChunks []V3ExecRange,
+	raw []byte,
+	execRanges []V3ExecRange,
+	machine uint16,
+) []V3ExecRange {
+	if len(rawChunks) == 0 || len(execRanges) == 0 {
+		return rawChunks
+	}
+	uniq := dedupeSortedRangeCuts(rawChunks, execRanges, uint64(len(raw)))
+
+	finalCuts := make([]uint64, 0, len(uniq))
+	finalCuts = append(finalCuts, 0)
+	appendCut := func(c uint64) {
+		if c > finalCuts[len(finalCuts)-1] {
+			finalCuts = append(finalCuts, c)
+		}
+	}
+
+	ci := 0
+	for ci < len(uniq) && uniq[ci] == 0 {
+		ci++
+	}
+	for _, er := range execRanges {
+		for ci < len(uniq) && uniq[ci] <= er.Start {
+			appendCut(uniq[ci])
+			ci++
+		}
+		appendCut(er.Start)
+		var relCuts []uint64
+		for ci < len(uniq) && uniq[ci] < er.End {
+			relCuts = append(relCuts, uniq[ci]-er.Start)
+			ci++
+		}
+		switch machine {
+		case V3MachineX86_64:
+			relCuts = SnapX86FilterCuts(raw[er.Start:er.End], relCuts)
+		case V3MachineAArch64:
+			relCuts = SnapARM64FilterCuts(er.End-er.Start, relCuts)
+		}
+		for _, rc := range relCuts {
+			appendCut(er.Start + rc)
+		}
+		appendCut(er.End)
+		for ci < len(uniq) && uniq[ci] == er.End {
+			ci++
+		}
+	}
+	for ci < len(uniq) {
+		appendCut(uniq[ci])
+		ci++
+	}
+
+	out := make([]V3ExecRange, 0, len(finalCuts)-1)
+	for i := 0; i+1 < len(finalCuts); i++ {
+		out = append(out, V3ExecRange{Start: finalCuts[i], End: finalCuts[i+1]})
+	}
+	return out
 }

@@ -13,6 +13,7 @@ import (
 	"sort"
 	"sync"
 
+	"github.com/EpicBlackWolfZ/microfat/internal/format"
 	"github.com/klauspost/compress/zstd"
 )
 
@@ -46,8 +47,6 @@ const (
 	minDictSamples      = 2
 	preallocHalfDiv     = 2
 	arm64InsnLen        = 4
-	arm64AlignMask      = uint64(arm64InsnLen - 1)
-	arm64AlignRound     = uint64(arm64InsnLen - 1)
 
 	v3FlagFiltered  byte = 1 << 0
 	v3FlagHasDict   byte = 1 << 1
@@ -293,101 +292,13 @@ func chunkVariantData(raw, img []byte, mode ChunkMode, avgSize int) []SectionRan
 	return out
 }
 
-func snapARM64FilterCuts(sectionLen uint64, relCuts []uint64) []uint64 {
-	if sectionLen == 0 || len(relCuts) == 0 {
-		return nil
-	}
-	out := make([]uint64, 0, len(relCuts))
-	var prev uint64
-	for _, c := range relCuts {
-		if c == 0 || c >= sectionLen {
-			continue
-		}
-		snapped := (c + arm64AlignRound) &^ arm64AlignMask
-		if snapped > prev && snapped < sectionLen {
-			out = append(out, snapped)
-			prev = snapped
-		}
-	}
-	return out
-}
-
 func alignChunksToExecRanges(
 	rawChunks []SectionRange,
 	raw []byte,
 	execRanges []SectionRange,
 	machine elf.Machine,
 ) []SectionRange {
-	if len(rawChunks) == 0 || len(execRanges) == 0 {
-		return rawChunks
-	}
-	totalLen := uint64(len(raw))
-	cuts := make([]uint64, 0, len(rawChunks)+1+len(execRanges)*preallocHalfDiv)
-	cuts = append(cuts, 0, totalLen)
-	for _, ch := range rawChunks {
-		cuts = append(cuts, ch.Start, ch.End)
-	}
-	for _, er := range execRanges {
-		cuts = append(cuts, er.Start, er.End)
-	}
-	sort.Slice(cuts, func(i, j int) bool { return cuts[i] < cuts[j] })
-
-	uniq := make([]uint64, 0, len(cuts))
-	for _, c := range cuts {
-		if len(uniq) == 0 || c > uniq[len(uniq)-1] {
-			uniq = append(uniq, c)
-		}
-	}
-
-	finalCuts := make([]uint64, 0, len(uniq))
-	finalCuts = append(finalCuts, 0)
-	appendCut := func(c uint64) {
-		if c > finalCuts[len(finalCuts)-1] {
-			finalCuts = append(finalCuts, c)
-		}
-	}
-
-	ci := 0
-	for ci < len(uniq) && uniq[ci] == 0 {
-		ci++
-	}
-	for _, er := range execRanges {
-		for ci < len(uniq) && uniq[ci] <= er.Start {
-			appendCut(uniq[ci])
-			ci++
-		}
-		appendCut(er.Start)
-		var relCuts []uint64
-		for ci < len(uniq) && uniq[ci] < er.End {
-			relCuts = append(relCuts, uniq[ci]-er.Start)
-			ci++
-		}
-		switch machine {
-		case elf.EM_X86_64:
-			relCuts = SnapX86FilterCuts(raw[er.Start:er.End], relCuts)
-		case elf.EM_AARCH64:
-			relCuts = snapARM64FilterCuts(er.End-er.Start, relCuts)
-		}
-		for _, rc := range relCuts {
-			appendCut(er.Start + rc)
-		}
-		appendCut(er.End)
-		for ci < len(uniq) && uniq[ci] == er.End {
-			ci++
-		}
-	}
-	for ci < len(uniq) {
-		appendCut(uniq[ci])
-		ci++
-	}
-
-	out := make([]SectionRange, 0, len(finalCuts)-1)
-	for i := 0; i+1 < len(finalCuts); i++ {
-		if finalCuts[i+1] > finalCuts[i] {
-			out = append(out, SectionRange{Start: finalCuts[i], End: finalCuts[i+1]})
-		}
-	}
-	return out
+	return format.AlignChunksToExecRanges(rawChunks, raw, execRanges, uint16(machine))
 }
 
 func execRangeForChunk(ch SectionRange, execRanges []SectionRange, idx *int) (SectionRange, bool) {
