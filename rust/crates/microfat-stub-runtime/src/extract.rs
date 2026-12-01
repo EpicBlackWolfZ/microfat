@@ -18,6 +18,7 @@ use microfat_stub_core::codec_bounds::{
     ZSTD_FALLBACK_ALLOWANCE, ZSTD_MAX_SKIPPABLE_FRAMES, ZSTD_SKIPPABLE_BASE, ZSTD_SKIPPABLE_MASK,
 };
 use microfat_stub_core::format::{Compression, DictMeta, FormatError, SelectedVariant};
+use microfat_stub_core::format_v3::V3FormatError;
 use twox_hash::XxHash32;
 use zrip_core::dict::Dictionary as ZstdDictionary;
 use zrip_core::error::DecompressError as ZstdDecompressError;
@@ -34,6 +35,70 @@ use crate::sha256_hw::FastSha256;
 use crate::telemetry::fatal;
 
 pub const IO_BUF_SIZE: usize = 256 * 1024;
+
+#[derive(Clone, Copy)]
+pub struct DispatchVariant<'a> {
+    pub level: &'a [u8],
+    pub sha256: [u8; 32],
+    pub uncompressed_size: u64,
+}
+
+impl<'a> From<&'a SelectedVariant<'a>> for DispatchVariant<'a> {
+    fn from(v: &'a SelectedVariant<'a>) -> Self {
+        Self {
+            level: v.level,
+            sha256: v.sha256,
+            uncompressed_size: v.uncompressed_size,
+        }
+    }
+}
+
+pub fn v3_format_err_msg(err: V3FormatError) -> &'static str {
+    match err {
+        V3FormatError::TooSmall | V3FormatError::InvalidMagic => {
+            "not a valid microfat fat binary (missing magic trailer)"
+        }
+        V3FormatError::InvalidIndexOffset => "reading binary manifest: index offset beyond trailer",
+        V3FormatError::InvalidIndexSize => {
+            "reading binary manifest: index size does not match trailer boundary"
+        }
+        V3FormatError::IndexChecksumMismatch => {
+            "reading binary manifest: index SHA-256 checksum mismatch"
+        }
+        V3FormatError::TruncatedIndex => "reading binary manifest: truncated binary index",
+        V3FormatError::UnsupportedVersion => "reading binary manifest: unsupported format version",
+        V3FormatError::InvalidFlags
+        | V3FormatError::InvalidMachine
+        | V3FormatError::InvalidHeader => "reading binary manifest: invalid Format v3 header",
+        V3FormatError::InvalidDict => "reading binary manifest: invalid dictionary metadata",
+        V3FormatError::ZeroBlocks
+        | V3FormatError::TooManyBlocks
+        | V3FormatError::InvalidBlockBounds => {
+            "reading binary manifest: invalid Format v3 block pool"
+        }
+        V3FormatError::UnsupportedCodec => "unsupported compression codec",
+        V3FormatError::ZeroVariants => "index contains zero variants",
+        V3FormatError::TooManyVariants
+        | V3FormatError::DuplicateVariant
+        | V3FormatError::InvalidVariantBounds
+        | V3FormatError::ExecRangeOutOfBounds => {
+            "validating variant boundaries: invalid Format v3 variant bounds"
+        }
+        V3FormatError::ZeroExtents
+        | V3FormatError::TooManyExtents
+        | V3FormatError::InvalidExtent
+        | V3FormatError::CoverageMismatch => {
+            "validating variant boundaries: invalid Format v3 extent map"
+        }
+        V3FormatError::TrailingBytes => {
+            "reading binary manifest: unexpected trailing bytes in index"
+        }
+        V3FormatError::ArchMismatch => "target architecture mismatch",
+        V3FormatError::NoCompatibleVariant => {
+            "no compatible microarchitecture variant found for host CPU"
+        }
+    }
+}
 
 pub fn format_err_msg(err: FormatError) -> &'static str {
     match err {
@@ -165,20 +230,26 @@ fn parse_zstd_dict(dict_bytes: Option<&[u8]>) -> Result<Option<ZstdDictionary>, 
         .map_err(|_| "invalid zstd dictionary")
 }
 
-pub fn decompress_zstd_slice(
+pub fn make_zstd_push_decoder(
+    dict_bytes: Option<&[u8]>,
+    max_output: usize,
+    max_window: u64,
+) -> Result<ZstdPushDecoder, &'static str> {
+    let eff_win = max_window.clamp(MIN_ZSTD_WINDOW, MAX_ZSTD_WINDOW);
+    Ok(match parse_zstd_dict(dict_bytes)? {
+        Some(dict) => ZstdPushDecoder::with_dict_and_limit(dict, max_output),
+        None => ZstdPushDecoder::with_limit(max_output),
+    }
+    .max_window(eff_win))
+}
+
+pub fn decompress_zstd_slice_with_decoder(
+    dec: &mut ZstdPushDecoder,
     src: &[u8],
     dst: &mut [u8],
-    dict_bytes: Option<&[u8]>,
-    max_window: u64,
     hasher: &mut FastSha256,
 ) -> Result<usize, &'static str> {
-    let eff_win = max_window.clamp(MIN_ZSTD_WINDOW, MAX_ZSTD_WINDOW);
-    let mut dec = match parse_zstd_dict(dict_bytes)? {
-        Some(dict) => ZstdPushDecoder::with_dict_and_limit(dict, dst.len()),
-        None => ZstdPushDecoder::with_limit(dst.len()),
-    }
-    .max_window(eff_win);
-
+    dec.reset();
     let mut in_pos = 0usize;
     let mut out_pos = 0usize;
     loop {
@@ -209,6 +280,17 @@ pub fn decompress_zstd_slice(
             }
         }
     }
+}
+
+pub fn decompress_zstd_slice(
+    src: &[u8],
+    dst: &mut [u8],
+    dict_bytes: Option<&[u8]>,
+    max_window: u64,
+    hasher: &mut FastSha256,
+) -> Result<usize, &'static str> {
+    let mut dec = make_zstd_push_decoder(dict_bytes, dst.len(), max_window)?;
+    decompress_zstd_slice_with_decoder(&mut dec, src, dst, hasher)
 }
 
 fn lz4_copy_from_slice_to_dst(
@@ -659,13 +741,14 @@ pub fn extract_variant_to_fd(
     Ok(())
 }
 
-pub fn inspect_zstd_frame_window(
+pub fn inspect_zstd_frame_window_at(
     self_fd: libc::c_int,
     mapped: Option<&MappedFile>,
-    variant: &SelectedVariant<'_>,
+    start_off: u64,
+    comp_size: u64,
 ) -> Result<Option<u64>, &'static str> {
-    let mut cur_off = variant.offset;
-    let mut remaining = variant.compressed_size;
+    let mut cur_off = start_off;
+    let mut remaining = comp_size;
     let mut prefix_buf = [0u8; 18];
 
     for _ in 0..=ZSTD_MAX_SKIPPABLE_FRAMES {
@@ -736,6 +819,14 @@ pub fn inspect_zstd_frame_window(
     }
 
     Ok(None)
+}
+
+pub fn inspect_zstd_frame_window(
+    self_fd: libc::c_int,
+    mapped: Option<&MappedFile>,
+    variant: &SelectedVariant<'_>,
+) -> Result<Option<u64>, &'static str> {
+    inspect_zstd_frame_window_at(self_fd, mapped, variant.offset, variant.compressed_size)
 }
 
 pub fn check_extraction_budget(

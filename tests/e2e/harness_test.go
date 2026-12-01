@@ -9,6 +9,7 @@ package e2e_test
 
 import (
 	"bytes"
+	"debug/elf"
 	"encoding/binary"
 	"encoding/json"
 	"errors"
@@ -25,6 +26,7 @@ import (
 
 	"github.com/EpicBlackWolfZ/microfat/internal/format"
 	"github.com/EpicBlackWolfZ/microfat/internal/testutil"
+	"github.com/EpicBlackWolfZ/microfat/internal/testutil/seccomp"
 )
 
 const (
@@ -304,9 +306,12 @@ func retryFixtureBusy(operation func() error) error {
 	return err
 }
 
-func executeWithSeccompBlockedMemfd(t testing.TB, binPath string, env []string, args ...string) (string, string, int, error) {
+func runSeccompRunner(t testing.TB, runnerFlags []string, binPath string, env []string, args ...string) (string, string, int, error) {
 	t.Helper()
-	runnerArgs := append([]string{binPath}, args...)
+	runnerArgs := make([]string, 0, len(runnerFlags)+1+len(args))
+	runnerArgs = append(runnerArgs, runnerFlags...)
+	runnerArgs = append(runnerArgs, binPath)
+	runnerArgs = append(runnerArgs, args...)
 	cmd := exec.Command(seccompRunnerPath, runnerArgs...)
 	if len(env) > 0 {
 		cmd.Env = append(os.Environ(), env...)
@@ -326,6 +331,141 @@ func executeWithSeccompBlockedMemfd(t testing.TB, binPath string, env []string, 
 	}
 
 	return stdoutBuf.String(), stderrBuf.String(), exitCode, err
+}
+
+func executeWithSeccompBlockedMemfd(t testing.TB, binPath string, env []string, args ...string) (string, string, int, error) {
+	t.Helper()
+	return runSeccompRunner(t, nil, binPath, env, args...)
+}
+
+func executeWithSeccompBlockedThreads(t testing.TB, binPath string, env []string, args ...string) (string, string, int, error) {
+	t.Helper()
+	return runSeccompRunner(t, []string{seccomp.FlagBlockThreads}, binPath, env, args...)
+}
+
+// writeStaticSingleThreadedLinuxELF writes a self-contained static ELF binary for amd64 or arm64
+// containing >= 1 MiB of executable .text so Format v3 splits it into multiple blocks without spawning threads.
+func writeStaticSingleThreadedLinuxELF(t testing.TB, arch, outPath string) {
+	t.Helper()
+	const (
+		elfHeaderSize    = 64
+		phdrSize         = 56
+		shdrSize         = 64
+		textOffset       = elfHeaderSize + phdrSize // 0x78
+		baseVAddr        = uint64(0x400000)
+		textVAddr        = baseVAddr + textOffset
+		pageAlign        = uint64(0x1000)
+		textFillerOffset = 0x50
+		textTotalBytes   = 1024 * 1024
+		shstrtabOffset   = 1
+		shstrtabSecOff   = 7
+		numSections      = 3
+		alignMask7       = 7
+		lcgMul           = uint32(1664525)
+		lcgInc           = uint32(1013904223)
+		lcgShift         = 24
+	)
+
+	var machine elf.Machine
+	var code []byte
+	switch arch {
+	case archAMD64:
+		machine = elf.EM_X86_64
+		code = []byte{
+			0xb8, 0x01, 0x00, 0x00, 0x00, // mov eax, 1 (SYS_write)
+			0xbf, 0x01, 0x00, 0x00, 0x00, // mov edi, 1
+			0x48, 0x8d, 0x35, 0x1f, 0x00, 0x00, 0x00, // lea rsi, [rip+0x1f] -> text+0x30
+			0xba, 0x13, 0x00, 0x00, 0x00, // mov edx, 19
+			0x0f, 0x05, // syscall
+			0xb8, 0xe7, 0x00, 0x00, 0x00, // mov eax, 231 (SYS_exit_group)
+			0x31, 0xff, // xor edi, edi
+			0x0f, 0x05, // syscall
+		}
+	case archARM64:
+		machine = elf.EM_AARCH64
+		code = []byte{
+			0x20, 0x00, 0x80, 0xd2, // mov x0, #1
+			0x61, 0x01, 0x00, 0x10, // adr x1, .+0x2c -> text+0x30
+			0x62, 0x02, 0x80, 0xd2, // mov x2, #19
+			0x08, 0x08, 0x80, 0xd2, // mov x8, #64 (SYS_write)
+			0x01, 0x00, 0x00, 0xd4, // svc #0
+			0x00, 0x00, 0x80, 0xd2, // mov x0, #0
+			0xc8, 0x0b, 0x80, 0xd2, // mov x8, #94 (SYS_exit_group)
+			0x01, 0x00, 0x00, 0xd4, // svc #0
+		}
+	default:
+		t.Fatalf("unsupported arch %q for synthetic static ELF", arch)
+	}
+
+	const msgOffset = 0x30
+	const msgText = "seccomp-threads-ok\n"
+	shstrtab := []byte("\x00.text\x00.shstrtab\x00")
+	textEnd := textOffset + textTotalBytes
+	shstrOff := uint64(textEnd)
+	shoff := (shstrOff + uint64(len(shstrtab)) + alignMask7) &^ alignMask7
+	totalSize := int(shoff) + numSections*shdrSize
+
+	buf := make([]byte, totalSize)
+	// e_ident
+	buf[0], buf[1], buf[2], buf[3] = elf.ELFMAG[0], elf.ELFMAG[1], elf.ELFMAG[2], elf.ELFMAG[3]
+	buf[4] = byte(elf.ELFCLASS64)
+	buf[5] = byte(elf.ELFDATA2LSB)
+	buf[6] = byte(elf.EV_CURRENT)
+	le := binary.LittleEndian
+	le.PutUint16(buf[16:18], uint16(elf.ET_EXEC))
+	le.PutUint16(buf[18:20], uint16(machine))
+	le.PutUint32(buf[20:24], uint32(elf.EV_CURRENT))
+	le.PutUint64(buf[24:32], textVAddr)
+	le.PutUint64(buf[32:40], elfHeaderSize)
+	le.PutUint64(buf[40:48], shoff)
+	le.PutUint16(buf[52:54], elfHeaderSize)
+	le.PutUint16(buf[54:56], phdrSize)
+	le.PutUint16(buf[56:58], 1)
+	le.PutUint16(buf[58:60], shdrSize)
+	le.PutUint16(buf[60:62], numSections)
+	le.PutUint16(buf[62:64], numSections-1)
+
+	// PT_LOAD covering [0..textEnd)
+	ph := buf[elfHeaderSize : elfHeaderSize+phdrSize]
+	le.PutUint32(ph[0:4], uint32(elf.PT_LOAD))
+	le.PutUint32(ph[4:8], uint32(elf.PF_R|elf.PF_X))
+	le.PutUint64(ph[8:16], 0)
+	le.PutUint64(ph[16:24], baseVAddr)
+	le.PutUint64(ph[24:32], baseVAddr)
+	le.PutUint64(ph[32:40], uint64(textEnd))
+	le.PutUint64(ph[40:48], uint64(textEnd))
+	le.PutUint64(ph[48:56], pageAlign)
+
+	copy(buf[textOffset:], code)
+	copy(buf[textOffset+msgOffset:], msgText)
+	state := uint32(0x1357_2468)
+	for i := textFillerOffset; i < textTotalBytes; i++ {
+		state = state*lcgMul + lcgInc
+		buf[textOffset+i] = byte(state >> lcgShift)
+	}
+	copy(buf[shstrOff:], shstrtab)
+
+	// Section 1: .text
+	sh1 := buf[shoff+shdrSize : shoff+2*shdrSize]
+	le.PutUint32(sh1[0:4], shstrtabOffset)
+	le.PutUint32(sh1[4:8], uint32(elf.SHT_PROGBITS))
+	le.PutUint64(sh1[8:16], uint64(elf.SHF_ALLOC|elf.SHF_EXECINSTR))
+	le.PutUint64(sh1[16:24], textVAddr)
+	le.PutUint64(sh1[24:32], textOffset)
+	le.PutUint64(sh1[32:40], textTotalBytes)
+	le.PutUint64(sh1[48:56], pageAlign)
+
+	// Section 2: .shstrtab
+	sh2 := buf[shoff+2*shdrSize : shoff+3*shdrSize]
+	le.PutUint32(sh2[0:4], shstrtabSecOff)
+	le.PutUint32(sh2[4:8], uint32(elf.SHT_STRTAB))
+	le.PutUint64(sh2[24:32], shstrOff)
+	le.PutUint64(sh2[32:40], uint64(len(shstrtab)))
+	le.PutUint64(sh2[48:56], 1)
+
+	if err := os.WriteFile(outPath, buf, defaultFilePerm); err != nil {
+		t.Fatalf("writing static single-threaded ELF %s: %v", outPath, err)
+	}
 }
 
 func assertSelectedMatchesExecuted(t testing.TB, stdout, stderr, expectedVariant string) {

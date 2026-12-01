@@ -26,11 +26,13 @@ const (
 
 // BPF instruction and opcode constants.
 const (
-	BPFInstructionCount = 4
-	BPFOpLoadSyscall    = 0x20 // BPF_LD | BPF_W | BPF_ABS
-	BPFOpJumpEqual      = 0x15 // BPF_JMP | BPF_JEQ | BPF_K
-	BPFOpReturn         = 0x06 // BPF_RET | BPF_K
-	ErrnoMask           = 0xFFFF
+	BPFInstructionCount             = 4
+	BPFThreadDenialInstructionCount = 5
+	bpfJumpSkipTwo                  = 2
+	BPFOpLoadSyscall                = 0x20 // BPF_LD | BPF_W | BPF_ABS
+	BPFOpJumpEqual                  = 0x15 // BPF_JMP | BPF_JEQ | BPF_K
+	BPFOpReturn                     = 0x06 // BPF_RET | BPF_K
+	ErrnoMask                       = 0xFFFF
 )
 
 // Test simulation environment variables and CLI flag prefixes.
@@ -41,6 +43,7 @@ const (
 	EnvSimulateFallbackTID   = "MICROFAT_TEST_SIMULATE_FALLBACK_TID"
 	EnvSimulateNoNewPrivsErr = "MICROFAT_TEST_SIMULATE_NO_NEW_PRIVS_ERR"
 
+	FlagBlockThreads          = "--block-threads"
 	FlagSimulateTsyncTID      = "--simulate-tsync-tid="
 	FlagSimulateSeccompErrno  = "--simulate-seccomp-errno="
 	FlagSimulateFallbackErrno = "--simulate-fallback-errno="
@@ -137,8 +140,7 @@ func VerifySingleInjectedFailureInvariant() error {
 	return nil
 }
 
-// InstallStrictMemfdDenialFilterWithAdapter installs a strict seccomp BPF filter denying only SYS_memfd_create.
-func InstallStrictMemfdDenialFilterWithAdapter(adapter SyscallAdapter) error {
+func installSeccompFilterWithAdapter(adapter SyscallAdapter, filter []unix.SockFilter) error {
 	prctlFn := adapter.Prctl
 	if prctlFn == nil {
 		prctlFn = unix.Prctl
@@ -152,15 +154,8 @@ func InstallStrictMemfdDenialFilterWithAdapter(adapter SyscallAdapter) error {
 		return fmt.Errorf("prctl PR_SET_NO_NEW_PRIVS: %w", err)
 	}
 
-	filter := [BPFInstructionCount]unix.SockFilter{
-		{Code: BPFOpLoadSyscall, Jt: 0, Jf: 0, K: 0},
-		{Code: BPFOpJumpEqual, Jt: 0, Jf: 1, K: uint32(unix.SYS_MEMFD_CREATE)},
-		{Code: BPFOpReturn, Jt: 0, Jf: 0, K: uint32(unix.SECCOMP_RET_ERRNO | (unix.ENOSYS & ErrnoMask))},
-		{Code: BPFOpReturn, Jt: 0, Jf: 0, K: uint32(unix.SECCOMP_RET_ALLOW)},
-	}
-
 	prog := unix.SockFprog{
-		Len:    BPFInstructionCount,
+		Len:    uint16(len(filter)), // #nosec G115 -- small static BPF filter length
 		Filter: &filter[0],
 	}
 
@@ -200,9 +195,37 @@ func InstallStrictMemfdDenialFilterWithAdapter(adapter SyscallAdapter) error {
 	}
 }
 
+// InstallStrictMemfdDenialFilterWithAdapter installs a strict seccomp BPF filter denying only SYS_memfd_create.
+func InstallStrictMemfdDenialFilterWithAdapter(adapter SyscallAdapter) error {
+	filter := [BPFInstructionCount]unix.SockFilter{
+		{Code: BPFOpLoadSyscall, Jt: 0, Jf: 0, K: 0},
+		{Code: BPFOpJumpEqual, Jt: 0, Jf: 1, K: uint32(unix.SYS_MEMFD_CREATE)},
+		{Code: BPFOpReturn, Jt: 0, Jf: 0, K: uint32(unix.SECCOMP_RET_ERRNO | (unix.ENOSYS & ErrnoMask))},
+		{Code: BPFOpReturn, Jt: 0, Jf: 0, K: uint32(unix.SECCOMP_RET_ALLOW)},
+	}
+	return installSeccompFilterWithAdapter(adapter, filter[:])
+}
+
 // InstallStrictMemfdDenialFilter installs the filter using default production syscalls.
 func InstallStrictMemfdDenialFilter() error {
 	return InstallStrictMemfdDenialFilterWithAdapter(defaultSyscallAdapterFn())
+}
+
+// InstallStrictThreadDenialFilterWithAdapter installs a seccomp BPF filter denying SYS_clone and SYS_clone3 with EPERM.
+func InstallStrictThreadDenialFilterWithAdapter(adapter SyscallAdapter) error {
+	filter := [BPFThreadDenialInstructionCount]unix.SockFilter{
+		{Code: BPFOpLoadSyscall, Jt: 0, Jf: 0, K: 0},
+		{Code: BPFOpJumpEqual, Jt: bpfJumpSkipTwo, Jf: 0, K: uint32(unix.SYS_CLONE)},
+		{Code: BPFOpJumpEqual, Jt: 1, Jf: 0, K: uint32(unix.SYS_CLONE3)},
+		{Code: BPFOpReturn, Jt: 0, Jf: 0, K: uint32(unix.SECCOMP_RET_ALLOW)},
+		{Code: BPFOpReturn, Jt: 0, Jf: 0, K: uint32(unix.SECCOMP_RET_ERRNO | (unix.EPERM & ErrnoMask))},
+	}
+	return installSeccompFilterWithAdapter(adapter, filter[:])
+}
+
+// InstallStrictThreadDenialFilter installs the SYS_clone/SYS_clone3 EPERM filter using default production syscalls.
+func InstallStrictThreadDenialFilter() error {
+	return InstallStrictThreadDenialFilterWithAdapter(defaultSyscallAdapterFn())
 }
 
 // SimulationConfig holds parameters to simulate kernel behavior in tests.
@@ -348,14 +371,22 @@ func ResolveRunnerArgsAndAdapter(args []string) ([]string, SyscallAdapter) {
 // If any check or installation step fails, it prints to stderr and returns the failure exit code
 // without invoking execFn.
 func RunRunner(args []string, adapter SyscallAdapter, execFn ExecFn, stderr io.Writer) int {
-	const minRunnerArgs = 2
-	if len(args) < minRunnerArgs {
-		_, _ = fmt.Fprintf(stderr, "usage: %s <executable> [args...]\n", args[0])
+	const (
+		minRunnerArgs             = 2
+		minBlockThreadsRunnerArgs = 3
+	)
+	blockThreads := len(args) >= minRunnerArgs && args[1] == FlagBlockThreads
+	if len(args) < minRunnerArgs || (blockThreads && len(args) < minBlockThreadsRunnerArgs) {
+		_, _ = fmt.Fprintf(stderr, "usage: %s [%s] <executable> [args...]\n", args[0], FlagBlockThreads)
 		return ExitCodeUsageError
 	}
 
-	targetExe := args[1]
-	targetArgs := args[1:]
+	targetIdx := 1
+	if blockThreads {
+		targetIdx = 2
+	}
+	targetExe := args[targetIdx]
+	targetArgs := args[targetIdx:]
 
 	// Pre-filter self-test: verify standard syscalls execute normally
 	if err := RunStandardSyscallCheck(); err != nil {
@@ -363,17 +394,28 @@ func RunRunner(args []string, adapter SyscallAdapter, execFn ExecFn, stderr io.W
 		return ExitCodeSelfTestFailure
 	}
 
-	// Install strict seccomp BPF filter
-	if err := InstallStrictMemfdDenialFilterWithAdapter(adapter); err != nil {
-		_, _ = fmt.Fprintf(stderr, "seccomp-runner: filter installation failed: %v\n", err)
-		return ExitCodeSelfTestFailure
-	}
+	if blockThreads {
+		if err := InstallStrictThreadDenialFilterWithAdapter(adapter); err != nil {
+			_, _ = fmt.Fprintf(stderr, "seccomp-runner: filter installation failed: %v\n", err)
+			return ExitCodeSelfTestFailure
+		}
+		if err := RunStandardSyscallCheck(); err != nil {
+			_, _ = fmt.Fprintf(stderr, "seccomp-runner: post-filter self-test failed: %v\n", err)
+			return ExitCodeSelfTestFailure
+		}
+	} else {
+		// Install strict seccomp BPF filter
+		if err := InstallStrictMemfdDenialFilterWithAdapter(adapter); err != nil {
+			_, _ = fmt.Fprintf(stderr, "seccomp-runner: filter installation failed: %v\n", err)
+			return ExitCodeSelfTestFailure
+		}
 
-	// Post-filter self-test: verify strictly SYS_memfd_create fails with ENOSYS
-	// while standard syscalls continue to execute unhindered
-	if err := VerifySingleInjectedFailureInvariant(); err != nil {
-		_, _ = fmt.Fprintf(stderr, "seccomp-runner: single injected failure invariant failed: %v\n", err)
-		return ExitCodeSelfTestFailure
+		// Post-filter self-test: verify strictly SYS_memfd_create fails with ENOSYS
+		// while standard syscalls continue to execute unhindered
+		if err := VerifySingleInjectedFailureInvariant(); err != nil {
+			_, _ = fmt.Fprintf(stderr, "seccomp-runner: single injected failure invariant failed: %v\n", err)
+			return ExitCodeSelfTestFailure
+		}
 	}
 
 	// Replace process image with target executable

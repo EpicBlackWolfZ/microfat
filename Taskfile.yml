@@ -442,6 +442,7 @@ tasks:
       MICROFAT_RUST_STUB_TESTS=required \
       MICROFAT_RUST_STUB_PATH="$PWD/rust/target/${host_musl}/release/microfat-stub-minimal" \
       MICROFAT_RUST_FULL_STUB_PATH="$PWD/rust/target/${host_musl}/release/microfat-stub-full" \
+      MICROFAT_RUST_AARCH64_STUB_PATH="${MICROFAT_RUST_AARCH64_STUB_PATH:-$PWD/rust/target/aarch64-unknown-linux-musl/release/microfat-stub-minimal}" \
       "$GO" test -race -v ./tests/e2e -run '^TestRustStub' -count=1
   qualify-mounts:
     desc: Qualify native mount layouts (MOUNT_TESTS=auto|required, MOUNT_BACKEND=userns|sudo)

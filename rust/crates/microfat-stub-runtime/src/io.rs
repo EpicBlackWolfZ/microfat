@@ -221,6 +221,40 @@ pub fn write_all_fd(fd: libc::c_int, mut data: &[u8]) -> Result<(), i32> {
     Ok(())
 }
 
+pub fn pwrite_all_fd(fd: libc::c_int, mut data: &[u8], mut offset: u64) -> Result<(), i32> {
+    while !data.is_empty() {
+        let Ok(off_t_pos) = libc::off_t::try_from(offset) else {
+            return Err(libc::EOVERFLOW);
+        };
+        // SAFETY: `fd` is an open writable descriptor and `data` is readable.
+        let n = unsafe { libc::pwrite(fd, data.as_ptr().cast(), data.len(), off_t_pos) };
+        if n < 0 {
+            let err = last_errno();
+            if err == libc::EINTR {
+                continue;
+            }
+            return Err(err);
+        }
+        if n == 0 {
+            return Err(libc::EIO);
+        }
+        let written = n as usize;
+        data = &data[written..];
+        offset = offset.saturating_add(written as u64);
+    }
+    Ok(())
+}
+
+pub fn online_cpu_count() -> usize {
+    // SAFETY: `libc::sysconf(libc::_SC_NPROCESSORS_ONLN)` requires no pointers and cannot fault.
+    let n = unsafe { libc::sysconf(libc::_SC_NPROCESSORS_ONLN) };
+    if n > 0 {
+        usize::try_from(n).unwrap_or(1).max(1)
+    } else {
+        1
+    }
+}
+
 pub fn fstat_fd(fd: libc::c_int) -> Option<libc::stat> {
     // SAFETY: `libc::stat` is POD populated on success by `libc::fstat`.
     let mut st: libc::stat = unsafe { core::mem::zeroed() };

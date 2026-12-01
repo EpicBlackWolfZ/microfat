@@ -4,18 +4,18 @@
 use alloc::vec;
 use alloc::vec::Vec;
 
-use microfat_stub_core::format::SelectedVariant;
 use microfat_stub_core::policy::{
     encode_hex_8, encode_hex_sha256, format_u64_decimal, is_noexec_mount_flags,
     is_unsafe_cache_mode_bits, trim_ascii_bytes,
 };
 use microfat_stub_core::protocols::{cache_dir_safe, CacheEntryCheck};
 
-use crate::extract::{extract_variant_to_fd, hash_fd_stream};
+use crate::extract::{hash_fd_stream, DispatchVariant};
 use crate::io::{
     bytes_to_cstr, fstat_fd, getenv_bytes, last_errno, random_bytes_8, CacheError, MappedFile,
     OwnedFd,
 };
+use crate::v3_extract::{extract_source_to_fd, ExtractionSource};
 
 #[derive(Debug)]
 pub enum CacheOutcome {
@@ -400,15 +400,13 @@ impl Drop for TempUnlinkGuard<'_> {
     }
 }
 
-#[allow(clippy::too_many_arguments)]
 pub fn materialize_and_open_in_dir_fd(
     dir_fd: libc::c_int,
     euid: libc::uid_t,
     src_fd: libc::c_int,
     mapped: Option<&MappedFile>,
-    variant: &SelectedVariant<'_>,
-    dict_bytes: Option<&[u8]>,
-    zstd_max_window: u64,
+    variant: &DispatchVariant<'_>,
+    source: ExtractionSource<'_>,
 ) -> Result<OwnedFd, &'static str> {
     let hex_name = encode_hex_sha256(&variant.sha256);
     let mut name_buf = [0u8; 65];
@@ -453,14 +451,7 @@ pub fn materialize_and_open_in_dir_fd(
         return Err("ftruncate temp cache file failed");
     }
 
-    extract_variant_to_fd(
-        src_fd,
-        mapped,
-        variant,
-        dict_bytes,
-        zstd_max_window,
-        tmp_fd.as_raw_fd(),
-    )?;
+    extract_source_to_fd(src_fd, mapped, source, tmp_fd.as_raw_fd())?;
 
     // SAFETY: `tmp_fd` is open and owned exclusively before rename.
     if unsafe { libc::fchmod(tmp_fd.as_raw_fd(), 0o700) } != 0 {
@@ -504,7 +495,7 @@ mod tests {
     use super::*;
     use crate::io::open_nul_readonly;
     use crate::sha256_hw::FastSha256;
-    use microfat_stub_core::format::Compression;
+    use microfat_stub_core::format::{Compression, SelectedVariant};
     use std::fs::{self, Permissions};
     use std::os::unix::ffi::OsStrExt;
     use std::os::unix::fs::{symlink, PermissionsExt};
@@ -571,15 +562,20 @@ mod tests {
             compression: Compression::None,
             rank: 3,
         };
+        let summary = DispatchVariant::from(&variant);
+        let source = ExtractionSource::V2 {
+            variant: &variant,
+            dict_bytes: None,
+            zstd_max_window: microfat_stub_core::codec_bounds::MAX_ZSTD_WINDOW,
+        };
 
         let mat_fd = materialize_and_open_in_dir_fd(
             dir_fd.as_raw_fd(),
             euid,
             src_fd.as_raw_fd(),
             None,
-            &variant,
-            None,
-            microfat_stub_core::codec_bounds::MAX_ZSTD_WINDOW,
+            &summary,
+            source,
         )
         .unwrap();
         let mut got = vec![0u8; payload.len()];
@@ -592,16 +588,22 @@ mod tests {
         let meta = fs::symlink_metadata(&entry_path).unwrap();
         assert_eq!(meta.permissions().mode() & 0o777, 0o700);
 
+        let mut bad_summary = summary;
+        bad_summary.sha256[0] ^= 0xff;
         let mut bad_variant = variant;
-        bad_variant.sha256[0] ^= 0xff;
+        bad_variant.sha256 = bad_summary.sha256;
+        let bad_source = ExtractionSource::V2 {
+            variant: &bad_variant,
+            dict_bytes: None,
+            zstd_max_window: microfat_stub_core::codec_bounds::MAX_ZSTD_WINDOW,
+        };
         assert!(materialize_and_open_in_dir_fd(
             dir_fd.as_raw_fd(),
             euid,
             src_fd.as_raw_fd(),
             None,
-            &bad_variant,
-            None,
-            microfat_stub_core::codec_bounds::MAX_ZSTD_WINDOW,
+            &bad_summary,
+            bad_source,
         )
         .is_err());
 
@@ -622,9 +624,8 @@ mod tests {
             euid,
             src_fd.as_raw_fd(),
             None,
-            &variant,
-            None,
-            microfat_stub_core::codec_bounds::MAX_ZSTD_WINDOW,
+            &summary,
+            source,
         )
         .is_err());
 

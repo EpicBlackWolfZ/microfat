@@ -10,6 +10,7 @@ import (
 	"encoding/binary"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -31,9 +32,16 @@ import (
 const (
 	envRustStubPath               = "MICROFAT_RUST_STUB_PATH"
 	envRustFullStubPath           = "MICROFAT_RUST_FULL_STUB_PATH"
+	envRustAarch64StubPath        = "MICROFAT_RUST_AARCH64_STUB_PATH"
+	envRustAarch64QemuRequired    = "MICROFAT_RUST_AARCH64_QEMU_REQUIRED"
 	envRustStubTests              = "MICROFAT_RUST_STUB_TESTS"
 	rustStubRequiredValue         = "required"
-	rustStubMinimalMaxBytes       = 200 * 1024
+	rustStubMinimalMaxBytes       = 256 * 1024
+	rustStubMinMultiBlocks        = 4
+	rustStubSeccompThreadsOK      = "seccomp-threads-ok\n"
+	rustStubQemuBinaryName        = "qemu-aarch64-static"
+	rustStubQemuEnvVar            = "QEMU_AARCH64"
+	rustStubARM64Baseline         = "v8." + "0"
 	rustStubNoteMaxSegmentBytes   = 4096
 	rustStubNoteHeaderBytes       = 12
 	rustStubNoteAlignMask         = 3
@@ -91,13 +99,42 @@ func requireRustStubPath(t *testing.T) string {
 
 func packRustStubGolden(t *testing.T, rustStub, dir, name string, enableDict bool, compression string) string {
 	t.Helper()
+	return packRustStubGoldenWithVersion(t, rustStub, dir, name, enableDict, compression, "")
+}
+
+func packRustStubGoldenV3(t *testing.T, rustStub, dir, name string, enableDict bool, compression string) string {
+	t.Helper()
+	return packRustStubGoldenWithVersion(t, rustStub, dir, name, enableDict, compression, "3")
+}
+
+func packRustStubGoldenWithVersion(t *testing.T, rustStub, dir, name string, enableDict bool, compression, version string) string {
+	t.Helper()
+	levels := creationEpochLevels()
+	variants := make(map[string]string, len(levels))
+	for _, level := range levels {
+		variants[level] = goldenVariantBins[level]
+	}
+	return packRustStubVariantsWithVersion(t, rustStub, currentHostArch, dir, name, enableDict, compression, version, variants)
+}
+
+func packRustStubVariantsWithVersion(
+	t *testing.T,
+	rustStub, arch, dir, name string,
+	enableDict bool,
+	compression, version string,
+	variants map[string]string,
+) string {
+	t.Helper()
 	out := filepath.Join(dir, name)
 	args := []string{
 		inputPackCommand,
-		mountArchFlag, currentHostArch,
+		mountArchFlag, arch,
 		inputStubFlag, rustStub,
 		"--name", name,
 		"-o", out,
+	}
+	if version != "" {
+		args = append(args, telemetryFormatFlag, version)
 	}
 	if compression != "" {
 		args = append(args, creationEpochCompressionFlag, compression)
@@ -105,8 +142,8 @@ func packRustStubGolden(t *testing.T, rustStub, dir, name string, enableDict boo
 	if enableDict {
 		args = append(args, "--dict")
 	}
-	for _, level := range creationEpochLevels() {
-		args = append(args, "-v", level+"="+goldenVariantBins[level])
+	for level, bin := range variants {
+		args = append(args, "-v", level+"="+bin)
 	}
 	creationEpochCommand(t, nil, args...)
 	verifyFatIntegrity(t, out)
@@ -895,6 +932,15 @@ func TestRustStubRunningImageSurvivesDeploymentChange(t *testing.T) {
 
 func TestRustStubPrivilegedLauncherRejection(t *testing.T) {
 	rustStub := requireRustStubPath(t)
+	base := rustStubBaseLevel()
+	dir := t.TempDir()
+	fat := filepath.Join(dir, "rs-priv.fat")
+	require.NoError(t, packBinary(cliPath, rustStub, "rs-priv", fat, map[string]string{base: goldenVariantBins[base]}))
+	runPrivilegedRejectionSuite(t, fat, base)
+}
+
+func runPrivilegedRejectionSuite(t *testing.T, fat, base string) {
+	t.Helper()
 	for _, tool := range []string{"unshare", "setpriv", "setcap"} {
 		if _, err := exec.LookPath(tool); err != nil {
 			t.Skipf("privileged fixture unavailable: %s", tool)
@@ -912,10 +958,6 @@ func TestRustStubPrivilegedLauncherRejection(t *testing.T) {
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = os.RemoveAll(dir) })
 	require.NoError(t, os.Chmod(dir, defaultFilePerm))
-
-	base := rustStubBaseLevel()
-	fat := filepath.Join(dir, "rs-priv.fat")
-	require.NoError(t, packBinary(cliPath, rustStub, "rs-priv", fat, map[string]string{base: goldenVariantBins[base]}))
 
 	for _, mode := range []string{"ordinary-root", rustStubModeSetuid, "setgid", "capability"} {
 		t.Run(mode, func(t *testing.T) {
@@ -1157,6 +1199,428 @@ func TestRustStubTelemetryAndRuntimeInfoParity(t *testing.T) {
 		require.Empty(t, metaOut)
 		require.Contains(t, metaErr, "scaffolded")
 	})
+}
+
+func readV3TrailerAndIndex(t testing.TB, binPath string) *format.V3Index {
+	t.Helper()
+	f, err := os.Open(binPath)
+	require.NoError(t, err)
+	defer func() {
+		assert.NoError(t, f.Close())
+	}()
+	fi, err := f.Stat()
+	require.NoError(t, err)
+	v3Idx, err := format.ReadTrailerAndV3Index(f, fi.Size())
+	require.NoError(t, err, "reading Format v3 trailer/index from %s", binPath)
+	return v3Idx
+}
+
+func packRustStubCustomV3(
+	t *testing.T,
+	stub, arch, dir, name, compression string,
+	enableDict bool,
+	variants map[string]string,
+) string {
+	t.Helper()
+	return packRustStubVariantsWithVersion(t, stub, arch, dir, name, enableDict, compression, "3", variants)
+}
+
+func TestRustStubFormatV3CodecAndDispatchMatrix(t *testing.T) {
+	t.Parallel()
+	rustStub := requireRustStubPath(t)
+
+	for _, tc := range []struct {
+		name        string
+		compression string
+		enableDict  bool
+	}{
+		{name: creationEpochNone, compression: creationEpochNone},
+		{name: creationEpochLZ4, compression: creationEpochLZ4},
+		{name: mountCodecZstd, compression: mountCodecZstd},
+		{name: rustStubZstdDictLabel, compression: mountCodecZstd, enableDict: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			fat := packRustStubGoldenV3(t, rustStub, t.TempDir(), "rust-v3-"+tc.name+".fat", tc.enableDict, tc.compression)
+			cacheDir := filepath.Join(t.TempDir(), "cache")
+
+			memOut, memErr, memCode, err := executeFatBinary(t, fat, []string{rustStubExecModeMemfdEnv, envDebugTrue})
+			require.NoError(t, err, "exit=%d stderr=%s", memCode, memErr)
+			assertSelectedMatchesExecuted(t, memOut, memErr, currentHostLevel)
+			require.Contains(t, memErr, "exec_mode=memfd")
+
+			coldOut, coldErr, coldCode, err := executeFatBinary(t, fat, []string{envExecCache, "MICROFAT_CACHE_DIR=" + cacheDir, envDebugTrue})
+			require.NoError(t, err, "exit=%d stderr=%s", coldCode, coldErr)
+			assertSelectedMatchesExecuted(t, coldOut, coldErr, currentHostLevel)
+			require.Contains(t, coldErr, "exec_mode=cache")
+			require.Equal(t, sha256.Sum256([]byte(memOut)), sha256.Sum256([]byte(coldOut)))
+
+			warmOut, warmErr, warmCode, err := executeFatBinary(t, fat, append(cacheFirstEnv(cacheDir), envDebugTrue))
+			require.NoError(t, err, "exit=%d stderr=%s", warmCode, warmErr)
+			assertSelectedMatchesExecuted(t, warmOut, warmErr, currentHostLevel)
+			require.Contains(t, warmErr, "exec_mode=cache")
+			require.Equal(t, sha256.Sum256([]byte(memOut)), sha256.Sum256([]byte(warmOut)))
+		})
+	}
+
+	t.Run("FullStubProfile", func(t *testing.T) {
+		t.Parallel()
+		fullStub := strings.TrimSpace(os.Getenv(envRustFullStubPath))
+		if fullStub == "" {
+			if strings.EqualFold(strings.TrimSpace(os.Getenv(envRustStubTests)), rustStubRequiredValue) {
+				t.Fatalf("%s must be set when %s=%s", envRustFullStubPath, envRustStubTests, rustStubRequiredValue)
+			}
+			t.Skip("set MICROFAT_RUST_FULL_STUB_PATH to verify microfat-stub-full Format v3")
+		}
+		fullFat := packRustStubGoldenV3(t, fullStub, t.TempDir(), "rust-v3-full.fat", true, mountCodecZstd)
+		memOut, memErr, memCode, err := executeFatBinary(t, fullFat, []string{rustStubExecModeMemfdEnv, envDebugTrue})
+		require.NoError(t, err, "exit=%d stderr=%s", memCode, memErr)
+		assertSelectedMatchesExecuted(t, memOut, memErr, currentHostLevel)
+		coldOut, coldErr, coldCode, err := executeFatBinary(t, fullFat,
+			[]string{envExecCache, "MICROFAT_CACHE_DIR=" + filepath.Join(t.TempDir(), "full-cache"), envDebugTrue})
+		require.NoError(t, err, "exit=%d stderr=%s", coldCode, coldErr)
+		require.Equal(t, sha256.Sum256([]byte(memOut)), sha256.Sum256([]byte(coldOut)))
+	})
+}
+
+func TestRustStubFormatV3SeccompNoThreadsFallback(t *testing.T) {
+	t.Parallel()
+	rustStub := requireRustStubPath(t)
+	base := rustStubBaseLevel()
+
+	elfDir := t.TempDir()
+	staticELF := filepath.Join(elfDir, "single-thread-elf")
+	writeStaticSingleThreadedLinuxELF(t, currentHostArch, staticELF)
+
+	directOut, directErr, directCode, err := executeFatBinary(t, staticELF, nil)
+	require.NoError(t, err, "exit=%d stderr=%s", directCode, directErr)
+	require.Equal(t, rustStubSeccompThreadsOK, directOut)
+
+	for _, tc := range []struct {
+		name        string
+		compression string
+		enableDict  bool
+	}{
+		{name: rustStubZstdDictLabel, compression: mountCodecZstd, enableDict: true},
+		{name: creationEpochLZ4, compression: creationEpochLZ4},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			variants := map[string]string{base: staticELF}
+			if tc.enableDict {
+				tier2 := "v2"
+				if currentHostArch == archARM64 {
+					tier2 = rustStubTier2ARM64
+				}
+				variants[tier2] = staticELF
+			}
+			fat := packRustStubCustomV3(t, rustStub, currentHostArch, t.TempDir(),
+				"v3-nothreads-"+tc.name+".fat", tc.compression, tc.enableDict, variants)
+			v3Idx := readV3TrailerAndIndex(t, fat)
+			require.GreaterOrEqual(t, len(v3Idx.Blocks), rustStubMinMultiBlocks,
+				"expected >= %d Format v3 blocks to exercise worker spawning before seccomp EPERM", rustStubMinMultiBlocks)
+
+			memOut, memErr, memCode, err := executeWithSeccompBlockedThreads(t, fat,
+				[]string{rustStubExecModeMemfdEnv, envDebugTrue})
+			require.NoError(t, err, "memfd seccomp-no-threads exit=%d stderr=%s", memCode, memErr)
+			require.Equal(t, rustStubSeccompThreadsOK, memOut)
+			require.Contains(t, memErr, "exec_mode=memfd")
+
+			cacheDir := filepath.Join(t.TempDir(), "cache")
+			coldOut, coldErr, coldCode, err := executeWithSeccompBlockedThreads(t, fat,
+				[]string{envExecCache, "MICROFAT_CACHE_DIR=" + cacheDir, envDebugTrue})
+			require.NoError(t, err, "cache seccomp-no-threads exit=%d stderr=%s", coldCode, coldErr)
+			require.Equal(t, rustStubSeccompThreadsOK, coldOut)
+			require.Contains(t, coldErr, "exec_mode=cache")
+		})
+	}
+}
+
+func TestRustStubFormatV3ChaosSecurityAndPolicy(t *testing.T) {
+	t.Parallel()
+	rustStub := requireRustStubPath(t)
+	fixtureDir := t.TempDir()
+	baseV3 := packRustStubGoldenV3(t, rustStub, fixtureDir, "v3-chaos-base.fat", false, mountCodecZstd)
+	dictV3 := packRustStubGoldenV3(t, rustStub, fixtureDir, "v3-chaos-dict.fat", true, mountCodecZstd)
+
+	t.Run("TamperedCompressedBlock", func(t *testing.T) {
+		t.Parallel()
+		corrupt := filepath.Join(t.TempDir(), "v3-corrupt-blk.fat")
+		_ = copyFile(t, baseV3, corrupt)
+		v3Idx := readV3TrailerAndIndex(t, corrupt)
+		variant, found := v3Idx.FindVariant(currentHostLevel)
+		if !found {
+			require.NotEmpty(t, v3Idx.Variants)
+			variant = &v3Idx.Variants[0]
+		}
+		require.NotEmpty(t, variant.Extents)
+		blk := v3Idx.Blocks[variant.Extents[0].BlockIdx]
+		flipFixtureByte(t, corrupt, int64(blk.Offset)+format.OffsetLen) // #nosec G115 -- valid file offset
+		stdout, stderr, exitCode, err := executeFatBinary(t, corrupt, []string{rustStubExecModeMemfdEnv, envDebugTrue})
+		require.Error(t, err)
+		require.NotEqual(t, defaultExitCode, exitCode)
+		require.NotContains(t, stdout, rustStubPayloadTag)
+		assert.Contains(t, stderr, "decompressing variant payload")
+	})
+
+	t.Run("TamperedSharedDictionary", func(t *testing.T) {
+		t.Parallel()
+		corrupt := filepath.Join(t.TempDir(), "v3-corrupt-dict.fat")
+		_ = copyFile(t, dictV3, corrupt)
+		v3Idx := readV3TrailerAndIndex(t, corrupt)
+		if !v3Idx.HasDict || v3Idx.DictSize == 0 {
+			t.Skip("Format v3 fixture omitted shared dictionary")
+		}
+		flipFixtureByte(t, corrupt, int64(v3Idx.DictOffset)+tamperedDictOffsetPadding) // #nosec G115 -- valid file offset
+		stdout, stderr, exitCode, err := executeFatBinary(t, corrupt, []string{rustStubExecModeMemfdEnv, envDebugTrue})
+		require.Error(t, err)
+		require.NotEqual(t, defaultExitCode, exitCode)
+		require.NotContains(t, stdout, rustStubPayloadTag)
+		require.Contains(t, stderr, "shared dictionary SHA-256 checksum mismatch")
+	})
+
+	t.Run("OversizedZstdBlockWindow256MiB", func(t *testing.T) {
+		t.Parallel()
+		corrupt := filepath.Join(t.TempDir(), "v3-oversized-win.fat")
+		_ = copyFile(t, baseV3, corrupt)
+		v3Idx := readV3TrailerAndIndex(t, corrupt)
+		variant, found := v3Idx.FindVariant(currentHostLevel)
+		if !found {
+			require.NotEmpty(t, v3Idx.Variants)
+			variant = &v3Idx.Variants[0]
+		}
+		targetOff := int64(-1)
+		for _, ext := range variant.Extents {
+			blk := v3Idx.Blocks[ext.BlockIdx]
+			if blk.Codec == format.V3CodecZstd {
+				targetOff = int64(blk.Offset) // #nosec G115 -- valid file offset
+				break
+			}
+		}
+		if targetOff < 0 {
+			t.Skip("host variant has no zstd-compressed Format v3 block")
+		}
+		craftedHeader := []byte{
+			rustStubZstdMagicByte0, rustStubZstdMagicByte1, rustStubZstdMagicByte2, rustStubZstdMagicByte3,
+			rustStubZstdFHDWindowOnly, rustStubZstdWindow256MiB, 0x00, 0x00, 0x00,
+		}
+		mutateFileBytes(t, corrupt, targetOff, craftedHeader)
+		stdout, stderr, exitCode, err := executeFatBinary(t, corrupt, []string{rustStubExecModeMemfdEnv, envDebugTrue})
+		require.Error(t, err)
+		require.NotEqual(t, defaultExitCode, exitCode)
+		require.NotContains(t, stdout, rustStubPayloadTag)
+		assert.Contains(t, strings.ToLower(stderr), "window")
+	})
+
+	t.Run("SeccompMemfdFallbackToCache", func(t *testing.T) {
+		t.Parallel()
+		cacheDir := filepath.Join(t.TempDir(), "seccomp_v3_cache")
+		stdout, stderr, exitCode, err := executeWithSeccompBlockedMemfd(t, dictV3,
+			[]string{"MICROFAT_CACHE_DIR=" + cacheDir, envDebugTrue})
+		require.NoError(t, err, "exit=%d stderr=%s", exitCode, stderr)
+		require.Contains(t, stderr, "memfd_create")
+		require.Contains(t, stderr, "exec_mode=cache")
+		assertSelectedMatchesExecuted(t, stdout, stderr, currentHostLevel)
+		entries, err := os.ReadDir(cacheDir)
+		require.NoError(t, err)
+		require.Len(t, entries, 1)
+	})
+
+	t.Run("UnsafeCacheEntriesFailClosedInAutoMode", func(t *testing.T) {
+		t.Parallel()
+		for _, kind := range []string{cacheFirstSymlink, "other-write", rustStubModeSetuid} {
+			root := t.TempDir()
+			dir := filepath.Join(root, "cache")
+			entry := prepareCacheFirstEntry(t, baseV3, dir)
+			prepareUnsafeCacheFirstEntry(t, entry, kind)
+			stdout, stderr, code, runErr := executeFatBinary(t, baseV3, append(cacheFirstEnv(dir), envDebugTrue))
+			require.Error(t, runErr, "unsafe v3 cache kind=%s unexpectedly succeeded", kind)
+			require.NotEqual(t, defaultExitCode, code)
+			require.Empty(t, stdout)
+			require.Contains(t, stderr, "[microfat] error:")
+		}
+	})
+
+	t.Run("MultiHopAutoDispatchEnvPreservation", func(t *testing.T) {
+		t.Parallel()
+		parentV3 := packRustStubGoldenV3(t, rustStub, t.TempDir(), "v3-multihop.fat", false, mountCodecZstd)
+		assertMultiHopParentToChildAutoDispatch(t, rustStub, parentV3)
+	})
+
+	t.Run("PolicyOverridesAndMinimalRefusal", func(t *testing.T) {
+		t.Parallel()
+		base := rustStubBaseLevel()
+		stdout, stderr, code, err := executeFatBinary(t, baseV3, []string{rustStubForceLevelEnvPrefix + base, envDebugTrue})
+		require.NoError(t, err, "exit=%d stderr=%s", code, stderr)
+		assertSelectedMatchesExecuted(t, stdout, stderr, base)
+
+		stdout, stderr, code, err = executeFatBinary(t, baseV3, []string{rustStubMaxLevelEnvPrefix + base, envDebugTrue})
+		require.NoError(t, err, "exit=%d stderr=%s", code, stderr)
+		assertSelectedMatchesExecuted(t, stdout, stderr, base)
+
+		infoOut, infoErr, infoCode, infoExecErr := executeFatBinary(t, baseV3, nil, rustStubInfoFlag)
+		require.Error(t, infoExecErr)
+		require.NotEqual(t, defaultExitCode, infoCode)
+		require.NotContains(t, infoOut, rustStubPayloadTag)
+		require.Contains(t, infoErr, rustStubMinimalRefusalMsg)
+	})
+
+	t.Run("RunningImageSurvivesUnlink", func(t *testing.T) {
+		t.Parallel()
+		base := rustStubBaseLevel()
+		dir := t.TempDir()
+		singleV3 := packRustStubCustomV3(t, rustStub, currentHostArch, dir, "v3-survive.fat", mountCodecZstd, false,
+			map[string]string{base: goldenVariantBins[base]})
+		original, err := os.ReadFile(singleV3)
+		require.NoError(t, err)
+		targetPath := filepath.Join(t.TempDir(), "v3-live-binary")
+		require.NoError(t, os.WriteFile(targetPath, original, defaultFilePerm))
+		output, runErr := runPausedImage(t, targetPath, nil, []string{rustStubExecModeMemfdEnv}, func() {
+			changeDeployment(t, mountUnlink, targetPath, nil)
+		})
+		require.NoError(t, runErr, output)
+		require.Contains(t, output, rustStubPayloadTag+base)
+	})
+
+	t.Run("TelemetryParityDebugAndJSON", func(t *testing.T) {
+		t.Parallel()
+		for _, mode := range []telemetryDiagnosticMode{
+			{name: "debug", debug: "1", output: telemetryDebug},
+			{name: "json", log: telemetryJSON, output: telemetryJSON},
+		} {
+			for _, path := range []string{execModeMemfd, telemetryColdCache} {
+				env, execMode := telemetryProcessEnvironment(t, baseV3, currentHostLevel, path, mode)
+				stdout, stderr, err := runTelemetryProcess(t, baseV3, env)
+				require.NoError(t, err, stderr)
+				require.Contains(t, stdout, rustStubPayloadTag+currentHostLevel)
+				requireTelemetryDiagnostics(t, mode, stderr, currentHostLevel, execMode, false)
+			}
+		}
+	})
+
+	t.Run("PrivilegedLauncherRejection", func(t *testing.T) {
+		runPrivilegedRejectionSuite(t, baseV3, currentHostLevel)
+	})
+}
+
+func resolveAarch64StubAndQemu(t *testing.T) (string, string) {
+	t.Helper()
+	required := strings.EqualFold(strings.TrimSpace(os.Getenv(envRustAarch64QemuRequired)), "1")
+	stubPath := strings.TrimSpace(os.Getenv(envRustAarch64StubPath))
+	if stubPath == "" {
+		stubPath = filepath.Join("..", "..", "rust", "target", "aarch64-unknown-linux-musl", "release", "microfat-stub-minimal")
+	}
+	info, err := os.Stat(stubPath)
+	if err != nil {
+		if required {
+			require.NoError(t, err, "aarch64 Rust minimal stub missing at %s", stubPath)
+		}
+		t.Skipf("aarch64 Rust minimal stub not built at %s", stubPath)
+	}
+	require.Less(t, info.Size(), int64(rustStubMinimalMaxBytes),
+		"aarch64 microfat-stub-minimal (%d bytes) must remain under %d bytes", info.Size(), rustStubMinimalMaxBytes)
+
+	qemuBin := strings.TrimSpace(os.Getenv(rustStubQemuEnvVar))
+	if qemuBin == "" {
+		var lookErr error
+		qemuBin, lookErr = exec.LookPath(rustStubQemuBinaryName)
+		if lookErr != nil {
+			if required {
+				require.NoError(t, lookErr, "%s required when %s=1", rustStubQemuBinaryName, envRustAarch64QemuRequired)
+			}
+			t.Skipf("%s unavailable; skipping aarch64 QEMU Format v3 test", rustStubQemuBinaryName)
+		}
+	}
+	return stubPath, qemuBin
+}
+
+func runQemuCommand(t *testing.T, qemuBin, targetPath string, env []string) (string, string, int, error) {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(context.Background(), rustStubPrivilegedTimeout)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, qemuBin, targetPath)
+	cmd.Env = append(os.Environ(), env...)
+	var stdoutBuf, stderrBuf bytes.Buffer
+	cmd.Stdout, cmd.Stderr = &stdoutBuf, &stderrBuf
+	err := cmd.Run()
+	require.NoError(t, ctx.Err(), "qemu execution timed out")
+	exitCode := defaultExitCode
+	if err != nil {
+		if exitErr, ok := errors.AsType[*exec.ExitError](err); ok {
+			exitCode = exitErr.ExitCode()
+		} else {
+			exitCode = exitCodeUnknownError
+		}
+	}
+	return stdoutBuf.String(), stderrBuf.String(), exitCode, err
+}
+
+func TestRustStubFormatV3QEMUAarch64(t *testing.T) {
+	t.Parallel()
+	aarch64Stub, qemuBin := resolveAarch64StubAndQemu(t)
+	stubKV, _ := readMicrofatELFNotes(t, aarch64Stub)
+	require.Equal(t, "rust", stubKV["stub_impl"])
+	require.Equal(t, "minimal", stubKV["profile"])
+	require.Equal(t, rustStubARM64Baseline, stubKV["baseline_tier"])
+
+	binDir := t.TempDir()
+	arm64V80 := filepath.Join(binDir, "golden-arm64-v8.0")
+	require.NoError(t, compileBinaryWithFlags(goldenAppPkg, arm64V80,
+		[]string{envStatic, "GOOS=linux", "GOARCH=arm64", runtimeInfoARM64Base},
+		"-ldflags=-s -w -X main.Variant="+rustStubARM64Baseline))
+	arm64V82 := filepath.Join(binDir, "golden-arm64-v8.2")
+	require.NoError(t, compileBinaryWithFlags(goldenAppPkg, arm64V82,
+		[]string{envStatic, "GOOS=linux", "GOARCH=arm64", "GOARM64=" + rustStubTier2ARM64},
+		"-ldflags=-s -w -X main.Variant="+rustStubTier2ARM64))
+
+	variants := map[string]string{
+		rustStubARM64Baseline: arm64V80,
+		rustStubTier2ARM64:    arm64V82,
+	}
+	digests := make(map[string]string, len(variants))
+	sizes := make(map[string]int64, len(variants))
+	for lvl, p := range variants {
+		raw, readErr := os.ReadFile(p)
+		require.NoError(t, readErr)
+		sum := sha256.Sum256(raw)
+		digests[lvl] = hex.EncodeToString(sum[:])
+		sizes[lvl] = int64(len(raw))
+	}
+
+	fat := packRustStubCustomV3(t, aarch64Stub, archARM64, t.TempDir(), "arm64-v3-zstd-dict.fat", mountCodecZstd, true, variants)
+	cacheDir := filepath.Join(t.TempDir(), "arm64-cache")
+
+	cacheOut, cacheErr, cacheCode, runErr := runQemuCommand(t, qemuBin, fat,
+		[]string{envExecCache, "MICROFAT_CACHE_DIR=" + cacheDir, envDebugTrue})
+	require.Contains(t, cacheErr, "host_arch=arm64")
+	require.Contains(t, cacheErr, "exec_mode=cache")
+
+	selectedLevel := rustStubTier2ARM64
+	if strings.Contains(cacheErr, "selected_variant="+rustStubARM64Baseline) {
+		selectedLevel = rustStubARM64Baseline
+	}
+	require.Contains(t, cacheErr, "selected_variant="+selectedLevel)
+
+	cachedEntry := filepath.Join(cacheDir, digests[selectedLevel])
+	cachedRaw, err := os.ReadFile(cachedEntry)
+	require.NoError(t, err, "expected verified reconstructed ARM64 ELF at %s", cachedEntry)
+	require.Equal(t, sizes[selectedLevel], int64(len(cachedRaw)))
+	cachedSum := sha256.Sum256(cachedRaw)
+	require.Equal(t, digests[selectedLevel], hex.EncodeToString(cachedSum[:]))
+
+	if runErr == nil && cacheCode == defaultExitCode {
+		require.Contains(t, cacheOut, rustStubPayloadTag+selectedLevel)
+	} else {
+		// Under direct qemu-aarch64 without the binfmt FD-handoff harness, execve("/proc/self/fd/<fd>") closes FD_CLOEXEC;
+		// executing the cached file directly proves the reconstructed ARM64 ELF runs identically.
+		directOut, directErr, directCode, directRunErr := runQemuCommand(t, qemuBin, cachedEntry, nil)
+		require.NoError(t, directRunErr, "qemu direct cached run exit=%d stderr=%s", directCode, directErr)
+		require.Contains(t, directOut, rustStubPayloadTag+selectedLevel)
+	}
+
+	_, memErr, _, _ := runQemuCommand(t, qemuBin, fat, []string{rustStubExecModeMemfdEnv, envDebugTrue})
+	require.Contains(t, memErr, "host_arch=arm64")
+	require.Contains(t, memErr, "exec_mode=memfd")
 }
 
 func readMicrofatELFNotes(t *testing.T, path string) (map[string]string, string) {

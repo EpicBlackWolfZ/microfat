@@ -20,3 +20,4 @@ pub mod privilege;
 pub mod provenance;
 pub mod sha256_hw;
 pub mod telemetry;
+pub mod v3_extract;

@@ -9,7 +9,6 @@ use microfat_stub_core::cgroup::{
     resolve_profile_gogc, retained_memory_limit, CpuPolicy, GcProfile, GogcOutcome,
     DEFAULT_MIN_HEADROOM_BYTES,
 };
-use microfat_stub_core::format::SelectedVariant;
 use microfat_stub_core::microarch::{highest_arm64_level_str, HostCaps, SelectionPolicy};
 use microfat_stub_core::policy::{
     encode_hex_sha256, env_key_of, format_u64_decimal, is_microfat_internal_env,
@@ -17,6 +16,7 @@ use microfat_stub_core::policy::{
 };
 
 use crate::cgroup_linux::CgroupLimits;
+use crate::extract::DispatchVariant;
 use crate::io::getenv_bytes;
 
 extern "C" {
@@ -160,7 +160,7 @@ pub fn env_val_of<'a>(env_lines: &'a [Vec<u8>], key: &[u8]) -> Option<&'a [u8]> 
 pub fn build_runtime_exec_env(
     original_exe: &[u8],
     host: HostCaps,
-    variant: &SelectedVariant<'_>,
+    variant: &DispatchVariant<'_>,
     exec_mode_str: &[u8],
     policy_applied: Option<&'static str>,
     override_reason: Option<&[u8]>,
