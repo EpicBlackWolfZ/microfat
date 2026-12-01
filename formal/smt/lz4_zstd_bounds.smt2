@@ -1,5 +1,5 @@
 ; SMT-LIB2 64-bit signed bitvector proof for Zstd frame window caps and LZ4/bounded-writer streaming limits.
-; Matches internal/codec/zstd.go, internal/codec/lz4.go, and experiments/v3lab/rust-stub/src/main.rs.
+; Matches internal/codec/zstd.go, internal/codec/lz4.go, and rust/crates/microfat-stub-runtime/src/.
 ;
 ; Expected output: sat, unsat, unsat, sat, unsat
 

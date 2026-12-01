@@ -13,7 +13,6 @@ results/
 
 # Formal verification and lab build artifacts
 formal/lean/.lake/
-experiments/v3lab/rust-stub/target/
 rust/target/
 rust/fuzz/target/
 rust/fuzz/Cargo.lock

@@ -45,6 +45,7 @@ const (
 	cdcSizeMult         = 2
 	minDictSamples      = 2
 	preallocHalfDiv     = 2
+	arm64InsnLen        = 4
 	arm64AlignMask      = uint64(arm64InsnLen - 1)
 	arm64AlignRound     = uint64(arm64InsnLen - 1)
 

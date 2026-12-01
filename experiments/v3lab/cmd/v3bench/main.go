@@ -60,7 +60,7 @@ const (
 	usPerMs            = 1000.0
 	corpusBaseDir      = ".work/v3lab/corpus"
 	defaultE2EDir      = ".work/v3lab/e2e"
-	defaultRustStub    = "experiments/v3lab/rust-stub/target/x86_64-unknown-linux-musl/release/microfat-stub-rs"
+	defaultRustStub    = "rust/target/x86_64-unknown-linux-musl/release/microfat-stub-minimal"
 	archFilterAll      = "all"
 )
 

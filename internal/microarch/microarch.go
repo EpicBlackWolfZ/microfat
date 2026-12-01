@@ -1340,124 +1340,56 @@ func extractX86FeatureList(f X86Features) []string {
 	return list
 }
 
+type arm64FlagFeature struct {
+	enabled bool
+	name    string
+}
+
+func appendFlaggedFeatures(list []string, flags []arm64FlagFeature) []string {
+	for _, flag := range flags {
+		if flag.enabled {
+			list = append(list, flag.name)
+		}
+	}
+	return list
+}
+
 func extractARM64FeatureList(f ARM64Features) []string {
 	list := make([]string, 0, maxARM64Features)
-	list = appendSIMDFeatureList(list, f)
-	list = appendCryptoFeatureList(list, f)
-	list = appendCoreFeatureList(list, f)
-	return list
-}
-
-func appendSIMDFeatureList(list []string, f ARM64Features) []string {
-	if f.HasFP {
-		list = append(list, "fp")
-	}
-	if f.HasASIMD {
-		list = append(list, "asimd")
-	}
-	if f.HasFPHP {
-		list = append(list, "fphp")
-	}
-	if f.HasASIMDHP {
-		list = append(list, "asimdhp")
-	}
-	if f.HasASIMDDP {
-		list = append(list, "asimddp")
-	}
-	if f.HasSVE {
-		list = append(list, "sve")
-	}
-	if f.HasSVE2 {
-		list = append(list, "sve2")
-	}
-	if f.HasI8MM {
-		list = append(list, "i8mm")
-	}
-	if f.HasBF16 {
-		list = append(list, "bf16")
-	}
-	if f.HasSME {
-		list = append(list, "sme")
-	}
-	if f.HasSME2 {
-		list = append(list, "sme2")
-	}
-	if f.HasASIMDFHM {
-		list = append(list, "asimdfhm")
-	}
-	if f.HasASIMDRDM {
-		list = append(list, "asimdrdm")
-	}
-	return list
-}
-
-func appendCryptoFeatureList(list []string, f ARM64Features) []string {
-	if f.HasAES {
-		list = append(list, "aes")
-	}
-	if f.HasPMULL {
-		list = append(list, "pmull")
-	}
-	if f.HasSHA1 {
-		list = append(list, "sha1")
-	}
-	if f.HasSHA2 {
-		list = append(list, "sha2")
-	}
-	if f.HasSHA3 {
-		list = append(list, "sha3")
-	}
-	if f.HasSHA512 {
-		list = append(list, "sha512")
-	}
-	if f.HasSM3 {
-		list = append(list, "sm3")
-	}
-	if f.HasSM4 {
-		list = append(list, "sm4")
-	}
-	return list
-}
-
-func appendCoreFeatureList(list []string, f ARM64Features) []string {
-	if f.HasATOMICS {
-		list = append(list, "atomics")
-	}
-	if f.HasCRC32 {
-		list = append(list, "crc32")
-	}
-	if f.HasJSCVT {
-		list = append(list, "jscvt")
-	}
-	if f.HasFCMA {
-		list = append(list, "fcma")
-	}
-	if f.HasLRCPC {
-		list = append(list, "lrcpc")
-	}
-	if f.HasDCPOP {
-		list = append(list, "dcpop")
-	}
-	if f.HasDIT {
-		list = append(list, "dit")
-	}
-	if f.HasWFxT {
-		list = append(list, "wfxt")
-	}
-	if f.HasMOPS {
-		list = append(list, "mops")
-	}
-	if f.HasNMI {
-		list = append(list, "nmi")
-	}
-	if f.HasHBC {
-		list = append(list, "hbc")
-	}
-	if f.HasGCS {
-		list = append(list, "gcs")
-	}
-	if f.HasTHE {
-		list = append(list, "the")
-	}
-	return list
+	return appendFlaggedFeatures(list, []arm64FlagFeature{
+		{f.HasFP, "fp"},
+		{f.HasASIMD, "asimd"},
+		{f.HasFPHP, "fphp"},
+		{f.HasASIMDHP, "asimdhp"},
+		{f.HasASIMDDP, "asimddp"},
+		{f.HasSVE, "sve"},
+		{f.HasSVE2, "sve2"},
+		{f.HasI8MM, "i8mm"},
+		{f.HasBF16, "bf16"},
+		{f.HasSME, "sme"},
+		{f.HasSME2, "sme2"},
+		{f.HasASIMDFHM, "asimdfhm"},
+		{f.HasASIMDRDM, "asimdrdm"},
+		{f.HasAES, "aes"},
+		{f.HasPMULL, "pmull"},
+		{f.HasSHA1, "sha1"},
+		{f.HasSHA2, "sha2"},
+		{f.HasSHA3, "sha3"},
+		{f.HasSHA512, "sha512"},
+		{f.HasSM3, "sm3"},
+		{f.HasSM4, "sm4"},
+		{f.HasATOMICS, "atomics"},
+		{f.HasCRC32, "crc32"},
+		{f.HasJSCVT, "jscvt"},
+		{f.HasFCMA, "fcma"},
+		{f.HasLRCPC, "lrcpc"},
+		{f.HasDCPOP, "dcpop"},
+		{f.HasDIT, "dit"},
+		{f.HasWFxT, "wfxt"},
+		{f.HasMOPS, "mops"},
+		{f.HasNMI, "nmi"},
+		{f.HasHBC, "hbc"},
+		{f.HasGCS, "gcs"},
+		{f.HasTHE, "the"},
+	})
 }

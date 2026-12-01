@@ -109,7 +109,7 @@ func seedMinimalValidRepo(t *testing.T) string {
 		"",
 		"See [prewarm](cli-reference.md#microfat-prewarm-binary).",
 	}, "\n"))
-	writeFixtureFile(t, root, "experiments/v3lab/rust-stub/src/format.rs", strings.Join([]string{
+	writeFixtureFile(t, root, "rust/crates/microfat-stub-core/src/format.rs", strings.Join([]string{
 		`pub const TRAILER_MAGIC: &[u8; 8] = b"\x00\xFA\x7FMICRO";`,
 		`pub const TRAILER_SIZE: usize = 56;`,
 		`pub const INDEX_MAGIC_V2: &[u8; 4] = b"\x00\xFAM2";`,
@@ -426,7 +426,7 @@ func TestCodeDocDriftChecks(t *testing.T) {
 		{
 			name: "rust_format_constant_drift",
 			mutate: func(t *testing.T, root string) {
-				writeFixtureFile(t, root, "experiments/v3lab/rust-stub/src/format.rs",
+				writeFixtureFile(t, root, "rust/crates/microfat-stub-core/src/format.rs",
 					"pub const TRAILER_SIZE: usize = 64;\npub const FORMAT_VERSION_2: u16 = 2;\n")
 			},
 			wantRule: "drift-rust-format",
@@ -434,7 +434,7 @@ func TestCodeDocDriftChecks(t *testing.T) {
 		{
 			name: "rust_max_index_size_drift",
 			mutate: func(t *testing.T, root string) {
-				writeFixtureFile(t, root, "experiments/v3lab/rust-stub/src/format.rs", strings.Join([]string{
+				writeFixtureFile(t, root, "rust/crates/microfat-stub-core/src/format.rs", strings.Join([]string{
 					`pub const TRAILER_MAGIC: &[u8; 8] = b"\x00\xFA\x7FMICRO";`,
 					`pub const TRAILER_SIZE: usize = 56;`,
 					`pub const INDEX_MAGIC_V2: &[u8; 4] = b"\x00\xFAM2";`,
@@ -538,5 +538,15 @@ func TestDocGateEdgeCasesAndErrors(t *testing.T) {
 		report, err := Check(root)
 		require.NoError(t, err)
 		assert.True(t, hasRule(report.Findings, "ledger-unknown-ci-step"), report.Format())
+	})
+
+	t.Run("unreadable_rust_format_returns_error", func(t *testing.T) {
+		t.Parallel()
+		root := seedMinimalValidRepo(t)
+		rustFmtPath := filepath.Join(root, "rust", "crates", "microfat-stub-core", "src", "format.rs")
+		require.NoError(t, os.Remove(rustFmtPath))
+		require.NoError(t, os.MkdirAll(rustFmtPath, 0o755))
+		_, err := Check(root)
+		require.Error(t, err)
 	})
 }

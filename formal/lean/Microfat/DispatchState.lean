@@ -3,7 +3,7 @@
   launcher dispatch (`auto` / `memfd` / `cache`), 4-seal monotonic lockouts,
   unsafe/corrupt/noexec cache handling, and `MICROFAT_EXEC_MODE` vs
   `MICROFAT_DISPATCH_MODE` separation. Matches `SPEC-0003` and
-  `cmd/microfat-stub/exec_linux.go` + `experiments/v3lab/rust-stub/src/main.rs`.
+  `cmd/microfat-stub/exec_linux.go` + `rust/crates/microfat-stub-runtime/src/`.
 -/
 
 namespace Microfat.DispatchState

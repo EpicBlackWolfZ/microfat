@@ -3,6 +3,7 @@ version: "2"
 linters:
   enable:
     - bodyclose
+    - dupl
     - errcheck
     - goconst
     - gocritic
@@ -19,7 +20,6 @@ linters:
     - unconvert
     - unused
   disable:
-    - dupl
     - staticcheck
 
   settings:
