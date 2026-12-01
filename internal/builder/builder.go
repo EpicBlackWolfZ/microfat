@@ -72,9 +72,9 @@ func validateBuildOptions(m *Manifest, opts BuildOptions) error {
 	if opts.FormatVersion == format.FormatVersion1 {
 		return fmt.Errorf("%w: Format v1 was removed in v0.4.0; use Format v2", format.ErrUnsupportedVersion)
 	}
-	if opts.FormatVersion != 0 && opts.FormatVersion != format.FormatVersion2 {
-		return fmt.Errorf("%w: got version %d, expected %d",
-			format.ErrUnsupportedVersion, opts.FormatVersion, format.FormatVersion2)
+	if opts.FormatVersion != 0 && opts.FormatVersion != format.FormatVersion2 && opts.FormatVersion != format.FormatVersion3 {
+		return fmt.Errorf("%w: got version %d, expected %d or %d",
+			format.ErrUnsupportedVersion, opts.FormatVersion, format.FormatVersion2, format.FormatVersion3)
 	}
 	return nil
 }
@@ -464,6 +464,9 @@ func assemblePackOptions(
 	packOpts.SkipELFValidation = opts.SkipELFValidation
 	packOpts.AllowMixedABI = opts.AllowMixedABI
 	packOpts.ABIReportCallback = opts.ABIReportCallback
+	if m.FormatVersion != 0 {
+		packOpts.FormatVersion = m.FormatVersion
+	}
 	if opts.FormatVersion != 0 {
 		packOpts.FormatVersion = opts.FormatVersion
 	}

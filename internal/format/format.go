@@ -165,6 +165,7 @@ type Index struct {
 	DictionarySHA256 string         `json:"dictionary_sha256,omitempty"`
 	DictionaryID     uint32         `json:"dictionary_id,omitempty"`
 	Variants         []VariantEntry `json:"variants"`
+	V3               *V3Index       `json:"-"`
 }
 
 // DispatchTelemetry records structured runtime execution metadata and performance timings.
@@ -357,27 +358,32 @@ type PrewarmTelemetry struct {
 
 // BinaryInfo represents the structured JSON output for launcher inspection.
 type BinaryInfo struct {
-	AppName          string         `json:"app_name"`
-	TargetOS         string         `json:"target_os"`
-	TargetArch       string         `json:"target_arch"`
-	FatBinarySize    int64          `json:"fat_binary_size"`
-	HostOS           string         `json:"host_os"`
-	HostArch         string         `json:"host_arch"`
-	HostLevel        string         `json:"host_level"`
-	SelectedVariant  string         `json:"selected_variant"`
-	SelectedSize     int64          `json:"selected_size"`
-	SelectionError   string         `json:"selection_error,omitempty"`
-	ExecMode         string         `json:"exec_mode"`
-	PolicyApplied    string         `json:"policy_applied,omitempty"`
-	PolicyReason     string         `json:"policy_reason,omitempty"`
-	DictionaryOffset int64          `json:"dictionary_offset,omitempty"`
-	DictionarySize   int64          `json:"dictionary_size,omitempty"`
-	DictionarySHA256 string         `json:"dictionary_sha256,omitempty"`
-	DictionaryID     uint32         `json:"dictionary_id,omitempty"`
-	Cgroup           *CgroupInfo    `json:"cgroup,omitempty"`
-	Runtime          *RuntimeInfo   `json:"runtime,omitempty"`
-	Variants         []VariantEntry `json:"variants"`
-	HostFeatures     []string       `json:"host_features"`
+	AppName                string         `json:"app_name"`
+	TargetOS               string         `json:"target_os"`
+	TargetArch             string         `json:"target_arch"`
+	FatBinarySize          int64          `json:"fat_binary_size"`
+	ContainerFormat        string         `json:"container_format,omitempty"`
+	TotalBlockCount        int            `json:"total_block_count,omitempty,omitzero"`
+	UniqueBlockCount       int            `json:"unique_block_count,omitempty,omitzero"`
+	DeduplicatedBlockCount int            `json:"deduplicated_block_count,omitempty,omitzero"`
+	ElfFilterVersion       string         `json:"elffilter_version,omitempty"`
+	HostOS                 string         `json:"host_os"`
+	HostArch               string         `json:"host_arch"`
+	HostLevel              string         `json:"host_level"`
+	SelectedVariant        string         `json:"selected_variant"`
+	SelectedSize           int64          `json:"selected_size"`
+	SelectionError         string         `json:"selection_error,omitempty"`
+	ExecMode               string         `json:"exec_mode"`
+	PolicyApplied          string         `json:"policy_applied,omitempty"`
+	PolicyReason           string         `json:"policy_reason,omitempty"`
+	DictionaryOffset       int64          `json:"dictionary_offset,omitempty"`
+	DictionarySize         int64          `json:"dictionary_size,omitempty"`
+	DictionarySHA256       string         `json:"dictionary_sha256,omitempty"`
+	DictionaryID           uint32         `json:"dictionary_id,omitempty"`
+	Cgroup                 *CgroupInfo    `json:"cgroup,omitempty"`
+	Runtime                *RuntimeInfo   `json:"runtime,omitempty"`
+	Variants               []VariantEntry `json:"variants"`
+	HostFeatures           []string       `json:"host_features"`
 }
 
 // CgroupInfo represents container cgroup telemetry and auto-tuning limits.
@@ -466,8 +472,14 @@ func (idx *Index) ValidateBounds(indexOffset int64) error {
 	if idx.Version == FormatVersion1 {
 		return fmt.Errorf("%w: Format v1 was removed in v0.4.0; use Format v2", ErrUnsupportedVersion)
 	}
+	if idx.Version == FormatVersion3 {
+		if idx.V3 == nil {
+			return ErrInvalidV3Index
+		}
+		return idx.V3.ValidateBounds(indexOffset)
+	}
 	if idx.Version != FormatVersion2 {
-		return fmt.Errorf("%w: got version %d, expected %d", ErrUnsupportedVersion, idx.Version, FormatVersion2)
+		return fmt.Errorf("%w: got version %d, expected %d or %d", ErrUnsupportedVersion, idx.Version, FormatVersion2, FormatVersion3)
 	}
 
 	if indexOffset < 0 {
@@ -908,7 +920,7 @@ func ReadTrailerAndIndex(r io.ReaderAt, totalSize int64) (*Index, error) {
 	// #nosec G115 -- trailer format offset and size
 	indexSize := int64(binary.LittleEndian.Uint64(trailerBuf[OffsetLen:offset]))
 
-	_, err := checkTrailerAndIndexBounds(totalSize, indexOffset, indexSize, TrailerSize, MaxIndexSize)
+	_, err := checkTrailerAndIndexBounds(totalSize, indexOffset, indexSize, TrailerSize, V3MaxIndexSize)
 	if err != nil {
 		if errors.Is(err, ErrInvalidIndexOffset) {
 			return nil, fmt.Errorf("%w: offset %d beyond trailer %d",
@@ -927,6 +939,24 @@ func ReadTrailerAndIndex(r io.ReaderAt, totalSize int64) (*Index, error) {
 	actualHash := sha256.Sum256(idxBytes)
 	if !bytes.Equal(actualHash[:], expectedHash) {
 		return nil, fmt.Errorf("%w: expected %x, got %x", ErrIndexCorrupted, expectedHash, actualHash)
+	}
+
+	if bytes.HasPrefix(idxBytes, []byte(IndexMagicV3)) {
+		if _, v3Err := checkV3TrailerAndIndexBounds(totalSize, indexOffset, indexSize, TrailerSize); v3Err != nil {
+			return nil, fmt.Errorf("validating format v3 trailer boundaries: %w", v3Err)
+		}
+		v3Idx, v3Err := UnmarshalV3Index(idxBytes)
+		if v3Err != nil {
+			return nil, fmt.Errorf("deserializing format v3 index: %w", v3Err)
+		}
+		if bErr := v3Idx.ValidateBounds(indexOffset); bErr != nil {
+			return nil, fmt.Errorf("validating format v3 boundaries: %w", bErr)
+		}
+		return v3Idx.ToIndex(), nil
+	}
+
+	if indexSize > MaxIndexSize {
+		return nil, fmt.Errorf("%w: index size %d exceeds maximum %d", ErrInvalidIndexSize, indexSize, MaxIndexSize)
 	}
 
 	if looksLikeLegacyJSONIndex(idxBytes) {
@@ -988,13 +1018,21 @@ func EscapeJSONString(s string) string {
 	return sb.String()
 }
 
-// WriteIndexAndTrailerWithVersion writes the serialized Format v2 binary index followed by the 56-byte trailer.
+// WriteIndexAndTrailerWithVersion writes the serialized Format v2 or Format v3 binary index followed by the 56-byte trailer.
 func WriteIndexAndTrailerWithVersion(w io.Writer, idx *Index, currentOffset int64, version int) (int64, error) {
 	if currentOffset < 0 {
 		return 0, fmt.Errorf("invalid negative offset %d", currentOffset)
 	}
 	if version == FormatVersion1 {
 		return 0, fmt.Errorf("%w: Format v1 was removed in v0.4.0; use Format v2", ErrUnsupportedVersion)
+	}
+	if version == FormatVersion3 {
+		if idx == nil || idx.V3 == nil {
+			return 0, ErrInvalidV3Index
+		}
+		idx.Version = FormatVersion3
+		idx.V3.Version = FormatVersion3
+		return WriteV3IndexAndTrailer(w, idx.V3, currentOffset)
 	}
 	if version != FormatVersion2 {
 		return 0, fmt.Errorf("%w: %d", ErrUnsupportedVersion, version)

@@ -17,6 +17,7 @@ import (
 
 	"golang.org/x/sys/unix"
 
+	"github.com/EpicBlackWolfZ/microfat/internal/codec"
 	"github.com/stretchr/testify/require"
 )
 
@@ -1355,7 +1356,7 @@ func TestFormatVersion2BinaryRoundTrip(t *testing.T) {
 				CompressedSize:   300,
 				UncompressedSize: 800,
 				SHA256:           testSHA256Sample,
-				Compression:      "none",
+				Compression:      codec.AlgorithmNone,
 			},
 			{
 				Level:            "v4",
@@ -1388,7 +1389,7 @@ func TestFormatVersion2BinaryRoundTrip(t *testing.T) {
 	if len(readIdx.Variants) != 2 {
 		t.Fatalf("expected 2 variants, got %d", len(readIdx.Variants))
 	}
-	if readIdx.Variants[0].Compression != "none" || readIdx.Variants[1].Compression != defaultCompressionAlgorithm {
+	if readIdx.Variants[0].Compression != codec.AlgorithmNone || readIdx.Variants[1].Compression != defaultCompressionAlgorithm {
 		t.Errorf("variant compressions mismatch: %+v", readIdx.Variants)
 	}
 }

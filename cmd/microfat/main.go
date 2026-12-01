@@ -231,8 +231,24 @@ func newInspectCmd() *cobra.Command {
 				return fmt.Errorf("reading binary manifest: %w", err)
 			}
 
+			diag := idx.Diagnostics()
 			if jsonOutput {
-				if err := json.MarshalWrite(cmd.OutOrStdout(), idx, jsontext.WithIndent("  ")); err != nil {
+				out := struct {
+					*format.Index
+					ContainerFormat        string `json:"container_format"`
+					TotalBlockCount        int    `json:"total_block_count,omitempty,omitzero"`
+					UniqueBlockCount       int    `json:"unique_block_count,omitempty,omitzero"`
+					DeduplicatedBlockCount int    `json:"deduplicated_block_count,omitempty,omitzero"`
+					ElfFilterVersion       string `json:"elffilter_version,omitempty"`
+				}{
+					Index:                  idx,
+					ContainerFormat:        diag.ContainerFormat,
+					TotalBlockCount:        diag.TotalBlockCount,
+					UniqueBlockCount:       diag.UniqueBlockCount,
+					DeduplicatedBlockCount: diag.DeduplicatedBlockCount,
+					ElfFilterVersion:       diag.ElfFilterVersion,
+				}
+				if err := json.MarshalWrite(cmd.OutOrStdout(), out, jsontext.WithIndent("  ")); err != nil {
 					return fmt.Errorf("encoding json: %w", err)
 				}
 				_, _ = fmt.Fprintln(cmd.OutOrStdout())
@@ -245,6 +261,10 @@ func newInspectCmd() *cobra.Command {
 			_, _ = fmt.Fprintf(out, "Format Version:    v%d (%s)\n", idx.Version, formatVersionName(idx.Version))
 			_, _ = fmt.Fprintf(out, "Target Platform:   %s/%s\n", idx.TargetOS, idx.TargetArch)
 			_, _ = fmt.Fprintf(out, "Total Size:        %d bytes\n", stat.Size())
+			if diag.UniqueBlockCount > 0 {
+				_, _ = fmt.Fprintf(out, "Block Pool:        %d unique blocks / %d total extents (%d deduplicated, elffilter: %s)\n",
+					diag.UniqueBlockCount, diag.TotalBlockCount, diag.DeduplicatedBlockCount, diag.ElfFilterVersion)
+			}
 			if idx.DictionarySize > 0 {
 				_, _ = fmt.Fprintf(out, "Shared Dictionary: %d bytes (offset %d, sha256: %.12s...)\n",
 					idx.DictionarySize, idx.DictionaryOffset, idx.DictionarySHA256)
@@ -293,14 +313,25 @@ func newVerifyCmd() *cobra.Command {
 			}
 
 			if jsonOutput {
+				diag := idx.Diagnostics()
 				out := struct {
-					AppName string                    `json:"app_name"`
-					Valid   bool                      `json:"valid"`
-					Results []pack.VerificationResult `json:"results"`
+					AppName                string                    `json:"app_name"`
+					Valid                  bool                      `json:"valid"`
+					ContainerFormat        string                    `json:"container_format"`
+					TotalBlockCount        int                       `json:"total_block_count,omitempty,omitzero"`
+					UniqueBlockCount       int                       `json:"unique_block_count,omitempty,omitzero"`
+					DeduplicatedBlockCount int                       `json:"deduplicated_block_count,omitempty,omitzero"`
+					ElfFilterVersion       string                    `json:"elffilter_version,omitempty"`
+					Results                []pack.VerificationResult `json:"results"`
 				}{
-					AppName: idx.AppName,
-					Valid:   true,
-					Results: results,
+					AppName:                idx.AppName,
+					Valid:                  true,
+					ContainerFormat:        diag.ContainerFormat,
+					TotalBlockCount:        diag.TotalBlockCount,
+					UniqueBlockCount:       diag.UniqueBlockCount,
+					DeduplicatedBlockCount: diag.DeduplicatedBlockCount,
+					ElfFilterVersion:       diag.ElfFilterVersion,
+					Results:                results,
 				}
 				for _, r := range results {
 					if !r.Valid {
@@ -610,6 +641,13 @@ func explicitDictionarySize(cmd *cobra.Command, size int) int {
 	return 0
 }
 
+func explicitFormatVersion(cmd *cobra.Command, version int) int {
+	if cmd.Flags().Changed(flagNameFormatVersion) {
+		return version
+	}
+	return 0
+}
+
 func validateFormatVersionFlag(cmd *cobra.Command, version int) error {
 	if !cmd.Flags().Changed(flagNameFormatVersion) {
 		return nil
@@ -617,10 +655,18 @@ func validateFormatVersionFlag(cmd *cobra.Command, version int) error {
 	if version == format.FormatVersion1 {
 		return fmt.Errorf("%w: Format v1 was removed in v0.4.0; use Format v2", format.ErrUnsupportedVersion)
 	}
-	if version != format.FormatVersion2 {
-		return fmt.Errorf("%w: got version %d, expected %d", format.ErrUnsupportedVersion, version, format.FormatVersion2)
+	if version != format.FormatVersion2 && version != format.FormatVersion3 {
+		return fmt.Errorf("%w: got version %d, expected %d or %d",
+			format.ErrUnsupportedVersion, version, format.FormatVersion2, format.FormatVersion3)
 	}
 	return nil
+}
+
+func printPackV3Summary(idx *format.Index) {
+	if diag := idx.Diagnostics(); diag.ContainerFormat == "v3" {
+		fmt.Printf("  • Format v3: %d unique blocks / %d total extents (%d deduplicated, elffilter: %s)\n",
+			diag.UniqueBlockCount, diag.TotalBlockCount, diag.DeduplicatedBlockCount, diag.ElfFilterVersion)
+	}
 }
 
 func runManifestPack(cmd *cobra.Command, flags builder.BuildOptions, rawCompression []string) error {
@@ -639,6 +685,7 @@ func runManifestPack(cmd *cobra.Command, flags builder.BuildOptions, rawCompress
 		return fmt.Errorf("packaging error: %w", err)
 	}
 	fmt.Printf("Successfully packaged %d variants into '%s':\n", len(res.Index.Variants), res.OutputPath)
+	printPackV3Summary(res.Index)
 	for _, v := range res.Index.Variants {
 		fmt.Printf("  • %-6s [%s] -> uncompressed: %d B | compressed: %d B\n", v.Level, v.Compression, v.UncompressedSize, v.CompressedSize)
 	}
@@ -757,6 +804,7 @@ func runDirectPack(
 	}
 
 	fmt.Printf("Successfully packaged %d variants into '%s':\n", len(idx.Variants), flags.OutputPath)
+	printPackV3Summary(idx)
 	for _, v := range idx.Variants {
 		fmt.Printf("  • %-6s [%s] -> uncompressed: %d B | compressed: %d B\n", v.Level, v.Compression, v.UncompressedSize, v.CompressedSize)
 	}
@@ -770,6 +818,7 @@ func runDirectPack(
 // An omitted dictionary size must not overwrite the manifest's explicit value.
 func manifestBuildOptions(cmd *cobra.Command, flags builder.BuildOptions) builder.BuildOptions {
 	flags.DictSize = explicitDictionarySize(cmd, flags.DictSize)
+	flags.FormatVersion = explicitFormatVersion(cmd, flags.FormatVersion)
 	flags.Stdout = cmd.OutOrStdout()
 	flags.Stderr = cmd.ErrOrStderr()
 	if flags.WarnFunc == nil {
@@ -793,7 +842,7 @@ func bindManifestBuildFlags(cmd *cobra.Command, flags *builder.BuildOptions, raw
 	cmd.Flags().IntVar(&flags.DictSize, "dict-size", codec.DefaultDictSize,
 		"Target shared Zstandard dictionary size in bytes (default: 112 KB)")
 	cmd.Flags().IntVar(&flags.FormatVersion, flagNameFormatVersion, format.FormatVersionCurrent,
-		"Binary format specification version (only 2 is supported; Format v1 was removed in v0.4.0)")
+		"Binary format specification version (2 = compact binary table, 3 = block-deduplicated container; Format v1 was removed in v0.4.0)")
 	cmd.Flags().BoolVar(&flags.SkipELFValidation, "skip-elf-validation", false,
 		"Skip ELF platform, architecture and executable structure validation")
 	cmd.Flags().BoolVar(&flags.AllowMixedABI, "allow-mixed-abi", false,
@@ -857,6 +906,7 @@ Set SOURCE_DATE_EPOCH to signed integer Unix seconds to supply reproducible crea
 			}
 
 			fmt.Printf("\nSuccessfully built and packaged %d variants into '%s':\n", len(res.Index.Variants), res.OutputPath)
+			printPackV3Summary(res.Index)
 			for _, v := range res.Index.Variants {
 				pgoFlag := res.VariantPGOApplied[v.Level]
 				fmt.Printf("  • %-6s [%s] (pgo: %-20s) -> uncompressed: %d B | compressed: %d B\n",
@@ -883,8 +933,12 @@ func printABIReport(out io.Writer, report *pack.ArtifactABIReport) error {
 }
 
 func formatVersionName(version int) string {
-	if version == format.FormatVersion2 {
+	switch version {
+	case format.FormatVersion2:
 		return "compact binary table"
+	case format.FormatVersion3:
+		return "block-deduplicated container"
+	default:
+		return "unknown"
 	}
-	return "unknown"
 }

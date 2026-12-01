@@ -6,6 +6,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/EpicBlackWolfZ/microfat/internal/codec"
 	"github.com/stretchr/testify/require"
 )
 
@@ -88,7 +89,7 @@ func checksumCasingIndex(version int, dictionary, payload string) *Index {
 			CompressedSize:   1,
 			UncompressedSize: 1,
 			SHA256:           payload,
-			Compression:      "none",
+			Compression:      codec.AlgorithmNone,
 		}},
 	}
 }

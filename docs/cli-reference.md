@@ -227,6 +227,8 @@ microfat info bin/myapp
 microfat inspect bin/myapp --json
 ```
 
+JSON output preserves all `Index` fields and adds Format v2/v3 coexistence fields (`container_format`, and for Format v3 `total_block_count`, `unique_block_count`, `deduplicated_block_count`, and `elffilter_version`). The same coexistence fields appear on `verify --json` and `--microfat:info --json`.
+
 > [!NOTE]
 > **Format v1 Removed**: Legacy Format v1 JSON manifests were permanently removed in `v0.4.0`. Inspecting, verifying, or launching a Format v1 binary fails closed with an unsupported-version error; re-package using `microfat pack` (Format v2).
 
@@ -358,7 +360,7 @@ microfat pack --manifest pgo.yaml -o bin/myapp
 | `--dict`, `--zstd-dict` | *(none)* | `bool` | `false` | Enable shared Zstandard inter-variant dictionary compression. |
 | `--dict-profitable` | *(none)* | `bool` | `false` | Embed a shared Zstandard dictionary only when it strictly reduces complete artifact bytes. |
 | `--dict-size` | *(none)* | `int` | `114688` | Target shared dictionary size in bytes (default: 112 KB). |
-| `--format-version` | *(none)* | `int` | `2` | Binary format version (`2` compact binary table; Format `1` was removed in `v0.4.0`). |
+| `--format-version` | *(none)* | `int` | `2` | Binary format version (`2` compact binary table, `3` block-deduplicated container; Format `1` was removed in `v0.4.0`). Declarative manifests also accept `format_version`, overridden by an explicit `--format-version` flag. |
 | `--skip-elf-validation` | *(none)* | `bool` | `false` | Skip ELF architecture, executable type, load segment and entry-point checks. |
 | `--manifest` | `-m` | `string` | `""` | Path to YAML or JSON declarative build manifest. |
 | `--concurrency` | `-j` | `int` | `NumCPU` | Concurrent compiler workers when building via manifest. |

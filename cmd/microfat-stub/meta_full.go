@@ -486,29 +486,35 @@ func printInfoWithSelectionError(
 	}
 	cgInfo, runtimeInfo := buildRuntimeInfo(os.Environ(), selected)
 	requestedMode := resolveRequestedExecMode()
+	diag := idx.Diagnostics()
 	if jsonOutput {
 		info := format.BinaryInfo{
-			AppName:          idx.AppName,
-			TargetOS:         idx.TargetOS,
-			TargetArch:       idx.TargetArch,
-			FatBinarySize:    totalSize,
-			HostOS:           hostInfo.OS,
-			HostArch:         hostInfo.Arch,
-			HostLevel:        hostInfo.Level,
-			SelectedVariant:  selectedLevel,
-			SelectedSize:     selectedSize,
-			SelectionError:   selectionMessage,
-			ExecMode:         requestedMode,
-			PolicyApplied:    policyRes.PolicyApplied,
-			PolicyReason:     policyRes.OverrideReason,
-			DictionaryOffset: idx.DictionaryOffset,
-			DictionarySize:   idx.DictionarySize,
-			DictionarySHA256: idx.DictionarySHA256,
-			DictionaryID:     idx.DictionaryID,
-			Cgroup:           cgInfo,
-			Runtime:          runtimeInfo,
-			Variants:         idx.Variants,
-			HostFeatures:     hostInfo.Features,
+			AppName:                idx.AppName,
+			TargetOS:               idx.TargetOS,
+			TargetArch:             idx.TargetArch,
+			FatBinarySize:          totalSize,
+			ContainerFormat:        diag.ContainerFormat,
+			TotalBlockCount:        diag.TotalBlockCount,
+			UniqueBlockCount:       diag.UniqueBlockCount,
+			DeduplicatedBlockCount: diag.DeduplicatedBlockCount,
+			ElfFilterVersion:       diag.ElfFilterVersion,
+			HostOS:                 hostInfo.OS,
+			HostArch:               hostInfo.Arch,
+			HostLevel:              hostInfo.Level,
+			SelectedVariant:        selectedLevel,
+			SelectedSize:           selectedSize,
+			SelectionError:         selectionMessage,
+			ExecMode:               requestedMode,
+			PolicyApplied:          policyRes.PolicyApplied,
+			PolicyReason:           policyRes.OverrideReason,
+			DictionaryOffset:       idx.DictionaryOffset,
+			DictionarySize:         idx.DictionarySize,
+			DictionarySHA256:       idx.DictionarySHA256,
+			DictionaryID:           idx.DictionaryID,
+			Cgroup:                 cgInfo,
+			Runtime:                runtimeInfo,
+			Variants:               idx.Variants,
+			HostFeatures:           hostInfo.Features,
 		}
 		if err := json.MarshalWrite(os.Stdout, info, jsontext.WithIndent("  ")); err != nil {
 			return fmt.Errorf("encoding binary info json: %w", err)
@@ -519,8 +525,13 @@ func printInfoWithSelectionError(
 
 	fmt.Printf("=== Microfat Binary Info ===\n")
 	fmt.Printf("App Name:          %s\n", idx.AppName)
+	fmt.Printf("Format Version:    v%d (%s)\n", idx.Version, diag.ContainerFormat)
 	fmt.Printf("Target Platform:   %s/%s\n", idx.TargetOS, idx.TargetArch)
 	fmt.Printf("Fat Binary Size:   %d bytes\n", totalSize)
+	if diag.UniqueBlockCount > 0 {
+		fmt.Printf("Block Pool:        %d unique blocks / %d total extents (%d deduplicated, elffilter: %s)\n",
+			diag.UniqueBlockCount, diag.TotalBlockCount, diag.DeduplicatedBlockCount, diag.ElfFilterVersion)
+	}
 	if idx.DictionarySize > 0 {
 		fmt.Printf("Shared Dictionary: %d bytes (offset %d, sha256: %.12s...)\n",
 			idx.DictionarySize, idx.DictionaryOffset, idx.DictionarySHA256)

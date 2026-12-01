@@ -66,6 +66,11 @@ func isPayloadCorruptionOrDecompressionError(err error) bool {
 		errors.Is(err, format.ErrInvalidDictionary) ||
 		errors.Is(err, format.ErrInvalidChecksum) ||
 		errors.Is(err, format.ErrPayloadTooLarge) ||
+		errors.Is(err, format.ErrInvalidV3Index) ||
+		errors.Is(err, format.ErrInvalidV3Block) ||
+		errors.Is(err, format.ErrInvalidV3Extent) ||
+		errors.Is(err, format.ErrInvalidV3Codec) ||
+		errors.Is(err, format.ErrV3CoverageMismatch) ||
 		errors.Is(err, codec.ErrDecompressionFailed) ||
 		errors.Is(err, codec.ErrWindowSizeExceeded) ||
 		errors.Is(err, codec.ErrSizeMismatch) ||

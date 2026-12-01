@@ -10,6 +10,7 @@ import (
 	"strings"
 
 	"github.com/EpicBlackWolfZ/microfat/internal/codec"
+	"github.com/EpicBlackWolfZ/microfat/internal/format"
 	"github.com/EpicBlackWolfZ/microfat/internal/inputfile"
 	"github.com/EpicBlackWolfZ/microfat/internal/microarch"
 	"github.com/EpicBlackWolfZ/microfat/internal/pack"
@@ -45,19 +46,20 @@ type CompressionConfig struct {
 // Manifest defines the declarative configuration for compiling and packaging
 // a multi-microarchitecture Go binary with Profile-Guided Optimization (PGO).
 type Manifest struct {
-	AppName     string             `json:"name,omitempty" yaml:"name,omitempty"`
-	Package     string             `json:"package,omitempty" yaml:"package,omitempty"`
-	Output      string             `json:"output,omitempty" yaml:"output,omitempty"`
-	Stub        string             `json:"stub,omitempty" yaml:"stub,omitempty"`
-	StubProfile string             `json:"stub_profile,omitempty" yaml:"stub_profile,omitempty"`
-	TargetOS    string             `json:"target_os,omitempty" yaml:"target_os,omitempty"`
-	TargetArch  string             `json:"target_arch,omitempty" yaml:"target_arch,omitempty"`
-	DefaultPGO  string             `json:"default_pgo,omitempty" yaml:"default_pgo,omitempty"`
-	BuildFlags  []string           `json:"build_flags,omitempty" yaml:"build_flags,omitempty"`
-	Tags        []string           `json:"tags,omitempty" yaml:"tags,omitempty"`
-	Env         map[string]string  `json:"env,omitempty" yaml:"env,omitempty"`
-	Compression *CompressionConfig `json:"compression,omitempty" yaml:"compression,omitempty"`
-	Variants    []VariantConfig    `json:"variants" yaml:"variants"`
+	AppName       string             `json:"name,omitempty" yaml:"name,omitempty"`
+	Package       string             `json:"package,omitempty" yaml:"package,omitempty"`
+	Output        string             `json:"output,omitempty" yaml:"output,omitempty"`
+	Stub          string             `json:"stub,omitempty" yaml:"stub,omitempty"`
+	StubProfile   string             `json:"stub_profile,omitempty" yaml:"stub_profile,omitempty"`
+	TargetOS      string             `json:"target_os,omitempty" yaml:"target_os,omitempty"`
+	TargetArch    string             `json:"target_arch,omitempty" yaml:"target_arch,omitempty"`
+	DefaultPGO    string             `json:"default_pgo,omitempty" yaml:"default_pgo,omitempty"`
+	FormatVersion int                `json:"format_version,omitempty" yaml:"format_version,omitempty"`
+	BuildFlags    []string           `json:"build_flags,omitempty" yaml:"build_flags,omitempty"`
+	Tags          []string           `json:"tags,omitempty" yaml:"tags,omitempty"`
+	Env           map[string]string  `json:"env,omitempty" yaml:"env,omitempty"`
+	Compression   *CompressionConfig `json:"compression,omitempty" yaml:"compression,omitempty"`
+	Variants      []VariantConfig    `json:"variants" yaml:"variants"`
 
 	// Dir stores the absolute directory containing the loaded manifest for relative path resolution.
 	Dir string `json:"-" yaml:"-"`
@@ -152,6 +154,13 @@ func ValidateManifest(m *Manifest) error {
 
 	if err := validateCompressionConfig(m.Compression, "manifest root"); err != nil {
 		return err
+	}
+	if m.FormatVersion == format.FormatVersion1 {
+		return fmt.Errorf("%w: %w: Format v1 was removed in v0.4.0; use Format v2", ErrInvalidManifest, format.ErrUnsupportedVersion)
+	}
+	if m.FormatVersion != 0 && m.FormatVersion != format.FormatVersion2 && m.FormatVersion != format.FormatVersion3 {
+		return fmt.Errorf("%w: %w: got format_version %d, expected %d or %d",
+			ErrInvalidManifest, format.ErrUnsupportedVersion, m.FormatVersion, format.FormatVersion2, format.FormatVersion3)
 	}
 
 	if m.StubProfile != "" {

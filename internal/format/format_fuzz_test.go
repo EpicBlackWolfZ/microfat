@@ -5,6 +5,8 @@ import (
 	"crypto/sha256"
 	"encoding/binary"
 	"testing"
+
+	"github.com/EpicBlackWolfZ/microfat/internal/codec"
 )
 
 func FuzzUnmarshalBinaryIndex(f *testing.F) {
@@ -175,7 +177,7 @@ func FuzzReadTrailerAndIndex(f *testing.F) {
 				CompressedSize:   32,
 				UncompressedSize: 64,
 				SHA256:           testSHA256Sample,
-				Compression:      "none",
+				Compression:      codec.AlgorithmNone,
 			},
 		},
 	}
@@ -184,6 +186,29 @@ func FuzzReadTrailerAndIndex(f *testing.F) {
 	_, err := WriteIndexAndTrailerWithVersion(buf, idx, int64(buf.Len()), FormatVersion2)
 	if err == nil {
 		f.Add(buf.Bytes())
+	}
+
+	v3Seed := &V3Index{
+		Version:     FormatVersion3,
+		AppName:     "fuzz-fat-v3",
+		TargetOS:    testOSLinux,
+		TargetArch:  testArchAMD64,
+		CreatedUnix: 1724540000,
+		Machine:     V3MachineX86_64,
+		Blocks: []V3BlockMeta{
+			{Offset: 16, CompressedSize: 32, RawSize: 32, Codec: V3CodecNone},
+		},
+		Variants: []V3VariantMeta{
+			{
+				Level:            "v1",
+				UncompressedSize: 32,
+				Extents:          []V3Extent{{BlockIdx: 0, VariantOffset: 0, Length: 32}},
+			},
+		},
+	}
+	v3Buf := bytes.NewBuffer(make([]byte, 16+32))
+	if _, v3Err := WriteV3IndexAndTrailer(v3Buf, v3Seed, int64(v3Buf.Len())); v3Err == nil {
+		f.Add(v3Buf.Bytes())
 	}
 
 	legacyJSON := []byte(`{"version":1,"app_name":"legacy","os":"linux","arch":"amd64","created_unix":1,"variants":[]}`)

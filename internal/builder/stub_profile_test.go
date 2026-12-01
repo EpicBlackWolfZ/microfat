@@ -458,8 +458,8 @@ func TestManifestValidation_StubProfile(t *testing.T) {
 	t.Run("ValidMinimalProfile", func(t *testing.T) {
 		m := &Manifest{
 			AppName:     "test",
-			TargetOS:    "linux",
-			TargetArch:  "amd64",
+			TargetOS:    testOSLinux,
+			TargetArch:  testArchAMD64,
 			StubProfile: StubProfileMinimal,
 			Variants:    []VariantConfig{{Level: "v1"}},
 		}
