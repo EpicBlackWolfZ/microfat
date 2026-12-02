@@ -11,8 +11,10 @@ COMMIT_ARG="${4:-${COMMIT:-}}"
 SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)"
 REPO_ROOT="$(cd -- "${SCRIPT_DIR}/.." && pwd -P)"
 
+RUST_VERSION=""
 # shellcheck source=../.config/tool-versions.env
 source "${REPO_ROOT}/.config/tool-versions.env"
+: "${RUST_VERSION:?missing shared RUST_VERSION}"
 
 case "${ARCH}" in
     amd64) RUST_TARGET="x86_64-unknown-linux-musl" ;;
