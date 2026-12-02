@@ -26,7 +26,7 @@ case "${engine}" in
     *) echo 'GOBRA_ENGINE must be docker or podman' >&2; exit 1 ;;
 esac
 command -v "${engine}" >/dev/null || { echo "Required container engine not found: ${engine}" >&2; exit 1; }
-if ! [[ "${GOBRA_LINUX_AMD64:-}" =~ ^v[0-9]+\.[0-9]+@[0-9a-f]{64}$ ]]; then
+if ! [[ "${GOBRA_LINUX_AMD64:-}" =~ ^v[0-9]+\.[0-9]+@(sha256:)?[0-9a-f]{64}$ ]]; then
     echo 'GOBRA_LINUX_AMD64 must pin a release and OCI manifest digest' >&2
     exit 1
 fi
@@ -35,7 +35,9 @@ if [[ ! -f "${go_file}" ]]; then
     exit 1
 fi
 
-image="ghcr.io/viperproject/gobra@sha256:${GOBRA_LINUX_AMD64#*@}"
+gobra_digest="${GOBRA_LINUX_AMD64#*@}"
+gobra_digest="${gobra_digest#sha256:}"
+image="ghcr.io/viperproject/gobra@sha256:${gobra_digest}"
 printf 'Checking %s with Gobra %s (%s)\n' "${label}" "${GOBRA_LINUX_AMD64%@*}" "${image}"
 
 container_cmd='tar -xf - -C /proof && exec java -Xss128m -jar /gobra/gobra.jar --backend SILICON --overflow --checkConsistency --noassumeInjectivityOnInhale --packageTimeout 1m -I /proof/verification/gobra/stubs -i "/proof/'

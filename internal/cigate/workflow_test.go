@@ -228,7 +228,7 @@ func TestReusableStagesCannotSilentlySkip(t *testing.T) {
 		name, job string
 		matrix    int
 	}{
-		{"benchmark-smoke.yml", "smoke", 0}, {"benchmark-kernel.yml", "kernel", 3}, {"codeql.yml", "analyze", 2},
+		{"benchmark-smoke.yml", "smoke", 0}, {"benchmark-kernel.yml", "kernel", 3}, {"codeql.yml", "analyze", 3},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			t.Parallel()
@@ -385,4 +385,51 @@ func TestCrossArchRustTestJobsInstallBothMuslTargets(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestCodeQLCoversActionsGoAndRust(t *testing.T) {
+	t.Parallel()
+	const (
+		codeqlWorkflow = "codeql.yml"
+		setupRustStep  = "./.github/actions/setup-rust"
+		codeqlInitPref = "github/codeql-action/init@"
+	)
+	w := readWorkflow(t, codeqlWorkflow)
+	job, ok := w.Jobs["analyze"]
+	require.True(t, ok, "codeql.yml must define analyze job")
+
+	expectedModes := map[string]string{
+		"actions": "none",
+		"go":      "manual",
+		"rust":    "none",
+	}
+	seen := make(map[string]string, len(job.Strategy.Matrix.Include))
+	for _, entry := range job.Strategy.Matrix.Include {
+		seen[entry["language"]] = entry["build-mode"]
+	}
+	assert.Equal(t, expectedModes, seen)
+
+	rustSetupIdx := -1
+	toolchainSelectIdx := -1
+	initIdx := -1
+	for i, step := range job.Steps {
+		if step.Uses == setupRustStep {
+			rustSetupIdx = i
+			assert.Contains(t, step.If, "matrix.language == 'rust'")
+			assert.Contains(t, fmt.Sprint(step.With["components"]), "rust-src")
+		}
+		if step.Name == "Select pinned Rust toolchain for CodeQL" {
+			toolchainSelectIdx = i
+			assert.Contains(t, step.If, "matrix.language == 'rust'")
+			assert.Contains(t, step.Run, "RUSTUP_TOOLCHAIN=")
+		}
+		if strings.HasPrefix(step.Uses, codeqlInitPref) {
+			initIdx = i
+		}
+	}
+	require.NotEqual(t, -1, rustSetupIdx, "codeql.yml must install pinned Rust toolchain")
+	require.NotEqual(t, -1, toolchainSelectIdx, "codeql.yml must select RUST_VERSION before CodeQL init")
+	require.NotEqual(t, -1, initIdx, "codeql.yml must invoke codeql-action/init")
+	assert.Less(t, rustSetupIdx, initIdx)
+	assert.Less(t, toolchainSelectIdx, initIdx)
 }

@@ -32,6 +32,8 @@ jobs:
             build-mode: none
           - language: go
             build-mode: manual
+          - language: rust
+            build-mode: none
 
     steps:
       - name: Checkout repository
@@ -50,6 +52,18 @@ jobs:
           go-version-file: go.mod
           cache: true
 
+      - name: Install pinned Rust toolchain
+        if: matrix.language == 'rust' || (matrix.build-mode == 'manual' && matrix.language == 'go')
+        uses: ./.github/actions/setup-rust
+        with:
+          components: ${{ matrix.language == 'rust' && 'rust-src' || '' }}
+
+      - name: Select pinned Rust toolchain for CodeQL
+        if: matrix.language == 'rust'
+        run: |
+          source .config/tool-versions.env
+          echo "RUSTUP_TOOLCHAIN=${RUST_VERSION}" >> "$GITHUB_ENV"
+
       - name: Initialize CodeQL
         uses: github/codeql-action/init@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
         with:
@@ -61,10 +75,6 @@ jobs:
         uses: ./.github/actions/setup-task
         with:
           version: ${{ steps.toolchain.outputs.task }}
-
-      - name: Install pinned Rust toolchain
-        if: matrix.build-mode == 'manual' && matrix.language == 'go'
-        uses: ./.github/actions/setup-rust
 
       - name: Run Build for CodeQL
         if: matrix.build-mode == 'manual' && matrix.language == 'go'

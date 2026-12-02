@@ -15,7 +15,8 @@ if [[ "${host_platform}" != 'Linux x86_64' ]]; then
 fi
 
 z3_tag="${Z3_LINUX_AMD64%@*}"
-z3_ver="${z3_tag#v}"
+z3_ver="${z3_tag#z3-}"
+z3_ver="${z3_ver#v}"
 z3_sha="${Z3_LINUX_AMD64#*@}"
 
 tmp_dir="$(mktemp -d)"

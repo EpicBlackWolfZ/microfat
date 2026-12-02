@@ -1,9 +1,11 @@
 {
   $schema: 'https://docs.renovatebot.com/renovate-schema.json',
-  // Dependabot owns Go module dependencies, GitHub Actions and Dockerfiles.
+  // Dependabot owns Go modules, Cargo workspace crates (/rust), GitHub Actions and Dockerfiles.
   // Restrict Renovate to the gaps in those native ecosystems.
   enabledManagers: ['custom.regex'],
-  dependencyDashboard: true,
+  dependencyDashboard: {
+    enabled: true,
+  },
   timezone: 'Europe/Vienna',
   schedule: ['* 0-5 * * *'],
   labels: ['dependencies'],
@@ -34,27 +36,60 @@
     },
     {
       customType: 'regex',
-      description: 'Verus release assets: track release/0.YYYY.MM.DD.<sha> tags with SHA-256 digests',
+      description: 'Z3 release assets: keep z3-X.Y.Z tag prefix and SHA-256 digest together',
       managerFilePatterns: ['/^\\.config/tool-versions\\.env$/'],
       matchStrings: [
-        '# renovate: datasource=github-release-attachments depName=verus-lang/verus release=verus\\r?\\nVERUS_LINUX_(?:AMD64|ARM64)=v(?<currentValue>0\\.\\d{4}\\.\\d{2}\\.\\d{2}\\.[0-9a-f]+)@(?<currentDigest>[a-f0-9]{64})(?:\\r?\\n|$)',
+        '# renovate: datasource=github-release-attachments depName=Z3Prover/z3\\r?\\nZ3_LINUX_AMD64=(?<currentValue>z3-\\d+\\.\\d+\\.\\d+)@(?<currentDigest>[a-f0-9]{64})(?:\\r?\\n|$)',
+      ],
+      depNameTemplate: 'Z3Prover/z3',
+      datasourceTemplate: 'github-release-attachments',
+      versioningTemplate: 'regex:^z3-(?<major>\\d+)\\.(?<minor>\\d+)\\.(?<patch>\\d+)$',
+    },
+    {
+      customType: 'regex',
+      description: 'Kani release assets: keep kani-X.Y.Z tag prefix and SHA-256 digest together',
+      managerFilePatterns: ['/^\\.config/tool-versions\\.env$/'],
+      matchStrings: [
+        '# renovate: datasource=github-release-attachments depName=model-checking/kani\\r?\\nKANI_LINUX_AMD64=(?<currentValue>kani-\\d+\\.\\d+\\.\\d+)@(?<currentDigest>[a-f0-9]{64})(?:\\r?\\n|$)',
+      ],
+      depNameTemplate: 'model-checking/kani',
+      datasourceTemplate: 'github-release-attachments',
+      versioningTemplate: 'regex:^kani-(?<major>\\d+)\\.(?<minor>\\d+)\\.(?<patch>\\d+)$',
+    },
+    {
+      customType: 'regex',
+      description: 'Verus release assets: notify on dashboard for release/0.YYYY.MM.DD.<sha> tags with paired SHA-256 review',
+      managerFilePatterns: ['/^\\.config/tool-versions\\.env$/'],
+      matchStrings: [
+        '# renovate: datasource=github-releases depName=verus-lang/verus release=verus\\r?\\nVERUS_LINUX_(?:AMD64|ARM64)=v(?<currentValue>0\\.\\d{4}\\.\\d{2}\\.\\d{2}\\.[0-9a-f]+)@[a-f0-9]{64}(?:\\r?\\n|$)',
       ],
       depNameTemplate: 'verus-lang/verus',
-      datasourceTemplate: 'github-release-attachments',
+      datasourceTemplate: 'github-releases',
       versioningTemplate: 'loose',
       extractVersionTemplate: '^release/(?<version>0\\.\\d{4}\\.\\d{2}\\.\\d{2}\\.[0-9a-f]+)$',
     },
     {
       customType: 'regex',
-      description: 'cargo-audit release assets: track cargo-audit/vX.Y.Z tags with SHA-256 digests',
+      description: 'cargo-audit release assets: notify on dashboard for cargo-audit/vX.Y.Z tags with paired SHA-256 review',
       managerFilePatterns: ['/^\\.config/tool-versions\\.env$/'],
       matchStrings: [
-        '# renovate: datasource=github-release-attachments depName=rustsec/rustsec release=cargo-audit\\r?\\nCARGO_AUDIT_LINUX_(?:AMD64|ARM64)=(?<currentValue>v\\d+\\.\\d+\\.\\d+)@(?<currentDigest>[a-f0-9]{64})(?:\\r?\\n|$)',
+        '# renovate: datasource=github-releases depName=rustsec/rustsec release=cargo-audit\\r?\\nCARGO_AUDIT_LINUX_(?:AMD64|ARM64)=(?<currentValue>v\\d+\\.\\d+\\.\\d+)@[a-f0-9]{64}(?:\\r?\\n|$)',
       ],
       depNameTemplate: 'rustsec/rustsec',
-      datasourceTemplate: 'github-release-attachments',
+      datasourceTemplate: 'github-releases',
       versioningTemplate: 'semver',
       extractVersionTemplate: '^cargo-audit/(?<version>v\\d+\\.\\d+\\.\\d+)$',
+    },
+    {
+      customType: 'regex',
+      description: 'Gobra OCI container image: update release tag and manifest digest together',
+      managerFilePatterns: ['/^\\.config/tool-versions\\.env$/'],
+      matchStrings: [
+        '# renovate: datasource=docker depName=ghcr\\.io/viperproject/gobra\\r?\\nGOBRA_LINUX_AMD64=(?<currentValue>v\\d+\\.\\d+)@(?<currentDigest>sha256:[a-f0-9]{64})(?:\\r?\\n|$)',
+      ],
+      depNameTemplate: 'ghcr.io/viperproject/gobra',
+      datasourceTemplate: 'docker',
+      versioningTemplate: 'regex:^v(?<major>\\d+)\\.(?<minor>\\d+)$',
     },
     {
       customType: 'regex',
@@ -70,10 +105,12 @@
     },
     {
       customType: 'regex',
-      description: 'Keep the root and runtimeinfo Go toolchain directives in sync',
+      description: 'Keep the root, runtimeinfo, and nested archive Go toolchain directives in sync',
       managerFilePatterns: [
         '/^go\\.mod$/',
         '/^examples\\/runtimeinfo\\/(prometheus|opentelemetry)\\/go\\.mod$/',
+        '/^benchmarks\\/testdata\\/go\\.mod$/',
+        '/^docs\\/benchmarks\\/go\\.mod$/',
       ],
       matchStrings: ['(?:^|\\n)go (?<currentValue>\\d+\\.\\d+\\.\\d+)(?:\\r?\\n|$)'],
       depNameTemplate: 'go',
@@ -92,10 +129,28 @@
       versioningTemplate: 'semver',
       autoReplaceStringTemplate: '"version": "{{{newValue}}}",\n    "source_commit": "{{{newDigest}}}",\n    "source": "https://github.com/fortio/fortio/tree/{{{newValue}}}"',
     },
+    {
+      customType: 'regex',
+      description: 'Lean 4 theorem prover toolchain pin',
+      managerFilePatterns: ['/^formal/lean/lean-toolchain$/'],
+      matchStrings: ['leanprover/lean4:(?<currentValue>v\\d+\\.\\d+\\.\\d+)'],
+      depNameTemplate: 'leanprover/lean4',
+      datasourceTemplate: 'github-releases',
+      versioningTemplate: 'semver',
+    },
+    {
+      customType: 'regex',
+      description: 'Fuzz target harness crate dependency outside Dependabot workspace scope',
+      managerFilePatterns: ['/^rust/fuzz/Cargo\\.toml$/'],
+      matchStrings: ['(?:^|\\n)libfuzzer-sys\\s*=\\s*"(?<currentValue>[^"]+)"'],
+      depNameTemplate: 'libfuzzer-sys',
+      datasourceTemplate: 'crate',
+      versioningTemplate: 'cargo',
+    },
   ],
   packageRules: [
     {
-      matchDatasources: ['github-release-attachments'],
+      matchDatasources: ['github-release-attachments', 'docker'],
       pinDigests: true,
     },
     {
@@ -107,12 +162,17 @@
       pinDigests: true,
     },
     {
+      description: 'Slash-prefixed release tags cannot auto-resolve asset digests; gate on dashboard for paired SHA-256 refresh',
+      matchPackageNames: ['verus-lang/verus', 'rustsec/rustsec'],
+      dependencyDashboardApproval: true,
+    },
+    {
       description: 'Stay on the supported Go 1.27 series; review language upgrades explicitly',
       matchDatasources: ['golang-version'],
       allowedVersions: '>=1.27.3 <1.28.0',
       groupName: 'Go toolchain',
       groupSlug: 'go-toolchain',
-      minimumGroupSize: 3,
+      minimumGroupSize: 5,
     },
   ],
 }

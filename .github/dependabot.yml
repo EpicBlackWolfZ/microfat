@@ -62,12 +62,16 @@ updates:
           - "*"
 
   # Keep production Rust stub workspace dependencies and Cargo.lock current.
+  # Exclude /rust/fuzz from Dependabot because its parent-path dependency fails
+  # Dependabot's isolated fetcher; Renovate tracks rust/fuzz dependencies.
   - package-ecosystem: "cargo"
     directory: "/rust"
     schedule:
       interval: "cron"
       cronjob: "0 4 * * *"
       timezone: "UTC"
+    allow:
+      - dependency-type: all
     commit-message:
       prefix: "chore(deps)"
     labels:
