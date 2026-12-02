@@ -4,6 +4,7 @@
 [![GitHub Release](https://img.shields.io/github/v/release/EpicBlackWolfZ/microfat?logo=github)](https://github.com/EpicBlackWolfZ/microfat/releases)
 [![CI Status](https://img.shields.io/github/actions/workflow/status/EpicBlackWolfZ/microfat/ci.yml?branch=main&logo=github&label=CI)](https://github.com/EpicBlackWolfZ/microfat/actions/workflows/ci.yml)
 [![CodeQL](https://img.shields.io/github/actions/workflow/status/EpicBlackWolfZ/microfat/codeql.yml?branch=main&logo=github&label=CodeQL)](https://github.com/EpicBlackWolfZ/microfat/actions/workflows/codeql.yml)
+[![OpenSSF Scorecard](https://api.scorecard.dev/projects/github.com/EpicBlackWolfZ/microfat/badge)](https://scorecard.dev/viewer/?uri=github.com/EpicBlackWolfZ/microfat)
 [![CodeFactor](https://www.codefactor.io/repository/github/epicblackwolfz/microfat/badge)](https://www.codefactor.io/repository/github/epicblackwolfz/microfat)
 [![codecov](https://codecov.io/gh/EpicBlackWolfZ/microfat/branch/main/graph/badge.svg)](https://codecov.io/gh/EpicBlackWolfZ/microfat)
 [![License](https://img.shields.io/badge/License-Apache_2.0-blue.svg)](LICENSE)
