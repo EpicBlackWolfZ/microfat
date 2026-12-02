@@ -99,6 +99,13 @@ func TestFindAndClassifyModuleDir(t *testing.T) {
 	_, _, err = FindAndClassifyModuleDir(zeroDir)
 	require.Error(t, err)
 
+	if os.Geteuid() != 0 {
+		unreadableDir := t.TempDir()
+		require.NoError(t, os.WriteFile(filepath.Join(unreadableDir, "LICENSE"), []byte(sampleMIT), 0o000))
+		_, _, err = FindAndClassifyModuleDir(unreadableDir)
+		require.Error(t, err)
+	}
+
 	okDir := t.TempDir()
 	require.NoError(t, os.WriteFile(filepath.Join(okDir, "COPYING"), []byte(sampleMIT), 0o600))
 	fileName, lics, err := FindAndClassifyModuleDir(okDir)
@@ -287,6 +294,15 @@ esac
 	assert.NotContains(t, env, "GOFLAGS=-p=1")
 	assert.Contains(t, env, "KEEP=1")
 	assert.Contains(t, env, "GOTOOLCHAIN=local")
+
+	// Cover default arguments and missing-root/missing-binary error paths cleanly.
+	_, err = CheckRepository(nil, "", "") //nolint:staticcheck // intentionally exercise nil ctx + empty defaults
+	require.Error(t, err)
+	require.Error(t, CheckModuleVersions(nil, "", "", map[string]string{"example.com/missing": fixtureVersion})) //nolint:staticcheck
+
+	noGoReport, noGoErr := CheckRepository(t.Context(), fakeRepo, filepath.Join(dir, "missing-go"))
+	require.NoError(t, noGoErr)
+	assert.NotEmpty(t, noGoReport.Findings)
 }
 
 func TestGoListDecodeErrors(t *testing.T) {

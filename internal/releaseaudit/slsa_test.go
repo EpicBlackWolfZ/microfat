@@ -280,6 +280,18 @@ func TestVerifySLSAProvenanceAndDist(t *testing.T) {
 	write(t, filepath.Join(badChecksumDist, "checksums.txt"), "deadbeef  microfat_0.5.0_linux_amd64.tar.gz\n")
 	require.Error(t, VerifySLSADist(t.Context(), Options{Dist: badChecksumDist, Version: version, Source: source}, nil, nil))
 
+	wrongDigestDist, _ := slsaFixtureDist(t, version, source)
+	write(t, filepath.Join(wrongDigestDist, "checksums.txt"),
+		strings.Repeat("0", 64)+"  microfat_0.5.0_linux_amd64.tar.gz\n")
+	require.Error(t, VerifySLSADist(t.Context(), Options{Dist: wrongDigestDist, Version: version, Source: source}, nil, nil))
+
+	if os.Geteuid() != 0 {
+		unreadableBundle := filepath.Join(t.TempDir(), SLSAProvenanceAsset)
+		require.NoError(t, os.WriteFile(unreadableBundle, []byte("{}"), 0o000))
+		_, err := readRegularBoundedFile(unreadableBundle, maxSLSABundleBytes)
+		require.Error(t, err)
+	}
+
 	fileOut := filepath.Join(t.TempDir(), "not-a-dir")
 	require.NoError(t, os.WriteFile(fileOut, []byte("x"), fileMode))
 	require.Error(t, VerifySLSADist(t.Context(), Options{Dist: dist, Output: fileOut, Version: version, Source: source}, nil, nil))
