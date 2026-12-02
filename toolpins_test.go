@@ -10,6 +10,19 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
+func requireDigest32(t *testing.T, digest string, expectOCIPrefix bool) {
+	t.Helper()
+	rawHex := digest
+	if expectOCIPrefix {
+		var ok bool
+		rawHex, ok = strings.CutPrefix(digest, "sha256:")
+		require.True(t, ok, "OCI digest %q must carry sha256: prefix", digest)
+	}
+	decoded, err := hex.DecodeString(rawHex)
+	require.NoError(t, err)
+	require.Len(t, decoded, 32)
+}
+
 func TestToolPins(t *testing.T) {
 	t.Parallel()
 	require.Empty(t, ToolPin("UNKNOWN"))
@@ -24,26 +37,38 @@ func TestToolPins(t *testing.T) {
 	require.True(t, ok)
 	require.Regexp(t, `^v[0-9]+\.[0-9]+\.[0-9]+$`, version)
 	require.Regexp(t, `^[0-9a-f]{40}$`, commit)
-	tools := []string{
-		"COSIGN", "CDXGEN", "SHELLCHECK", "GOBRA", "Z3", "KANI", "ELAN",
-		"VERUS", "CARGO_LLVM_COV", "CARGO_AUDIT", "CARGO_DENY",
+
+	const semverVPattern = `^v[0-9]+\.[0-9]+\.[0-9]+$`
+	tools := []struct {
+		name      string
+		versionRe string
+		hasARM64  bool
+		ociDigest bool
+	}{
+		{name: "COSIGN", versionRe: semverVPattern, hasARM64: true},
+		{name: "CDXGEN", versionRe: semverVPattern, hasARM64: true},
+		{name: "SHELLCHECK", versionRe: semverVPattern},
+		{name: "GOBRA", versionRe: `^v[0-9]+\.[0-9]+$`, ociDigest: true},
+		{name: "Z3", versionRe: `^z3-[0-9]+\.[0-9]+\.[0-9]+$`},
+		{name: "KANI", versionRe: `^kani-[0-9]+\.[0-9]+\.[0-9]+$`},
+		{name: "ELAN", versionRe: semverVPattern},
+		{name: "VERUS", versionRe: `^v0\.[0-9]{4}\.[0-9]{2}\.[0-9]{2}\.[0-9a-f]+$`, hasARM64: true},
+		{name: "CARGO_LLVM_COV", versionRe: semverVPattern, hasARM64: true},
+		{name: "CARGO_AUDIT", versionRe: semverVPattern, hasARM64: true},
+		{name: "CARGO_DENY", versionRe: `^[0-9]+\.[0-9]+\.[0-9]+$`, hasARM64: true},
 	}
 	for _, tool := range tools {
-		t.Run(tool, func(t *testing.T) {
+		t.Run(tool.name, func(t *testing.T) {
 			t.Parallel()
-			amd64, digest, ok := strings.Cut(ToolPin(tool+"_LINUX_AMD64"), "@")
+			amd64, digest, ok := strings.Cut(ToolPin(tool.name+"_LINUX_AMD64"), "@")
 			require.True(t, ok)
-			require.True(t, strings.HasPrefix(amd64, "v"))
-			decoded, err := hex.DecodeString(digest)
-			require.NoError(t, err)
-			require.Len(t, decoded, 32)
-			if tool == "COSIGN" || tool == "CDXGEN" || tool == "VERUS" || tool == "CARGO_LLVM_COV" || tool == "CARGO_AUDIT" || tool == "CARGO_DENY" {
-				arm64, armDigest, ok := strings.Cut(ToolPin(tool+"_LINUX_ARM64"), "@")
+			require.Regexp(t, tool.versionRe, amd64)
+			requireDigest32(t, digest, tool.ociDigest)
+			if tool.hasARM64 {
+				arm64, armDigest, ok := strings.Cut(ToolPin(tool.name+"_LINUX_ARM64"), "@")
 				require.True(t, ok)
 				require.Equal(t, amd64, arm64, "platform pins must advance together")
-				decoded, err = hex.DecodeString(armDigest)
-				require.NoError(t, err)
-				require.Len(t, decoded, 32)
+				requireDigest32(t, armDigest, tool.ociDigest)
 			}
 		})
 	}
