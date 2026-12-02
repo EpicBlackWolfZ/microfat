@@ -82,8 +82,7 @@ int main(void) {
 func buildMinimalLauncherStub(t *testing.T, dir string) string {
 	t.Helper()
 	stub := filepath.Join(dir, "stub-minimal")
-	stubEnv := []string{stubEnvAMD64, stubEnvARM64}
-	require.NoError(t, compileBinaryWithFlags(stubPackagePath, stub, stubEnv, "-tags=minimal", "-ldflags=-s -w"))
+	require.NoError(t, buildStubForArch(currentHostArch, "minimal", stub))
 	return stub
 }
 

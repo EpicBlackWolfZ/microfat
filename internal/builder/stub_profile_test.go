@@ -1,7 +1,9 @@
 package builder
 
 import (
+	"bytes"
 	"debug/buildinfo"
+	"debug/elf"
 	"encoding/binary"
 	"errors"
 	"fmt"
@@ -11,6 +13,7 @@ import (
 	"runtime/debug"
 	"testing"
 
+	"github.com/EpicBlackWolfZ/microfat/internal/format"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -26,9 +29,9 @@ func TestStubCompanionName(t *testing.T) {
 		errorTarget error
 	}{
 		{
-			name:        "EmptyProfile_DefaultsToFullStub",
+			name:        "EmptyProfile_DefaultsToMinimalStub",
 			profile:     "",
-			expected:    StubBinaryFull,
+			expected:    StubBinaryMinimal,
 			expectError: false,
 		},
 		{
@@ -115,6 +118,55 @@ func TestDetectStubProfile(t *testing.T) {
 		return nil, errors.New("not a go binary")
 	}
 	assert.Empty(t, DetectStubProfile(customStubFile))
+
+	// Rust ELF PT_NOTE detection overrides arbitrary filenames.
+	writeNoteELF := func(outPath, profile string) {
+		desc := []byte("stub_impl=rust\nprofile=" + profile + "\n")
+		name := append([]byte(format.MicrofatNoteOwner), 0)
+		var note bytes.Buffer
+		_ = binary.Write(&note, binary.LittleEndian, uint32(len(name)))
+		_ = binary.Write(&note, binary.LittleEndian, uint32(len(desc)))
+		_ = binary.Write(&note, binary.LittleEndian, format.MicrofatStubNoteType)
+		note.Write(name)
+		for note.Len()%4 != 0 {
+			note.WriteByte(0)
+		}
+		note.Write(desc)
+		for note.Len()%4 != 0 {
+			note.WriteByte(0)
+		}
+		const (
+			ehdr = 64
+			phdr = 56
+		)
+		buf := make([]byte, ehdr+phdr+note.Len())
+		copy(buf[0:4], []byte{0x7f, 'E', 'L', 'F'})
+		buf[4] = byte(elf.ELFCLASS64)
+		buf[5] = byte(elf.ELFDATA2LSB)
+		buf[6] = byte(elf.EV_CURRENT)
+		binary.LittleEndian.PutUint16(buf[16:18], uint16(elf.ET_EXEC))
+		binary.LittleEndian.PutUint16(buf[18:20], uint16(elf.EM_X86_64))
+		binary.LittleEndian.PutUint32(buf[20:24], uint32(elf.EV_CURRENT))
+		binary.LittleEndian.PutUint64(buf[32:40], ehdr)
+		binary.LittleEndian.PutUint16(buf[52:54], ehdr)
+		binary.LittleEndian.PutUint16(buf[54:56], phdr)
+		binary.LittleEndian.PutUint16(buf[56:58], 1)
+		ph := buf[ehdr : ehdr+phdr]
+		binary.LittleEndian.PutUint32(ph[0:4], uint32(elf.PT_NOTE))
+		binary.LittleEndian.PutUint32(ph[4:8], uint32(elf.PF_R))
+		binary.LittleEndian.PutUint64(ph[8:16], ehdr+phdr)
+		binary.LittleEndian.PutUint64(ph[32:40], uint64(note.Len()))
+		binary.LittleEndian.PutUint64(ph[40:48], uint64(note.Len()))
+		binary.LittleEndian.PutUint64(ph[48:56], 4)
+		copy(buf[ehdr+phdr:], note.Bytes())
+		require.NoError(t, os.WriteFile(outPath, buf, 0o755))
+	}
+	rustFullRenamed := filepath.Join(tempDir, "renamed-stub-a")
+	rustMinRenamed := filepath.Join(tempDir, "renamed-stub-b")
+	writeNoteELF(rustFullRenamed, StubProfileFull)
+	writeNoteELF(rustMinRenamed, StubProfileMinimal)
+	assert.Equal(t, StubProfileFull, DetectStubProfile(rustFullRenamed))
+	assert.Equal(t, StubProfileMinimal, DetectStubProfile(rustMinRenamed))
 }
 
 func TestInspectCandidateELF(t *testing.T) {

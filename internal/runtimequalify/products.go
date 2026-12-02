@@ -85,13 +85,11 @@ func (c *controller) acquire() error {
 		if err := os.Mkdir(c.products, privateMode); err != nil {
 			return err
 		}
-		for _, product := range []struct{ name, pkg, tags string }{
-			{"microfat", "./cmd/microfat", ""}, {fullStub, "./cmd/microfat-stub", ""},
-			{minimalStub, "./cmd/microfat-stub", "minimal"},
-		} {
-			if err := c.build(product.pkg, filepath.Join(c.products, product.name), product.tags); err != nil {
-				return err
-			}
+		if err := c.build("./cmd/microfat", filepath.Join(c.products, "microfat"), ""); err != nil {
+			return err
+		}
+		if err := c.buildRustStubs(); err != nil {
+			return err
 		}
 	}
 	for _, name := range []string{"microfat", fullStub, minimalStub} {
@@ -149,6 +147,15 @@ func (c *controller) reporterForLineage(lineage Lineage) string {
 	return c.reporter
 }
 
+func (c *controller) buildRustStubs() error {
+	args := []string{
+		"bash", "scripts/build-rust-stubs.sh", c.summary.Architecture,
+		filepath.Join(c.products, fullStub), filepath.Join(c.products, minimalStub), c.summary.Source,
+	}
+	_, err := c.runner.Run(args, nil, true)
+	return err
+}
+
 func (c *controller) build(pkg, output, tags string) error {
 	return c.buildForTier(pkg, output, tags, "")
 }
@@ -201,6 +208,13 @@ func (c *controller) buildHelpers() error {
 }
 
 func (c *controller) recordBuildSettings(name, path string) error {
+	if prov, err := format.ReadStubProvenance(path); err == nil && prov != nil {
+		if c.summary.BuildSettings == nil {
+			c.summary.BuildSettings = map[string]string{}
+		}
+		c.summary.BuildSettings[name] = format.FormatStubProvenanceSettings(prov)
+		return nil
+	}
 	settings, err := c.runner.Run([]string{c.options.Go, "version", "-m", path}, nil, true)
 	if err != nil {
 		return err

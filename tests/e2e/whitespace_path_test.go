@@ -44,8 +44,7 @@ func TestWhitespacePathExecution(t *testing.T) {
 			stub := stubPath
 			if profile == launcherMinimalProfile {
 				stub = filepath.Join(baseDir, "minimal-stub-"+profile)
-				stubEnv := []string{"GOAMD64=" + baseLevel, "GOARM64=" + manifestARM64Base}
-				require.NoError(t, compileBinaryWithFlags(stubPackagePath, stub, stubEnv, "-tags=minimal", "-ldflags=-s -w"))
+				require.NoError(t, buildStubForArch(currentHostArch, launcherMinimalProfile, stub))
 			}
 
 			for _, mode := range []string{format.ExecModeMemfd, format.ExecModeCache} {

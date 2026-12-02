@@ -9,6 +9,24 @@ use crate::telemetry::fatal;
 #[derive(Debug, Eq, PartialEq)]
 pub enum CacheError {
     Unsafe(&'static str),
+    Os { msg: &'static str, errno: i32 },
+}
+
+impl CacheError {
+    #[inline]
+    pub fn msg(&self) -> &'static str {
+        match self {
+            Self::Unsafe(msg) | Self::Os { msg, .. } => msg,
+        }
+    }
+
+    #[inline]
+    pub fn errno(&self) -> i32 {
+        match self {
+            Self::Unsafe(_) => 0,
+            Self::Os { errno, .. } => *errno,
+        }
+    }
 }
 
 #[derive(Debug)]
@@ -459,6 +477,10 @@ pub fn random_bytes_8() -> [u8; 8] {
     buf
 }
 
+pub fn normalize_proc_self_exe_path(raw: &[u8]) -> &[u8] {
+    raw.strip_suffix(b" (deleted)").unwrap_or(raw)
+}
+
 pub fn readlink_proc_self_exe(argv0_fallback: &[u8]) -> Vec<u8> {
     let mut buf = [0u8; 4096];
     // SAFETY: static path & writable stack buffer.
@@ -470,7 +492,7 @@ pub fn readlink_proc_self_exe(argv0_fallback: &[u8]) -> Vec<u8> {
         )
     };
     if n > 0 && (n as usize) <= buf.len() {
-        return buf[..n as usize].to_vec();
+        return normalize_proc_self_exe_path(&buf[..n as usize]).to_vec();
     }
     argv0_fallback.to_vec()
 }
@@ -497,4 +519,35 @@ pub unsafe fn argv_bytes(
     let len = unsafe { libc::strlen(p) };
     // SAFETY: readable slice of `len` bytes.
     Some(unsafe { core::slice::from_raw_parts(p.cast::<u8>(), len) })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn deleted_proc_self_exe_suffix_stripped_once() {
+        assert_eq!(
+            normalize_proc_self_exe_path(b"/deployment space/app  (deleted)"),
+            b"/deployment space/app "
+        );
+        assert_eq!(
+            normalize_proc_self_exe_path(b"/deployment/app"),
+            b"/deployment/app"
+        );
+        assert_eq!(
+            normalize_proc_self_exe_path(b"/deployment/app (deleted) (deleted)"),
+            b"/deployment/app (deleted)"
+        );
+        assert_eq!(CacheError::Unsafe("unsafe").msg(), "unsafe");
+        assert_eq!(CacheError::Unsafe("unsafe").errno(), 0);
+        assert_eq!(
+            CacheError::Os {
+                msg: "os",
+                errno: libc::EMFILE
+            }
+            .errno(),
+            libc::EMFILE
+        );
+    }
 }

@@ -104,17 +104,16 @@ one at a time per checkout, since GoReleaser owns `dist/`. `NO_COLOR=1`, `COLOR=
 disable optional colors; redirected output stays plain. Profiling stops on occupied or unknown ports
 and cleans up only its own child processes.
 
-`task test` runs the default package suite and the minimal-tagged `cmd/microfat-stub` suite with the race detector (`internal/cigate` fails closed if any other package introduces `minimal` build constraints). `task coverage` uses
-the same profile definitions and includes `cmd`, `internal`, `runtimeinit` and `benchmarks` code.
-Example and E2E packages run in the default profile (and build/exercise both full and minimal stubs); their source is not included as production statements.
-Default/minimal profiles remain under ignored `.work/tests/`; `coverage.out` is their source-block
-union. Shared blocks count once, exclusive files count once, incompatible instrumentation fails,
+`task test` runs the Go package suite with the race detector (`internal/cigate` enforces that retired `cmd/microfat-stub` and Go `minimal` build constraints stay absent, while `task test-rust` exercises the Rust launcher crates). `task coverage` uses
+the same Go package definitions and includes `cmd`, `internal`, `runtimeinit` and `benchmarks` code.
+Example and E2E packages run in the default profile (and build/exercise both Rust `minimal` and `full` stubs); their source is not included as production statements.
+Coverage profiles remain under ignored `.work/tests/`; `coverage.out` is produced by the coverage merger,
 and the >=95% overall gate counts statements rather than averaging package percentages. JUnit
-artifacts use separate profile names. Temporary planning documents and verification evidence belong
+artifacts are written under `.work/tests/`. Temporary planning documents and verification evidence belong
 under ignored `.work/`, not published documentation directories.
 
 CI uses `task coverage-unit` with `MICROFAT_TEST_LEAKS=1` for its middle stage. It runs the unit tests in `cmd`, `internal`,
-`runtimeinit` and `benchmarks` (plus the `-tags minimal` `cmd/microfat-stub` profile) with the same production statement universe.
+`runtimeinit` and `benchmarks` with the same production statement universe, while the `rust` job enforces `task coverage-rust RUST_COVERAGE_THRESHOLD=95` via `cargo-llvm-cov` (`rust-core.lcov`).
 The dedicated black-box suite runs afterwards through `task e2e` with `MICROFAT_TEST_LEAKS=1`, exercising both full and minimal stubs in one pass.
 Native amd64/arm64 mount qualification runs in a separate required stage using
 `task qualify-mounts MOUNT_TESTS=required MOUNT_BACKEND=sudo`. Locally,
@@ -135,7 +134,7 @@ The full local and release commands retain their existing complete test and cove
 
 The local statement coverage gate (`task coverage-unit COVERAGE_THRESHOLD=95` in CI, `task coverage` locally) is **authoritative**. A combined statement coverage below 95% fails CI immediately with an exact rational calculation (no display rounding passes). Codecov integration serves as an auxiliary telemetry and diagnostic system; it does not replace or weaken the local gate.
 
-- **Isolated Report Uploads**: In CI, coverage reports and test results are uploaded via five distinct, isolated steps (`unified`, `default-profile`, `minimal-profile`, and per-profile JUnit test results for Test Analytics). All uploads explicitly set `disable_search: true` to prevent unintended file inclusion and ensure exclusive file selection.
+- **Isolated Report Uploads**: In CI, coverage reports and test results are uploaded via isolated, explicit steps (`unified`, `default-profile`, and JUnit test results in the Go `test` job, plus `rust-stub` LCOV coverage in the `rust` job). All uploads explicitly set `disable_search: true` to prevent unintended file inclusion and ensure exclusive file selection.
 - **Codecov CLI Pinning**: The Codecov CLI executable is pinned in `.config/tool-versions.env` rather than floating at `latest`, maintaining cryptographic signature verification.
 - **Telemetry Error Bounding**: Upload actions specify `continue-on-error: true`, `fail_ci_if_error: false`, and tight `timeout-minutes: 3` so that external network outages do not fail an otherwise passing test suite. Conversely, a below-95% local gate failure always fails the job.
 - **Dynamic Status Checks & Disabled Carryforward**: Codecov project status uses `target: auto` with zero threshold filtered to `unified` to detect regressions against the base commit. Patch status targets `95%` filtered to `unified`. `carryforward` is disabled across all normal coverage flags so missing uploads remain visibly missing rather than substituting stale measurements. Codecov statuses remain non-required during rollout without setting `informational: true`.

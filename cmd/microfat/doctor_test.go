@@ -78,6 +78,9 @@ func TestDoctorCmdExecution(t *testing.T) {
 		if report.Toolchain.Version == "" {
 			t.Errorf("expected toolchain version in report")
 		}
+		if report.Toolchain.DefaultStubProfile != "minimal" {
+			t.Errorf("expected default_stub_profile minimal, got %q", report.Toolchain.DefaultStubProfile)
+		}
 	})
 
 	t.Run("strict mode on healthy environment", func(t *testing.T) {
@@ -194,10 +197,12 @@ func TestPrintDoctorReportVariations(t *testing.T) {
 				GOMAXPROCS:       4,
 			},
 			Toolchain: ToolchainReport{
-				Version: "v0.2.0",
-				Commit:  "abcdef1",
-				Date:    "2026-08-27T00:00:00Z",
-				BuiltBy: "test",
+				Version:            "v0.2.0",
+				Commit:             "abcdef1",
+				Date:               "2026-08-27T00:00:00Z",
+				BuiltBy:            "test",
+				DefaultStubProfile: "minimal",
+				StubEngine:         format.StubEngineRustMinimal,
 			},
 			Summary: "Environment is fully ready for high-performance Microfat dispatch!",
 		}
@@ -211,6 +216,12 @@ func TestPrintDoctorReportVariations(t *testing.T) {
 		}
 		if !strings.Contains(out, "Container Resource Limits (cgroup v2)") {
 			t.Errorf("missing cgroup v2 section in output:\n%s", out)
+		}
+		if !strings.Contains(out, "Default Stub:   minimal") {
+			t.Errorf("missing Default Stub in output:\n%s", out)
+		}
+		if !strings.Contains(out, "Stub Engine:    rust-minimal") {
+			t.Errorf("missing Stub Engine in output:\n%s", out)
 		}
 	})
 
@@ -1212,4 +1223,57 @@ func TestDoctorNoExecCacheMountDetection(t *testing.T) {
 	if parsed.Cache.Passed || !parsed.Cache.NoExec || parsed.Cache.MountExec != mountExecNoExec {
 		t.Fatalf("unexpected JSON cache report: %+v", parsed.Cache)
 	}
+}
+
+func TestDetectDefaultStubEngineWith(t *testing.T) {
+	t.Parallel()
+
+	cases := []struct {
+		name        string
+		resolveStub func() (string, error)
+		executable  func() (string, error)
+		detect      func(string) string
+		want        string
+	}{
+		{
+			name:        "resolved_stub_wins",
+			resolveStub: func() (string, error) { return "/tmp/stub-min", nil },
+			executable:  func() (string, error) { return "/tmp/exe", nil },
+			detect:      func(string) string { return format.StubEngineRustMinimal },
+			want:        format.StubEngineRustMinimal,
+		},
+		{
+			name:        "fallback_to_executable",
+			resolveStub: func() (string, error) { return "", errors.New("missing") },
+			executable:  func() (string, error) { return "/tmp/exe", nil },
+			detect:      func(string) string { return format.StubEngineRustFull },
+			want:        format.StubEngineRustFull,
+		},
+		{
+			name:        "unknown_everywhere",
+			resolveStub: func() (string, error) { return "/tmp/stub", nil },
+			executable:  func() (string, error) { return "/tmp/exe", nil },
+			detect:      func(string) string { return format.StubEngineUnknown },
+			want:        "",
+		},
+		{
+			name:        "both_resolvers_fail",
+			resolveStub: func() (string, error) { return "", errors.New("stub missing") },
+			executable:  func() (string, error) { return "", errors.New("exe missing") },
+			detect:      func(string) string { return format.StubEngineRustMinimal },
+			want:        "",
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			got := detectDefaultStubEngineWith(tc.resolveStub, tc.executable, tc.detect)
+			if got != tc.want {
+				t.Fatalf("detectDefaultStubEngineWith() = %q, want %q", got, tc.want)
+			}
+		})
+	}
+
+	_ = detectDefaultStubEngine()
 }

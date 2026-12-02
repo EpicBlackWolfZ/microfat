@@ -15,12 +15,42 @@ use crate::io::{
     bytes_to_cstr, fstat_fd, getenv_bytes, last_errno, random_bytes_8, CacheError, MappedFile,
     OwnedFd,
 };
-use crate::v3_extract::{extract_source_to_fd, ExtractionSource};
+use crate::v3_extract::{extract_source_to_fd_with_mmap, ExtractionSource};
 
 #[derive(Debug)]
 pub enum CacheOutcome {
     Hit(OwnedFd),
     Miss,
+}
+
+#[derive(Debug, Eq, PartialEq)]
+pub enum CacheMaterializeError {
+    CreateTemp { msg: &'static str, errno: i32 },
+    Extract { msg: &'static str, errno: i32 },
+}
+
+impl CacheMaterializeError {
+    #[inline]
+    pub fn msg(&self) -> &'static str {
+        match self {
+            Self::CreateTemp { msg, .. } | Self::Extract { msg, .. } => msg,
+        }
+    }
+
+    #[inline]
+    pub fn errno(&self) -> i32 {
+        match self {
+            Self::CreateTemp { errno, .. } | Self::Extract { errno, .. } => *errno,
+        }
+    }
+
+    #[inline]
+    pub fn stage(&self) -> &'static str {
+        match self {
+            Self::CreateTemp { .. } => "cache_create_temp",
+            Self::Extract { .. } => "cache_extract",
+        }
+    }
 }
 
 #[derive(Copy, Clone, Debug, Eq, PartialEq)]
@@ -83,7 +113,7 @@ pub fn validate_stat_metadata(
         return Err(CacheError::Unsafe(if must_be_dir {
             "cache directory path is not a directory"
         } else {
-            "unsafe non-regular cache entry"
+            "unsafe cache entry is not a regular file"
         }));
     }
     if st.st_uid != euid {
@@ -114,13 +144,17 @@ pub fn open_secure_cache_dir(
     // SAFETY: `c_dir` is a valid NUL-terminated C string.
     let raw_fd = unsafe { libc::open(c_dir.as_ptr().cast(), flags) };
     if raw_fd < 0 {
-        return match last_errno() {
+        let errno = last_errno();
+        return match errno {
             libc::ENOENT => Ok(None),
             libc::ELOOP => Err(CacheError::Unsafe("unsafe cache directory symlink")),
             libc::ENOTDIR => Err(CacheError::Unsafe(
                 "cache directory path is not a directory",
             )),
-            _ => Ok(None),
+            _ => Err(CacheError::Os {
+                msg: "cannot open cache directory",
+                errno,
+            }),
         };
     }
     let fd = OwnedFd::from_raw(raw_fd);
@@ -171,11 +205,12 @@ pub fn open_secure_cache_dir(
     }
 }
 
-fn mkdir_p_0700(dir_bytes: &[u8]) {
+fn mkdir_p_0700(dir_bytes: &[u8]) -> i32 {
     if !dir_bytes.starts_with(b"/") || dir_bytes.contains(&0) {
-        return;
+        return libc::EINVAL;
     }
     let mut cur = Vec::with_capacity(dir_bytes.len() + 1);
+    let mut last_err = 0i32;
     for comp in dir_bytes[1..].split(|&b| b == b'/') {
         if comp.is_empty() {
             continue;
@@ -184,11 +219,15 @@ fn mkdir_p_0700(dir_bytes: &[u8]) {
         cur.extend_from_slice(comp);
         cur.push(0);
         // SAFETY: `cur` is NUL-terminated; fails cleanly with EEXIST if component exists.
-        unsafe {
-            let _ = libc::mkdir(cur.as_ptr().cast(), 0o700);
+        if unsafe { libc::mkdir(cur.as_ptr().cast(), 0o700) } != 0 {
+            let err = last_errno();
+            if err != libc::EEXIST {
+                last_err = err;
+            }
         }
         cur.pop();
     }
+    last_err
 }
 
 pub fn validate_cache_entry_at_fd(
@@ -407,10 +446,10 @@ pub fn inspect_cache_entry_at_fd(
             msg: "unable to fstat cache entry",
         };
     };
-    if let Err(CacheError::Unsafe(msg)) = validate_stat_metadata(&st, euid, false) {
+    if let Err(e) = validate_stat_metadata(&st, euid, false) {
         return CacheVerifyStatus::Corrupted {
             already_cached: true,
-            msg,
+            msg: e.msg(),
         };
     }
     if (st.st_mode & libc::S_IXUSR) == 0 {
@@ -467,23 +506,34 @@ pub fn resolve_or_create_cache_dir_with_path(
     let (candidates, explicit) = cache_dir_candidates(euid)?;
     if explicit {
         let dir = candidates.into_iter().next().unwrap_or_default();
-        mkdir_p_0700(&dir);
+        let mkdir_err = mkdir_p_0700(&dir);
         return match open_secure_cache_dir(&dir, euid, false)? {
             Some(fd) => Ok((fd, dir)),
+            None if mkdir_err != 0 => Err(CacheError::Os {
+                msg: "cannot open or create MICROFAT_CACHE_DIR",
+                errno: mkdir_err,
+            }),
             None => Err(CacheError::Unsafe(
                 "cannot open or create MICROFAT_CACHE_DIR",
             )),
         };
     }
+    let mut last_err = CacheError::Unsafe("unable to resolve secure cache directory");
     for dir in candidates {
-        mkdir_p_0700(&dir);
-        if let Ok(Some(fd)) = open_secure_cache_dir(&dir, euid, true) {
-            return Ok((fd, dir));
+        let mkdir_err = mkdir_p_0700(&dir);
+        match open_secure_cache_dir(&dir, euid, true) {
+            Ok(Some(fd)) => return Ok((fd, dir)),
+            Ok(None) if mkdir_err != 0 => {
+                last_err = CacheError::Os {
+                    msg: "cannot create cache directory",
+                    errno: mkdir_err,
+                };
+            }
+            Ok(None) => {}
+            Err(e) => last_err = e,
         }
     }
-    Err(CacheError::Unsafe(
-        "unable to resolve secure cache directory",
-    ))
+    Err(last_err)
 }
 
 pub fn ensure_secure_cache_dir(euid: libc::uid_t) -> Result<OwnedFd, CacheError> {
@@ -507,6 +557,30 @@ impl Drop for TempUnlinkGuard<'_> {
     }
 }
 
+fn preallocate_temp_cache_fd(fd: libc::c_int, size_off: libc::off_t) -> Result<bool, i32> {
+    if size_off <= 0 {
+        return Ok(false);
+    }
+    loop {
+        // SAFETY: `fd` is an open writable temp file descriptor.
+        if unsafe { libc::fallocate(fd, 0, 0, size_off) } == 0 {
+            return Ok(true);
+        }
+        let err = last_errno();
+        if err == libc::EINTR {
+            continue;
+        }
+        if err == libc::EOPNOTSUPP || err == libc::ENOSYS || err == libc::EINVAL {
+            // SAFETY: fallback for filesystems without `fallocate`; disables writable `MAP_SHARED` to avoid `SIGBUS`.
+            if unsafe { libc::ftruncate(fd, size_off) } != 0 {
+                return Err(last_errno());
+            }
+            return Ok(false);
+        }
+        return Err(err);
+    }
+}
+
 pub fn materialize_and_open_in_dir_fd(
     dir_fd: libc::c_int,
     euid: libc::uid_t,
@@ -514,13 +588,16 @@ pub fn materialize_and_open_in_dir_fd(
     mapped: Option<&MappedFile>,
     variant: &DispatchVariant<'_>,
     source: ExtractionSource<'_>,
-) -> Result<OwnedFd, &'static str> {
+) -> Result<OwnedFd, CacheMaterializeError> {
     let hex_name = encode_hex_sha256(&variant.sha256);
     let mut name_buf = [0u8; 65];
     name_buf[..64].copy_from_slice(&hex_name);
 
-    validate_cache_replacement_at(dir_fd, &name_buf, euid).map_err(|e| match e {
-        CacheError::Unsafe(msg) => msg,
+    validate_cache_replacement_at(dir_fd, &name_buf, euid).map_err(|e| {
+        CacheMaterializeError::CreateTemp {
+            msg: e.msg(),
+            errno: e.errno(),
+        }
     })?;
 
     let mut tmp_name = [0u8; 27];
@@ -539,11 +616,25 @@ pub fn materialize_and_open_in_dir_fd(
             created_fd = Some(OwnedFd::from_raw(fd));
             break;
         }
-        if last_errno() != libc::EEXIST {
-            return Err("cannot create temp cache file");
+        let err = last_errno();
+        if err != libc::EEXIST {
+            return Err(if err == libc::ENOSPC {
+                CacheMaterializeError::Extract {
+                    msg: "cannot create temp cache file",
+                    errno: err,
+                }
+            } else {
+                CacheMaterializeError::CreateTemp {
+                    msg: "cannot create temp cache file",
+                    errno: err,
+                }
+            });
         }
     }
-    let tmp_fd = created_fd.ok_or("exhausted temp cache file name attempts")?;
+    let tmp_fd = created_fd.ok_or(CacheMaterializeError::CreateTemp {
+        msg: "exhausted temp cache file name attempts",
+        errno: 0,
+    })?;
     let mut guard = TempUnlinkGuard {
         dir_fd,
         tmp_cstr: &tmp_name,
@@ -551,22 +642,51 @@ pub fn materialize_and_open_in_dir_fd(
     };
 
     let Ok(size_off) = libc::off_t::try_from(variant.uncompressed_size) else {
-        return Err("uncompressed size overflows off_t");
+        return Err(CacheMaterializeError::Extract {
+            msg: "uncompressed size overflows off_t",
+            errno: 0,
+        });
     };
-    // SAFETY: `tmp_fd` is a newly created writable regular file descriptor.
-    if unsafe { libc::ftruncate(tmp_fd.as_raw_fd(), size_off) } != 0 {
-        return Err("ftruncate temp cache file failed");
-    }
+    let allow_mmap_dst =
+        preallocate_temp_cache_fd(tmp_fd.as_raw_fd(), size_off).map_err(|err| {
+            CacheMaterializeError::Extract {
+                msg: "allocating temp cache file failed",
+                errno: err,
+            }
+        })?;
 
-    extract_source_to_fd(src_fd, mapped, source, tmp_fd.as_raw_fd())?;
+    extract_source_to_fd_with_mmap(src_fd, mapped, source, tmp_fd.as_raw_fd(), allow_mmap_dst)
+        .map_err(|msg| CacheMaterializeError::Extract { msg, errno: 0 })?;
 
     // SAFETY: `tmp_fd` is open and owned exclusively before rename.
     if unsafe { libc::fchmod(tmp_fd.as_raw_fd(), 0o700) } != 0 {
-        return Err("fchmod temp cache file failed");
+        let err = last_errno();
+        return Err(if err == libc::ENOSPC {
+            CacheMaterializeError::Extract {
+                msg: "fchmod temp cache file failed",
+                errno: err,
+            }
+        } else {
+            CacheMaterializeError::CreateTemp {
+                msg: "fchmod temp cache file failed",
+                errno: err,
+            }
+        });
     }
     // SAFETY: `tmp_fd` is open.
     if unsafe { libc::fsync(tmp_fd.as_raw_fd()) } != 0 {
-        return Err("fsync temp cache file failed");
+        let err = last_errno();
+        return Err(if err == libc::ENOSPC {
+            CacheMaterializeError::Extract {
+                msg: "fsync temp cache file failed",
+                errno: err,
+            }
+        } else {
+            CacheMaterializeError::CreateTemp {
+                msg: "fsync temp cache file failed",
+                errno: err,
+            }
+        });
     }
     drop(tmp_fd);
 
@@ -580,7 +700,18 @@ pub fn materialize_and_open_in_dir_fd(
         )
     } != 0
     {
-        return Err("renameat temp cache file failed");
+        let err = last_errno();
+        return Err(if err == libc::ENOSPC {
+            CacheMaterializeError::Extract {
+                msg: "renameat temp cache file failed",
+                errno: err,
+            }
+        } else {
+            CacheMaterializeError::CreateTemp {
+                msg: "renameat temp cache file failed",
+                errno: err,
+            }
+        });
     }
     guard.armed = false;
 
@@ -591,9 +722,15 @@ pub fn materialize_and_open_in_dir_fd(
             unsafe {
                 let _ = libc::unlinkat(dir_fd, name_buf.as_ptr().cast(), 0);
             }
-            Err("post-publish cache verification failed")
+            Err(CacheMaterializeError::Extract {
+                msg: "post-publish cache verification failed",
+                errno: 0,
+            })
         }
-        Err(CacheError::Unsafe(msg)) => Err(msg),
+        Err(e) => Err(CacheMaterializeError::CreateTemp {
+            msg: e.msg(),
+            errno: e.errno(),
+        }),
     }
 }
 

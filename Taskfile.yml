@@ -294,7 +294,7 @@ tasks:
     - task: build-amd64
     - task: build-arm64
   test:
-    desc: Run default/minimal package tests with the race detector
+    desc: Run Go package tests with the race detector
     cmds:
     - |-
       {{.TASK_ENV}}
@@ -407,8 +407,10 @@ tasks:
     - |-
       {{.TASK_ENV}}
       export RUSTUP_TOOLCHAIN={{.RUST_VERSION | shellQuote}}
+      mkdir -p .work/tests
       cd rust
-      cargo llvm-cov --no-cfg-coverage -p microfat-stub-core --lib --fail-under-lines {{.RUST_COVERAGE_THRESHOLD | shellQuote}} --summary-only
+      cargo llvm-cov --no-cfg-coverage -p microfat-stub-core --lib --lcov --output-path ../.work/tests/rust-core.lcov --fail-under-lines {{.RUST_COVERAGE_THRESHOLD | shellQuote}}
+      cargo llvm-cov report --summary-only
   vuln-rust:
     desc: Run cargo-audit advisories and cargo-deny policy checks on Rust dependencies
     preconditions:
@@ -475,12 +477,15 @@ tasks:
     cmds:
     - |
       {{.TASK_ENV}}
-      for pattern in TestConcurrent TestCorrupted TestReadOnly TestSimulated TestMalicious; do
-        "$GO" test -race -run="$pattern" ./cmd/microfat-stub/...
-      done
       for pattern in TestTruncated TestBitFlipped TestDictionaryTampering; do
-        "$GO" test -race -run="$pattern" ./internal/pack/...
+        "$GO" test -race -run="$pattern" ./internal/pack/... ./internal/format/...
       done
+      for pattern in TestConcurrent TestCorrupted TestReadOnly TestSimulated TestMalicious; do
+        "$GO" test -race -run="$pattern" ./internal/cache/... ./internal/benchmarkcleanup/...
+      done
+      export RUSTUP_TOOLCHAIN={{.RUST_VERSION | shellQuote}}
+      cd rust
+      cargo test -p microfat-stub-core --lib
   test-all:
     desc: Run the full verification pipeline plus e2e and chaos tests
     cmds:
@@ -488,7 +493,7 @@ tasks:
     - task: e2e
     - task: chaos
   coverage:
-    desc: Merge exact default/minimal coverage and enforce at least 95 percent
+    desc: Collect default profile coverage and enforce at least 95 percent
     cmds:
     - |-
       {{.TASK_ENV}}
@@ -497,7 +502,7 @@ tasks:
       {{.TASK_ENV}}
       "$GO" tool cover -func="$COVERAGE_FILE"
   coverage-unit:
-    desc: Enforce exact default/minimal coverage before the staged black-box suite
+    desc: Enforce default profile coverage before the staged black-box suite
     cmds:
     - |-
       {{.TASK_ENV}}

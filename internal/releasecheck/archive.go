@@ -47,11 +47,12 @@ type VariantFacts struct {
 
 // ExecutableFacts contains facts about an extracted executable binary.
 type ExecutableFacts struct {
-	Name      string
-	SHA256    string
-	Size      int64
-	BuildInfo *buildinfo.BuildInfo
-	ELFHeader *elf.FileHeader
+	Name           string
+	SHA256         string
+	Size           int64
+	BuildInfo      *buildinfo.BuildInfo
+	StubProvenance *format.StubProvenance
+	ELFHeader      *elf.FileHeader
 }
 
 // ArchiveFacts contains verified facts extracted from a release archive.
@@ -151,6 +152,9 @@ func extractArchiveFileToDisk(tr io.Reader, hdr *tar.Header, destPath string, is
 	}
 	if bi, err := buildinfo.ReadFile(destPath); err == nil {
 		ef.BuildInfo = bi
+	}
+	if prov, err := format.ReadStubProvenance(destPath); err == nil {
+		ef.StubProvenance = prov
 	}
 	if efHeader, err := elf.Open(destPath); err == nil {
 		ef.ELFHeader = &efHeader.FileHeader
@@ -608,6 +612,37 @@ func validateLinuxExecutableOS(header *elf.FileHeader, bi *buildinfo.BuildInfo) 
 	return nil
 }
 
+func validateRustStubProvenance(expectedArch, req, expectedBaseline string, exe *ExecutableFacts) error {
+	if exe.ELFHeader.OSABI != elf.ELFOSABI_NONE && exe.ELFHeader.OSABI != elf.ELFOSABI_LINUX {
+		return fmt.Errorf("root executable %s: ELF OSABI %s is incompatible with Linux", req, exe.ELFHeader.OSABI)
+	}
+	prov := exe.StubProvenance
+	if prov.StubImpl != "rust" {
+		return fmt.Errorf("root executable %s has unexpected stub implementation %q", req, prov.StubImpl)
+	}
+	expectedTriple := "x86_64-unknown-linux-musl"
+	if expectedArch == ArchARM64 {
+		expectedTriple = "aarch64-unknown-linux-musl"
+	}
+	if prov.TargetTriple != expectedTriple {
+		return fmt.Errorf("root executable %s target triple mismatch: expected %s, got %q", req, expectedTriple, prov.TargetTriple)
+	}
+	if prov.BaselineTier != expectedBaseline {
+		return fmt.Errorf("root executable %s baseline tier mismatch: expected %s, got %q", req, expectedBaseline, prov.BaselineTier)
+	}
+	switch req {
+	case ReleaseFullStub:
+		if prov.Profile != "full" {
+			return fmt.Errorf("root executable %s profile mismatch: expected full, got %q", req, prov.Profile)
+		}
+	case ReleaseMinStub:
+		if prov.Profile != "minimal" {
+			return fmt.Errorf("root executable %s profile mismatch: expected minimal, got %q", req, prov.Profile)
+		}
+	}
+	return nil
+}
+
 func validateRootExecutableISA(expectedArch, req string, exe *ExecutableFacts) error {
 	if exe == nil {
 		return fmt.Errorf("missing executable facts for %s", req)
@@ -625,6 +660,9 @@ func validateRootExecutableISA(expectedArch, req string, exe *ExecutableFacts) e
 		return fmt.Errorf("root executable %s is not a valid %s ELF binary", req, expectedArch)
 	}
 	if exe.BuildInfo == nil {
+		if req != ReleaseInstaller && exe.StubProvenance != nil {
+			return validateRustStubProvenance(expectedArch, req, expectedSettingVal, exe)
+		}
 		return fmt.Errorf("root executable %s is missing Go buildinfo", req)
 	}
 	if err := validateLinuxExecutableOS(exe.ELFHeader, exe.BuildInfo); err != nil {

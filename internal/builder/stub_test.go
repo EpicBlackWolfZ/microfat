@@ -94,7 +94,7 @@ func setupStubTestFixture(t *testing.T) *stubTestFixture {
 	if err := os.MkdirAll(trustedBinDir, 0o755); err != nil {
 		t.Fatalf("mkdir trustedBinDir: %v", err)
 	}
-	pathStub := createDummyELF(t, trustedBinDir, "microfat-stub", testArchAMD64)
+	pathStub := createDummyELF(t, trustedBinDir, StubBinaryMinimal, testArchAMD64)
 	if err := os.Chmod(pathStub, 0o755); err != nil {
 		t.Fatalf("chmod pathStub: %v", err)
 	}
@@ -103,7 +103,7 @@ func setupStubTestFixture(t *testing.T) *stubTestFixture {
 	if err := os.MkdirAll(siblingDir, 0o755); err != nil {
 		t.Fatalf("mkdir siblingDir: %v", err)
 	}
-	siblingStub := createDummyELF(t, siblingDir, "microfat-stub", testArchAMD64)
+	siblingStub := createDummyELF(t, siblingDir, StubBinaryMinimal, testArchAMD64)
 
 	origOsExecutable := osExecutableFunc
 	origReadlink := readlinkProcSelfExe
@@ -233,7 +233,7 @@ func TestResolveStubPath_SiblingAndRepoRelative(t *testing.T) {
 	t.Run("SiblingStubInDirectoryWithWhitespace", func(t *testing.T) {
 		wsSiblingDir := filepath.Join(f.tmpDir, "sibling path with spaces")
 		require.NoError(t, os.MkdirAll(wsSiblingDir, 0o755))
-		wsSiblingStub := createDummyELF(t, wsSiblingDir, "microfat-stub", testArchAMD64)
+		wsSiblingStub := createDummyELF(t, wsSiblingDir, StubBinaryMinimal, testArchAMD64)
 		f.mockNativeDir(wsSiblingDir)
 
 		res, err := ResolveStubPath("", "", "")
@@ -256,8 +256,8 @@ func TestResolveStubPath_SiblingAndRepoRelative(t *testing.T) {
 		parentBin := filepath.Join(f.tmpDir, "sandbox", "bin")
 		_ = os.MkdirAll(localBin, 0o755)
 		_ = os.MkdirAll(parentBin, 0o755)
-		createDummyELF(t, localBin, "microfat-stub", testArchAMD64)
-		createDummyELF(t, parentBin, "microfat-stub", testArchAMD64)
+		createDummyELF(t, localBin, StubBinaryMinimal, testArchAMD64)
+		createDummyELF(t, parentBin, StubBinaryMinimal, testArchAMD64)
 
 		if err := os.Chdir(sandbox); err != nil {
 			t.Fatalf("chdir: %v", err)
@@ -288,7 +288,7 @@ func TestResolveStubPath_SiblingAndRepoRelative(t *testing.T) {
 		sandbox := filepath.Join(f.tmpDir, "sandbox2")
 		localBin := filepath.Join(sandbox, "bin")
 		_ = os.MkdirAll(localBin, 0o755)
-		createDummyELF(t, localBin, "microfat-stub", testArchAMD64)
+		createDummyELF(t, localBin, StubBinaryMinimal, testArchAMD64)
 
 		if err := os.Chdir(sandbox); err != nil {
 			t.Fatalf("chdir: %v", err)
@@ -345,16 +345,16 @@ func TestResolveStubPath_PATHFilteringAndMinimal(t *testing.T) {
 		}
 	})
 
-	t.Run("Case11_SiblingMinimalStubPresent_FullAbsent_NoSilentSwitch", func(t *testing.T) {
-		onlyMinimalDir := filepath.Join(f.tmpDir, "only-minimal")
-		_ = os.MkdirAll(onlyMinimalDir, 0o755)
-		createDummyELF(t, onlyMinimalDir, "microfat-stub-minimal", testArchAMD64)
-		f.mockNativeDir(onlyMinimalDir)
+	t.Run("Case11_SiblingFullStubPresent_MinimalAbsent_NoSilentSwitch", func(t *testing.T) {
+		onlyFullDir := filepath.Join(f.tmpDir, "only-full")
+		_ = os.MkdirAll(onlyFullDir, 0o755)
+		createDummyELF(t, onlyFullDir, StubBinaryFull, testArchAMD64)
+		f.mockNativeDir(onlyFullDir)
 		_ = os.Setenv("PATH", "")
 
 		_, err := ResolveStubPath("", "", "")
 		if err == nil {
-			t.Fatalf("expected error when only microfat-stub-minimal is present, got nil")
+			t.Fatalf("expected error when only microfat-stub is present, got nil")
 		}
 		if !errors.Is(err, ErrStubNotFound) {
 			t.Fatalf("expected ErrStubNotFound, got %v", err)
@@ -395,7 +395,7 @@ func TestResolveStubPath_ExplicitAndPATHValidationErrors(t *testing.T) {
 
 	t.Run("FindSiblingStub_DirectoryOrUnreadable", func(t *testing.T) {
 		siblingAsDir := filepath.Join(f.tmpDir, "sibling-as-dir")
-		require.NoError(t, os.MkdirAll(filepath.Join(siblingAsDir, "microfat-stub"), 0o755))
+		require.NoError(t, os.MkdirAll(filepath.Join(siblingAsDir, StubBinaryMinimal), 0o755))
 		f.mockNativeDir(siblingAsDir)
 		_ = os.Setenv("PATH", "")
 
@@ -406,11 +406,11 @@ func TestResolveStubPath_ExplicitAndPATHValidationErrors(t *testing.T) {
 
 	t.Run("PATH_DirectoryNonExecutableOrUnreadableCandidates", func(t *testing.T) {
 		dirCandidate := filepath.Join(f.tmpDir, "path-dir-candidate")
-		require.NoError(t, os.MkdirAll(filepath.Join(dirCandidate, "microfat-stub"), 0o755))
+		require.NoError(t, os.MkdirAll(filepath.Join(dirCandidate, StubBinaryMinimal), 0o755))
 
 		nonExecCandidate := filepath.Join(f.tmpDir, "path-nonexec-candidate")
 		require.NoError(t, os.MkdirAll(nonExecCandidate, 0o755))
-		p := createDummyELF(t, nonExecCandidate, "microfat-stub", testArchAMD64)
+		p := createDummyELF(t, nonExecCandidate, StubBinaryMinimal, testArchAMD64)
 		require.NoError(t, os.Chmod(p, 0o644))
 
 		emptySibling := filepath.Join(f.tmpDir, "empty-sibling-filter")

@@ -62,6 +62,10 @@ jobs:
         with:
           version: ${{ steps.toolchain.outputs.task }}
 
+      - name: Install pinned Rust toolchain
+        if: matrix.build-mode == 'manual' && matrix.language == 'go'
+        uses: ./.github/actions/setup-rust
+
       - name: Run Build for CodeQL
         if: matrix.build-mode == 'manual' && matrix.language == 'go'
         run: task build

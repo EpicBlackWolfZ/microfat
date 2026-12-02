@@ -40,7 +40,7 @@ func TestMaskedLAHFSAHFDispatch(t *testing.T) {
 			stub := stubPath
 			if profile == "minimal" {
 				stub = filepath.Join(dir, "minimal")
-				require.NoError(t, compileBinaryWithFlags(stubPackagePath, stub, []string{envBaselineAMD64}, "-tags=minimal"))
+				require.NoError(t, buildStubForArch(archAMD64, "minimal", stub))
 			}
 			fat := filepath.Join(dir, "fat")
 			require.NoError(t, packBinary(cliPath, stub, "masked-cpuid", fat, goldenVariantBins))

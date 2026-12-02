@@ -41,7 +41,7 @@ component_management:
     - component_id: stub
       name: Launcher Stub
       paths:
-        - cmd/microfat-stub/**
+        - rust/crates/**
     - component_id: pack
       name: Compression & Pack Engine
       paths:
@@ -85,7 +85,7 @@ flag_management:
   individual_flags:
     - name: default-profile
       carryforward: false
-    - name: minimal-profile
+    - name: rust-stub
       carryforward: false
     - name: unified
       carryforward: false

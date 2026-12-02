@@ -14,7 +14,7 @@ A self-dispatching Linux launcher stub must extract and `execve` a selected ELF 
 
 ## Decision
 
-`microfat` enforces privilege-safe, descriptor-bound execution across both `full` and `minimal` launcher stubs (`cmd/microfat-stub/` and `internal/cache/`):
+`microfat` enforces privilege-safe, descriptor-bound execution across both `full` and `minimal` launcher stubs (`rust/crates/microfat-stub-runtime/` and `internal/cache/`):
 
 1. **Privilege & Capability Refusal:** Before opening containers, probing caches, or unpacking payloads, the stub checks Linux `AT_SECURE`, `uid != euid`, `gid != egid`, and file capability xattrs (`security.capability`), failing closed before any application side effect.
 2. **Cache-First Auto-Dispatch (`MICROFAT_EXEC_MODE=auto`, default):**

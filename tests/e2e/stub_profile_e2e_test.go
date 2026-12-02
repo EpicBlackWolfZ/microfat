@@ -23,13 +23,13 @@ func TestStubProfile_DirectPack_AutoDiscoveryAndExecution(t *testing.T) {
 	siblingCLI := filepath.Join(binDir, "microfat")
 	copyFile(t, cliPath, siblingCLI)
 
-	// Compile full stub to binDir/microfat-stub
+	// Build Rust full stub to binDir/microfat-stub
 	fullStubPath := filepath.Join(binDir, "microfat-stub")
-	require.NoError(t, compileBinary(stubPackagePath, fullStubPath, nil))
+	require.NoError(t, buildStubForArch(currentHostArch, "full", fullStubPath))
 
-	// Compile minimal stub to binDir/microfat-stub-minimal (-tags minimal)
+	// Build Rust minimal stub to binDir/microfat-stub-minimal
 	minStubPath := filepath.Join(binDir, "microfat-stub-minimal")
-	require.NoError(t, compileBinaryWithFlags(stubPackagePath, minStubPath, nil, "-tags=minimal", "-ldflags=-s -w"))
+	require.NoError(t, buildStubForArch(currentHostArch, "minimal", minStubPath))
 
 	t.Run("DirectPack_MinimalProfile_AutoDiscoversSiblingMinimalStub", func(t *testing.T) {
 		fatOut := filepath.Join(testDir, "app_minimal.fat")
@@ -83,7 +83,7 @@ func TestStubProfile_DirectPack_AutoDiscoveryAndExecution(t *testing.T) {
 		assert.Contains(t, string(infoOut), "=== Microfat Binary Info ===")
 	})
 
-	t.Run("DirectPack_DefaultProfile_SelectsFullStub", func(t *testing.T) {
+	t.Run("DirectPack_DefaultProfile_SelectsMinimalStub", func(t *testing.T) {
 		fatOut := filepath.Join(testDir, "app_default.fat")
 		cmd := exec.Command(siblingCLI,
 			"pack",
@@ -93,8 +93,24 @@ func TestStubProfile_DirectPack_AutoDiscoveryAndExecution(t *testing.T) {
 		)
 		out, err := cmd.CombinedOutput()
 		require.NoError(t, err, "direct pack with default profile failed: %s", string(out))
-		assert.Contains(t, string(out), "microfat-stub")
-		assert.NotContains(t, string(out), "microfat-stub-minimal")
+		assert.Contains(t, string(out), "microfat-stub-minimal")
+
+		// Verify inspect exposes rust-minimal stub_engine
+		inspectCmd := exec.Command(siblingCLI, "inspect", "--json", fatOut)
+		inspectOut, inspectErr := inspectCmd.CombinedOutput()
+		require.NoError(t, inspectErr, "inspect failed: %s", string(inspectOut))
+		assert.Contains(t, string(inspectOut), `"stub_engine": "rust-minimal"`)
+
+		// Verify minimal default rejects meta-commands and launches payload
+		infoCmd := exec.Command(fatOut, "--microfat:info")
+		infoOut, infoErr := infoCmd.CombinedOutput()
+		require.Error(t, infoErr, "default minimal stub should reject meta-commands")
+		assert.Contains(t, string(infoOut), "meta-commands are disabled in minimal launcher stub profile")
+
+		runCmd := exec.Command(fatOut)
+		runOut, runErr := runCmd.CombinedOutput()
+		require.NoError(t, runErr, "execution failed: %s", string(runOut))
+		assert.Contains(t, string(runOut), "golden:variant=")
 	})
 }
 
@@ -103,10 +119,10 @@ func TestStubProfile_Conflicts(t *testing.T) {
 
 	testDir := t.TempDir()
 	fullStubPath := filepath.Join(testDir, "microfat-stub")
-	require.NoError(t, compileBinary(stubPackagePath, fullStubPath, nil))
+	require.NoError(t, buildStubForArch(currentHostArch, "full", fullStubPath))
 
 	minStubPath := filepath.Join(testDir, "microfat-stub-minimal")
-	require.NoError(t, compileBinaryWithFlags(stubPackagePath, minStubPath, nil, "-tags=minimal", "-ldflags=-s -w"))
+	require.NoError(t, buildStubForArch(currentHostArch, "minimal", minStubPath))
 
 	fatOut := filepath.Join(testDir, "app.fat")
 
@@ -203,10 +219,10 @@ func TestStubProfile_ManifestPackAndPgoPack(t *testing.T) {
 	copyFile(t, cliPath, siblingCLI)
 
 	fullStubPath := filepath.Join(binDir, "microfat-stub")
-	require.NoError(t, compileBinary(stubPackagePath, fullStubPath, nil))
+	require.NoError(t, buildStubForArch(currentHostArch, "full", fullStubPath))
 
 	minStubPath := filepath.Join(binDir, "microfat-stub-minimal")
-	require.NoError(t, compileBinaryWithFlags(stubPackagePath, minStubPath, nil, "-tags=minimal", "-ldflags=-s -w"))
+	require.NoError(t, buildStubForArch(currentHostArch, "minimal", minStubPath))
 
 	// Create test Go package for manifest compilation
 	pkgDir := filepath.Join(testDir, "src", "sample")
@@ -303,10 +319,10 @@ func TestStubProfile_ABICombinedIntegration(t *testing.T) {
 	copyFile(t, cliPath, siblingCLI)
 
 	fullStubPath := filepath.Join(binDir, "microfat-stub")
-	require.NoError(t, compileBinary(stubPackagePath, fullStubPath, nil))
+	require.NoError(t, buildStubForArch(currentHostArch, "full", fullStubPath))
 
 	minStubPath := filepath.Join(binDir, "microfat-stub-minimal")
-	require.NoError(t, compileBinaryWithFlags(stubPackagePath, minStubPath, nil, "-tags=minimal", "-ldflags=-s -w"))
+	require.NoError(t, buildStubForArch(currentHostArch, "minimal", minStubPath))
 
 	// Create test Go package for manifest and PGO mixed-ABI tests
 	pkgDir := filepath.Join(testDir, "src", "mixedapp")

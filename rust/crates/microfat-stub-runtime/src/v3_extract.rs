@@ -26,8 +26,9 @@ use zrip_decode::push::PushDecoder as ZstdPushDecoder;
 
 use crate::cgroup_linux::CgroupLimits;
 use crate::extract::{
-    decompress_lz4_slice, decompress_zstd_slice_with_decoder, extract_variant_to_fd,
+    decompress_lz4_slice, decompress_zstd_slice_with_decoder, extract_variant_to_fd_with_mmap,
     hash_fd_stream, inspect_zstd_frame_window_at, load_verified_dict, make_zstd_push_decoder,
+    try_load_verified_dict,
 };
 use crate::io::{online_cpu_count, pread_exact, pwrite_all_fd, ByteCow, MappedFile};
 use crate::sha256_hw::FastSha256;
@@ -62,18 +63,29 @@ pub fn extract_source_to_fd(
     source: ExtractionSource<'_>,
     target_fd: libc::c_int,
 ) -> Result<(), &'static str> {
+    extract_source_to_fd_with_mmap(src_fd, mapped, source, target_fd, true)
+}
+
+pub fn extract_source_to_fd_with_mmap(
+    src_fd: libc::c_int,
+    mapped: Option<&MappedFile>,
+    source: ExtractionSource<'_>,
+    target_fd: libc::c_int,
+    allow_mmap_dst: bool,
+) -> Result<(), &'static str> {
     match source {
         ExtractionSource::V2 {
             variant,
             dict_bytes,
             zstd_max_window,
-        } => extract_variant_to_fd(
+        } => extract_variant_to_fd_with_mmap(
             src_fd,
             mapped,
             variant,
             dict_bytes,
             zstd_max_window,
             target_fd,
+            allow_mmap_dst,
         ),
         ExtractionSource::V3 {
             index,
@@ -81,6 +93,20 @@ pub fn extract_source_to_fd(
             plan,
         } => extract_v3_variant_to_fd(src_fd, mapped, index, dict_bytes, plan, target_fd),
     }
+}
+
+pub fn try_load_verified_v3_dict<'a>(
+    fd: libc::c_int,
+    mapped: Option<&'a MappedFile>,
+    dict: Option<V3DictMeta>,
+) -> Result<Option<ByteCow<'a>>, &'static str> {
+    let mapped_dict = dict.map(|d| DictMeta {
+        offset: d.offset,
+        size: d.size as u64,
+        id: d.id,
+        sha256: d.sha256,
+    });
+    try_load_verified_dict(fd, mapped, mapped_dict)
 }
 
 pub fn load_verified_v3_dict<'a>(

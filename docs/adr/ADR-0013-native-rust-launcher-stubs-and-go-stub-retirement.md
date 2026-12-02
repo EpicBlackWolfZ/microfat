@@ -1,11 +1,11 @@
 # ADR-0013: Promotion of Native Rust Launcher Stubs (`minimal` Default + `full`) & Go Stub Retirement
 
-- **Status**: Accepted
+- **Status**: Accepted & Implemented (`#535`)
 - **Date**: 2026-11-27
 - **Deciders**: Project Maintainer (@EpicBlackWolfZ)
 - **Related Issues**: [#497](https://github.com/EpicBlackWolfZ/microfat/issues/497), [#523](https://github.com/EpicBlackWolfZ/microfat/issues/523), [#525](https://github.com/EpicBlackWolfZ/microfat/issues/525), [#526](https://github.com/EpicBlackWolfZ/microfat/issues/526), [#531](https://github.com/EpicBlackWolfZ/microfat/issues/531), [#532](https://github.com/EpicBlackWolfZ/microfat/issues/532), [#533](https://github.com/EpicBlackWolfZ/microfat/issues/533), [#534](https://github.com/EpicBlackWolfZ/microfat/issues/534), [#535](https://github.com/EpicBlackWolfZ/microfat/issues/535), [#536](https://github.com/EpicBlackWolfZ/microfat/issues/536)
-- **Related Specs**: [SPEC Index](../specs/README.md) (`SPEC-0002`, `SPEC-0003`, `SPEC-0004`, `SPEC-0010`), [ADR-0001](../design/adr-0001-formal-verification-and-v3-lab.md), [Verification Ledger](../verification/README.md)
-- **Supersedes**: Legacy Go launcher stub (`cmd/microfat-stub` retired in `#535` once full parity passes)
+- **Related Specs**: [SPEC Index](../specs/README.md) (`SPEC-0002`, `SPEC-0003`, `SPEC-0004`, `SPEC-0009`, `SPEC-0010`), [ADR-0001](../design/adr-0001-formal-verification-and-v3-lab.md), [Verification Ledger](../verification/README.md)
+- **Supersedes**: Legacy Go launcher stub (`cmd/microfat-stub` retired in `#535`)
 - **Superseded By**: None
 
 ## Context
@@ -36,4 +36,8 @@ For `v0.5.0`, `microfat` promotes the native Rust launcher stub to production an
 
 ## Rollback
 
-Until `#535` lands atomically in Phase 4, `cmd/microfat-stub` remains untouched and functional; after `#535`, operators needing legacy `v0.4.x` Go stub behavior for specific workloads can select `--stub <path/to/v0.4.1/microfat-stub>` or re-enable `--stub-profile=full` for troubleshooting flows, and release archives remain cryptographically immutable per tag.
+`cmd/microfat-stub` was retired atomically in `#535` with all E2E, runtime, mount, and formal verification suites updated to build and test the static-musl Rust stubs. Operators needing legacy Go stub behavior or interactive meta-commands can roll back cleanly without waiting for a release revert:
+
+1. **Restore `--microfat:*` meta-commands with the Rust `full` stub:** pass `--stub-profile=full` (or set `stub_profile: full` in the build manifest) when running `microfat pack` or `microfat pgo-pack`.
+2. **Use a signed historical Go stub directly:** extract `microfat-stub` from the cryptographically immutable `v0.4.1` release archive and pass `--stub <path/to/v0.4.1/microfat-stub>` to `microfat pack`.
+3. **Pin the full `v0.4.1` toolchain release:** install the immutable [`v0.4.1` release](../releases/v0.4.1.md) via `microfat-install` or the versioned `v0.4.1` bootstrap script.

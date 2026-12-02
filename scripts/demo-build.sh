@@ -29,6 +29,7 @@ for level in "${LEVELS[@]}"; do
     ARGS+=(-v "${level}=${target}")
 done
 if [ "${ARCH}" = arm64 ]; then
-    GOOS=linux GOARCH=arm64 GOARM64=v8.0 "${GO}" build -ldflags='-s -w' -o "${STUB}" ../../cmd/microfat-stub
+    REPO_ROOT="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd -P)"
+    bash "${REPO_ROOT}/scripts/build-rust-stubs.sh" arm64 "${STUB}" "${BIN_DIR}/microfat-stub-minimal-arm64"
 fi
 "${MICROFAT}" "${ARGS[@]}"

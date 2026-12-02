@@ -1,4 +1,4 @@
-// Command coverage merges default/minimal profiles and enforces exact statement coverage.
+// Command coverage merges coverage profiles and enforces exact statement coverage.
 package main
 
 import (
@@ -18,11 +18,11 @@ func main() {
 }
 
 func run(args []string, threshold string, out io.Writer) error {
-	const minimumArgs = 3
+	const minimumArgs = 2
 	const percent = 100
 	const outputPerm = 0o600
 	if len(args) < minimumArgs {
-		return errors.New("usage: coverage OUTPUT DEFAULT_PROFILE MINIMAL_PROFILE [PROFILE...]")
+		return errors.New("usage: coverage OUTPUT PROFILE [PROFILE...]")
 	}
 	if threshold == "" {
 		threshold = "95"

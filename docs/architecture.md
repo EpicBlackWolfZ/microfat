@@ -253,7 +253,7 @@ Read-only roots can use a valid executable warm entry or sealed memfd without ca
 If neither executes, cold disk fallback requires writable cache storage. See the
 [runbook](troubleshooting.md#3-read-only-container-root-filesystems-readonlyrootfilesystem-true),
 [security boundary](../SECURITY.md#7-launcher-and-cache-deployment-boundary),
-[dispatch fault tests](../cmd/microfat-stub/cache_first_linux_test.go) and
+[Rust parity regressions](../tests/e2e/rust_stub_parity_test.go) and
 [full/minimal regressions](../tests/e2e/cache_first_test.go).
 
 ---
@@ -326,8 +326,8 @@ is separate from native hardware evidence.
 
 | Profile | Build Directive | Stub Binary Size | Supported Capabilities | Recommended Use Case |
 | :--- | :--- | :--- | :--- | :--- |
-| **Standard Full Stub** | `go build ./cmd/microfat-stub` | `~3.2 MB` | Fast binary table decoding, cache-first auto/sealed memfd dispatch, cgroup auto-tuning, full interactive meta-commands (`--microfat:*`). | General cloud services, developer workstations, release binaries. |
-| **Minimal Stub** | `go build -tags minimal ./cmd/microfat-stub` | `~1.1 MB` | Fast binary table decoding, cache-first auto/sealed memfd dispatch, cgroup auto-tuning. Meta-commands stripped. | Ultra-lean container base images, microVMs, edge IoT. |
+| **Minimal Stub (Default)** | `task build` (`rust/crates/microfat-stub-minimal`) | `~150 KB` | Fast binary table decoding (Format v2 + v3), cache-first auto/sealed memfd dispatch, cgroup auto-tuning. Meta-commands rejected fail-closed. | Default profile (`--stub-profile=minimal`): production containers, microVMs, CLIs, general cloud services. |
+| **Standard Full Stub** | `task build` (`rust/crates/microfat-stub-full`) | `~250 KB` | Same verified runtime dispatch plus full interactive meta-commands (`--microfat:info`, `--microfat:prewarm`, `--microfat:trim`, `--microfat:optimize`, `--microfat:specialize`). | Opt-in (`--stub-profile=full`) standalone troubleshooting and on-host inspection/specialization. |
 
 ---
 

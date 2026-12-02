@@ -12,6 +12,7 @@ import (
 	"testing"
 
 	"github.com/EpicBlackWolfZ/microfat"
+	"github.com/EpicBlackWolfZ/microfat/internal/builder"
 	"github.com/EpicBlackWolfZ/microfat/internal/format"
 	"github.com/EpicBlackWolfZ/microfat/internal/pack"
 	"github.com/stretchr/testify/assert"
@@ -398,7 +399,7 @@ func TestCLI_DirectPack_StubProfileAndABIIntegration(t *testing.T) {
 	cmd.SetArgs([]string{
 		"-o", outPath,
 		"-v", "v1=" + v1Path,
-		flagStubProfile, "minimal",
+		flagStubProfile, builder.StubProfileMinimal,
 		flagSkipELF,
 	})
 	err := cmd.Execute()
@@ -450,12 +451,14 @@ func TestCLI_FormatV2AndV3_JSONCoexistence(t *testing.T) {
 			var inspMap map[string]any
 			require.NoError(t, json.Unmarshal(inspBuf.Bytes(), &inspMap))
 			assert.Equal(t, tc.wantFormat, inspMap["container_format"])
+			assert.Equal(t, format.StubEngineUnknown, inspMap["stub_engine"])
 
 			var textBuf bytes.Buffer
 			inspText := newInspectCmd()
 			inspText.SetOut(&textBuf)
 			inspText.SetArgs([]string{outPath})
 			require.NoError(t, inspText.Execute())
+			assert.Contains(t, textBuf.String(), "Stub Engine:       unknown")
 
 			var verBuf bytes.Buffer
 			verCmd := newVerifyCmd()
@@ -466,6 +469,7 @@ func TestCLI_FormatV2AndV3_JSONCoexistence(t *testing.T) {
 			var verMap map[string]any
 			require.NoError(t, json.Unmarshal(verBuf.Bytes(), &verMap))
 			assert.Equal(t, tc.wantFormat, verMap["container_format"])
+			assert.Equal(t, format.StubEngineUnknown, verMap["stub_engine"])
 			assert.Equal(t, true, verMap["valid"])
 
 			if tc.wantFormat == "v3" {
@@ -531,4 +535,125 @@ func TestCLI_FormatV2AndV3_JSONCoexistence(t *testing.T) {
 	_ = mf2.Close()
 	require.NoError(t, err)
 	assert.Equal(t, format.FormatVersion2, mIdx2.Version)
+}
+
+func writeSyntheticRustNoteStubELF(t *testing.T, outPath, profile string) {
+	t.Helper()
+	const (
+		ehdrSize = 64
+		phdrSize = 56
+	)
+	desc := []byte("stub_impl=rust\nprofile=" + profile +
+		"\nrustc_version=1.100.1\ntarget_triple=x86_64-unknown-linux-musl\nbaseline_tier=v1\n")
+	name := append([]byte(format.MicrofatNoteOwner), 0)
+	var note bytes.Buffer
+	_ = binary.Write(&note, binary.LittleEndian, uint32(len(name)))
+	_ = binary.Write(&note, binary.LittleEndian, uint32(len(desc)))
+	_ = binary.Write(&note, binary.LittleEndian, format.MicrofatStubNoteType)
+	note.Write(name)
+	for note.Len()%4 != 0 {
+		note.WriteByte(0)
+	}
+	note.Write(desc)
+	for note.Len()%4 != 0 {
+		note.WriteByte(0)
+	}
+
+	hdrs := ehdrSize + phdrSize
+	buf := make([]byte, hdrs+note.Len())
+	copy(buf[0:4], []byte{0x7f, 'E', 'L', 'F'})
+	buf[4] = byte(elf.ELFCLASS64)
+	buf[5] = byte(elf.ELFDATA2LSB)
+	buf[6] = byte(elf.EV_CURRENT)
+	le := binary.LittleEndian
+	le.PutUint16(buf[16:18], uint16(elf.ET_EXEC))
+	le.PutUint16(buf[18:20], uint16(elf.EM_X86_64))
+	le.PutUint32(buf[20:24], uint32(elf.EV_CURRENT))
+	le.PutUint64(buf[32:40], ehdrSize)
+	le.PutUint16(buf[52:54], ehdrSize)
+	le.PutUint16(buf[54:56], phdrSize)
+	le.PutUint16(buf[56:58], 1)
+
+	ph := buf[ehdrSize:hdrs]
+	le.PutUint32(ph[0:4], uint32(elf.PT_NOTE))
+	le.PutUint32(ph[4:8], uint32(elf.PF_R))
+	le.PutUint64(ph[8:16], ehdrSize+phdrSize)
+	le.PutUint64(ph[32:40], uint64(note.Len()))
+	le.PutUint64(ph[40:48], uint64(note.Len()))
+	le.PutUint64(ph[48:56], 4)
+	copy(buf[hdrs:], note.Bytes())
+	require.NoError(t, os.WriteFile(outPath, buf, 0o755))
+}
+
+func TestCLI_StubEngine_GoldenDiagnostics(t *testing.T) {
+	dir := t.TempDir()
+	v1Path := filepath.Join(dir, "v1")
+	require.NoError(t, os.WriteFile(v1Path, []byte("stub-engine-payload"), 0o755))
+
+	for _, tc := range []struct {
+		profile    string
+		wantEngine string
+	}{
+		{profile: builder.StubProfileMinimal, wantEngine: format.StubEngineRustMinimal},
+		{profile: "full", wantEngine: format.StubEngineRustFull},
+	} {
+		t.Run(tc.profile, func(t *testing.T) {
+			stubPath := filepath.Join(dir, "stub-"+tc.profile)
+			writeSyntheticRustNoteStubELF(t, stubPath, tc.profile)
+
+			fatPath := filepath.Join(dir, "app-"+tc.profile+".fat")
+			packCmd := newPackCmd()
+			packCmd.SetArgs([]string{
+				flagStub, stubPath,
+				"-o", fatPath,
+				flagName, "engine-" + tc.profile,
+				"-v", "v1=" + v1Path,
+				flagSkipELF,
+			})
+			require.NoError(t, packCmd.Execute())
+
+			var inspJSON bytes.Buffer
+			inspCmd := newInspectCmd()
+			inspCmd.SetOut(&inspJSON)
+			inspCmd.SetArgs([]string{fatPath, flagJSON})
+			require.NoError(t, inspCmd.Execute())
+
+			var inspMap map[string]any
+			require.NoError(t, json.Unmarshal(inspJSON.Bytes(), &inspMap))
+			assert.Equal(t, tc.wantEngine, inspMap["stub_engine"])
+			assert.Equal(t, "v2", inspMap["container_format"])
+
+			var inspText bytes.Buffer
+			textCmd := newInspectCmd()
+			textCmd.SetOut(&inspText)
+			textCmd.SetArgs([]string{fatPath})
+			require.NoError(t, textCmd.Execute())
+			assert.Contains(t, inspText.String(), "Stub Engine:       "+tc.wantEngine)
+
+			var verJSON bytes.Buffer
+			verCmd := newVerifyCmd()
+			verCmd.SetOut(&verJSON)
+			verCmd.SetArgs([]string{fatPath, flagJSON})
+			require.NoError(t, verCmd.Execute())
+
+			var verMap map[string]any
+			require.NoError(t, json.Unmarshal(verJSON.Bytes(), &verMap))
+			assert.Equal(t, tc.wantEngine, verMap["stub_engine"])
+		})
+	}
+
+	origDetect := detectDoctorStubEngineFunc
+	detectDoctorStubEngineFunc = func() string { return format.StubEngineRustMinimal }
+	t.Cleanup(func() { detectDoctorStubEngineFunc = origDetect })
+
+	docCmd := newDoctorCmd()
+	var docJSON bytes.Buffer
+	docCmd.SetOut(&docJSON)
+	docCmd.SetArgs([]string{flagJSON, flagCacheDir, filepath.Join(dir, "cache")})
+	require.NoError(t, docCmd.Execute())
+
+	var report DoctorReport
+	require.NoError(t, json.Unmarshal(docJSON.Bytes(), &report))
+	assert.Equal(t, builder.StubProfileMinimal, report.Toolchain.DefaultStubProfile)
+	assert.Equal(t, format.StubEngineRustMinimal, report.Toolchain.StubEngine)
 }

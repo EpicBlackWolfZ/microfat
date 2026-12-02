@@ -1298,8 +1298,8 @@ func TestStubAutoDiscoveryHelper(t *testing.T) {
 		}
 	}
 
-	_, statErr := os.Stat(filepath.Join(installDir, "microfat-stub"))
-	require.True(t, os.IsNotExist(statErr), "private runner directory must not contain a companion microfat-stub")
+	_, statErr := os.Stat(filepath.Join(installDir, builder.StubBinaryMinimal))
+	require.True(t, os.IsNotExist(statErr), "private runner directory must not contain a companion microfat-stub-minimal")
 
 	tempDir := t.TempDir()
 	payloadPath := filepath.Join(tempDir, "base_payload")
@@ -1325,10 +1325,10 @@ func TestStubAutoDiscoveryHelper(t *testing.T) {
 	_, statFat := os.Stat(fatPath)
 	require.True(t, os.IsNotExist(statFat), "fat binary must not be created on discovery failure")
 
-	// 2. Put valid 64-byte microfat-stub into a directory on PATH
+	// 2. Put valid 64-byte microfat-stub-minimal into a directory on PATH
 	binDir := filepath.Join(tempDir, "fakebin")
 	require.NoError(t, os.MkdirAll(binDir, 0o755))
-	fakeStub := filepath.Join(binDir, "microfat-stub")
+	fakeStub := filepath.Join(binDir, builder.StubBinaryMinimal)
 	stubHeader := make([]byte, 64)
 	copy(stubHeader[0:4], []byte{0x7f, 'E', 'L', 'F'})
 	stubHeader[4] = byte(elf.ELFCLASS64)
@@ -1479,8 +1479,8 @@ func TestStubAutoDiscovery_PreservesCallerSiblings(t *testing.T) {
 		callerExe := filepath.Join(callerDir, "microfat_caller_test")
 		copyExecutableFile(t, realExePath, callerExe)
 
-		stubPath := filepath.Join(callerDir, "microfat-stub")
-		backupPath := filepath.Join(callerDir, "microfat-stub.test-isolate")
+		stubPath := filepath.Join(callerDir, builder.StubBinaryMinimal)
+		backupPath := filepath.Join(callerDir, "microfat-stub-minimal.test-isolate")
 
 		stubContent := []byte("ORIGINAL_CALLER_STUB_BYTES_A1B2C3D4E5F6")
 		backupContent := []byte("PREEXISTING_BACKUP_BYTES_Z9Y8X7W6V5U4")
@@ -1512,7 +1512,7 @@ func TestStubAutoDiscovery_PreservesCallerSiblings(t *testing.T) {
 		for _, e := range entries {
 			entryNames = append(entryNames, e.Name())
 		}
-		assert.ElementsMatch(t, []string{"microfat_caller_test", "microfat-stub", "microfat-stub.test-isolate"}, entryNames,
+		assert.ElementsMatch(t, []string{"microfat_caller_test", "microfat-stub-minimal", "microfat-stub-minimal.test-isolate"}, entryNames,
 			"no extra backup or temporary files should be created in the caller directory")
 	})
 
@@ -1524,8 +1524,8 @@ func TestStubAutoDiscovery_PreservesCallerSiblings(t *testing.T) {
 		callerExe := filepath.Join(callerDir, "microfat_caller_test")
 		copyExecutableFile(t, realExePath, callerExe)
 
-		stubPath := filepath.Join(callerDir, "microfat-stub")
-		backupPath := filepath.Join(callerDir, "microfat-stub.test-isolate")
+		stubPath := filepath.Join(callerDir, builder.StubBinaryMinimal)
+		backupPath := filepath.Join(callerDir, "microfat-stub-minimal.test-isolate")
 
 		stubContent := []byte("ORIGINAL_CALLER_STUB_ONLY_G7H8I9J0")
 		require.NoError(t, os.WriteFile(stubPath, stubContent, 0o755))
@@ -2097,7 +2097,7 @@ func TestPackStubWithStubProfileNotice(t *testing.T) {
 	packCmd.SetErr(&errBuf)
 	packCmd.SetArgs([]string{
 		flagStub, stubPath,
-		flagStubProfile, "minimal",
+		flagStubProfile, builder.StubProfileMinimal,
 		"-o", fatOut,
 		"-v", "v1=" + v1Path,
 		flagSkipELF,

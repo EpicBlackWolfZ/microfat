@@ -14,7 +14,7 @@ Go applications running inside CPU- and memory-constrained Linux containers defa
 
 ## Decision
 
-`microfat` embeds a Linux cgroup v1/v2 prober and verified runtime/extraction planner shared across launchers (`cmd/microfat-stub`), `runtimeinit`, `microfat doctor`, and Rust (`internal/cgroup/`):
+`microfat` embeds a Linux cgroup v1/v2 prober and verified runtime/extraction planner shared across Rust launchers (`rust/crates/microfat-stub-core/` + `microfat-stub-runtime/`), `runtimeinit`, `microfat doctor`, and Go checks (`internal/cgroup/`):
 
 1. **Cgroup v1/v2 Probing:** Resolves `/proc/self/cgroup` and cgroup hierarchy ceilings, picking the tightest finite bound across `memory.max` and `memory.high` (preserving finite `0` distinct from `"max"` / unlimited), and computes CPU quota/period ratios cleanly even when a v1 CPU controller exists without a memory controller (`v0.3.0`).
 2. **Soft Go Runtime Budget & Precedence:**

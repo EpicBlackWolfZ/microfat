@@ -20,6 +20,9 @@ func TestCoverageCommand(t *testing.T) {
 	require.NoError(t, os.WriteFile(input, []byte(content), 0o600))
 	args := []string{output, input, input}
 	var out bytes.Buffer
+	require.NoError(t, run([]string{output, input}, "", &out))
+	require.Equal(t, "Exact coverage: 95/100 statements (95.000000%)\n", out.String())
+	out.Reset()
 	require.NoError(t, run(args, "", &out))
 	require.Equal(t, "Exact coverage: 95/100 statements (95.000000%)\n", out.String())
 	profile, err := os.ReadFile(output)
@@ -28,6 +31,7 @@ func TestCoverageCommand(t *testing.T) {
 	require.ErrorContains(t, run(args, "95.000001", &out), "without rounding")
 	require.Error(t, run(args, "invalid", &out))
 	require.Error(t, run(nil, "95", &out))
+	require.ErrorContains(t, run([]string{output}, "95", &out), "usage: coverage")
 	require.Error(t, run([]string{output, input, "missing"}, "95", &out))
 	require.Error(t, run([]string{root, input, input}, "95", &out))
 	require.Error(t, run(args, "95", failingWriter{}))

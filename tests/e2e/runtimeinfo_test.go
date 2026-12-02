@@ -36,8 +36,7 @@ func runtimeInfoProducts(t *testing.T) (string, map[string]string) {
 	reporter := filepath.Join(dir, "runtimeinfo-reporter")
 	require.NoError(t, compileBinary(runtimeInfoReporterPkg, reporter, []string{envStatic, envBaselineAMD64, runtimeInfoARM64Base}))
 	minimalStub := filepath.Join(dir, "microfat-stub-minimal")
-	require.NoError(t, compileBinaryWithFlags(stubPackagePath, minimalStub,
-		[]string{envStatic, envBaselineAMD64, runtimeInfoARM64Base}, "-tags=minimal", "-ldflags=-s -w"))
+	require.NoError(t, buildStubForArch(currentHostArch, launcherMinimalProfile, minimalStub))
 	baseLevel, _ := hostVariantLabels()
 	fat := make(map[string]string)
 	for profile, stub := range map[string]string{launcherFullProfile: stubPath, launcherMinimalProfile: minimalStub} {

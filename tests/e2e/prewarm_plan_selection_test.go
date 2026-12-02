@@ -21,7 +21,7 @@ func TestPrewarmPlanForeignSelectionAndDeduplication(t *testing.T) {
 		arch, levels, buildEnv = archAMD64, []string{"v1", "v2"}, []string{"GOARCH=amd64", envBaselineAMD64}
 	}
 	foreignStub, payload := filepath.Join(dir, "foreign-stub"), filepath.Join(dir, "foreign-payload")
-	require.NoError(t, compileBinary(stubPackagePath, foreignStub, buildEnv))
+	require.NoError(t, buildStubForArch(arch, launcherFullProfile, foreignStub))
 	require.NoError(t, compileBinary(goldenAppPkg, payload, buildEnv))
 	fat := filepath.Join(dir, "foreign.fat")
 	// Deliberately reuse one baseline payload binary under two levels to test SHA-256 prewarm plan deduplication.

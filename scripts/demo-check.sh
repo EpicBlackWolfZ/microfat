@@ -3,9 +3,10 @@
 set -euo pipefail
 IFS=$'\n\t'
 BIN_DIR="${BIN_DIR:-bin}"
+ABS_BIN_DIR="$(cd "${BIN_DIR}" && pwd)"
 BINARY_NAME="${BINARY_NAME:-demo}"
-PACKED="${BIN_DIR}/${BINARY_NAME}-fat"
-CHECK_DIR="$(mktemp -d "${BIN_DIR}/.demo-check-XXXXXX")"
+PACKED="${ABS_BIN_DIR}/${BINARY_NAME}-fat"
+CHECK_DIR="$(mktemp -d "${ABS_BIN_DIR}/.demo-check-XXXXXX")"
 trap 'rm -rf "${CHECK_DIR}"' EXIT INT TERM HUP
 "${PACKED}" --microfat:info > /dev/null
 "${PACKED}" --microfat:info=json > /dev/null

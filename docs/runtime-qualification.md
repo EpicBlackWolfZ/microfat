@@ -69,7 +69,7 @@ Single-worker cases exercise:
 | Symlink, FIFO, unsafe mode, capability-bearing executable | Prompt refusal without application startup |
 | Payload exit 42 and SIGTERM | Preserve result, with exactly one startup |
 
-The cache-first policy also has deterministic [dispatch fault tests](../cmd/microfat-stub/cache_first_linux_test.go)
+The cache-first policy also has deterministic [Rust protocol/parity tests](../tests/e2e/rust_stub_parity_test.go)
 and [full/minimal process regressions](../tests/e2e/cache_first_test.go). They cover read-only cold and
 warm lookup, mandatory hit verification, unsafe-entry rejection and cache-to-memfd failure order.
 Warm-cache execution denial permits one memfd attempt; if it fails, diagnostics preserve both

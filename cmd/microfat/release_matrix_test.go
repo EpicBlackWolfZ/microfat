@@ -19,6 +19,7 @@ import (
 	"github.com/EpicBlackWolfZ/microfat/internal/format"
 	"github.com/EpicBlackWolfZ/microfat/internal/pack"
 	"github.com/EpicBlackWolfZ/microfat/internal/releasecheck"
+	"github.com/EpicBlackWolfZ/microfat/internal/testutil"
 	"gopkg.in/yaml.v3"
 
 	"github.com/stretchr/testify/assert"
@@ -75,10 +76,6 @@ func TestGoReleaserConfiguration(t *testing.T) {
 		"microfat-arm64-v8.0",
 		"microfat-arm64-v8.2",
 		"microfat-arm64-v9.0",
-		"microfat-stub-amd64",
-		"microfat-stub-minimal-amd64",
-		"microfat-stub-arm64",
-		"microfat-stub-minimal-arm64",
 	}
 
 	foundIDs := make(map[string]bool)
@@ -89,6 +86,16 @@ func TestGoReleaserConfiguration(t *testing.T) {
 	for _, id := range expectedBuildIDs {
 		if !foundIDs[id] {
 			t.Errorf("expected build ID %q in .goreleaser.yaml", id)
+		}
+	}
+	for _, retired := range []string{
+		"microfat-stub-amd64",
+		"microfat-stub-minimal-amd64",
+		"microfat-stub-arm64",
+		"microfat-stub-minimal-arm64",
+	} {
+		if foundIDs[retired] {
+			t.Errorf("retired Go stub build ID %q must not exist in .goreleaser.yaml", retired)
 		}
 	}
 }
@@ -117,9 +124,13 @@ func TestMinimalStubAndMatrixDistribution(t *testing.T) {
 		return outPath
 	}
 
+	repoRoot := testutil.RepoRoot(t)
+
 	t.Run("AMD64_StubComparison", func(t *testing.T) {
-		fullStub := compile("stub-amd64", "../microfat-stub", "", "GOOS=linux", "GOARCH=amd64", "GOAMD64=v1")
-		minStub := compile("stub-amd64-min", "../microfat-stub", "minimal", "GOOS=linux", "GOARCH=amd64", "GOAMD64=v1")
+		fullStub := filepath.Join(tempDir, "stub-amd64")
+		minStub := filepath.Join(tempDir, "stub-amd64-min")
+		require.NoError(t, testutil.BuildRustStub(repoRoot, "amd64", "full", fullStub))
+		require.NoError(t, testutil.BuildRustStub(repoRoot, "amd64", "minimal", minStub))
 
 		fullStat, err := os.Stat(fullStub)
 		require.NoError(t, err, "stat full stub")
@@ -142,8 +153,10 @@ func TestMinimalStubAndMatrixDistribution(t *testing.T) {
 	})
 
 	t.Run("ARM64_StubCrossCompilation", func(t *testing.T) {
-		armStub := compile("stub-arm64", "../microfat-stub", "", "GOOS=linux", "GOARCH=arm64", "GOARM64=v8.0")
-		armMinStub := compile("stub-arm64-min", "../microfat-stub", "minimal", "GOOS=linux", "GOARCH=arm64", "GOARM64=v8.0")
+		armStub := filepath.Join(tempDir, "stub-arm64")
+		armMinStub := filepath.Join(tempDir, "stub-arm64-min")
+		require.NoError(t, testutil.BuildRustStub(repoRoot, "arm64", "full", armStub))
+		require.NoError(t, testutil.BuildRustStub(repoRoot, "arm64", "minimal", armMinStub))
 
 		armStat, err := os.Stat(armStub)
 		require.NoError(t, err, "stat arm full stub")
@@ -163,7 +176,8 @@ func TestMinimalStubAndMatrixDistribution(t *testing.T) {
 	})
 
 	t.Run("ARM64_V88_V89_MatrixPackaging", func(t *testing.T) {
-		stubArm64 := compile("stub-pack-arm64", "../microfat-stub", "", "GOOS=linux", "GOARCH=arm64", "GOARM64=v8.0")
+		stubArm64 := filepath.Join(tempDir, "stub-pack-arm64")
+		require.NoError(t, testutil.BuildRustStub(repoRoot, "arm64", "full", stubArm64))
 
 		srcPath := filepath.Join(tempDir, "main.go")
 		code := "package main\nfunc main() {}\n"
@@ -285,10 +299,17 @@ func verifyReleaseArtifactToolchain(t *testing.T, path string) {
 
 	goVersion := microfat.GoVersion()
 	require.NotEmpty(t, goVersion, "root go.mod must pin a Go toolchain")
+	rustVersion := microfat.ToolPin("RUST_VERSION")
+	require.NotEmpty(t, rustVersion, "root tool-versions.env must pin RUST_VERSION")
 	for _, name := range slices.Sorted(maps.Keys(inventory.Binaries)) {
-		compiler := inventory.Binaries[name].GoVersion
+		binInv := inventory.Binaries[name]
+		compiler := binInv.GoVersion
 		t.Logf("%s %s: compiler %s", inventory.ArchiveName, name, compiler)
-		assert.Equal(t, "go"+goVersion, compiler, "%s %s compiler must match go.mod", inventory.ArchiveName, name)
+		if binInv.Settings["stub_impl"] == "rust" {
+			assert.Equal(t, "rustc"+rustVersion, compiler, "%s %s compiler must match RUST_VERSION", inventory.ArchiveName, name)
+		} else {
+			assert.Equal(t, "go"+goVersion, compiler, "%s %s compiler must match go.mod", inventory.ArchiveName, name)
+		}
 	}
 }
 
@@ -420,23 +441,29 @@ func verifyVariantExecutionModes(t *testing.T, microfatCliPath, fullStubPath, mi
 	if err != nil {
 		t.Fatalf("reading full stub: %v", err)
 	}
+	minStubBytes, err := os.ReadFile(minStubPath)
+	if err != nil {
+		t.Fatalf("reading minimal stub: %v", err)
+	}
 
 	workDir := t.TempDir()
 
 	// Plant decoy stubs in ./bin and ../bin relative to workDir to prove they are never selected
 	decoySubdir := filepath.Join(workDir, "bin")
 	_ = os.MkdirAll(decoySubdir, 0o755)
-	_ = os.WriteFile(filepath.Join(decoySubdir, releaseFullStub), []byte("decoy ./bin stub"), 0o755)
+	_ = os.WriteFile(filepath.Join(decoySubdir, releaseMinStub), []byte("decoy ./bin minimal stub"), 0o755)
+	_ = os.WriteFile(filepath.Join(decoySubdir, releaseFullStub), []byte("decoy ./bin full stub"), 0o755)
 
 	decoyParent := filepath.Join(workDir, "..", "bin")
 	_ = os.MkdirAll(decoyParent, 0o755)
-	_ = os.WriteFile(filepath.Join(decoyParent, releaseFullStub), []byte("decoy ../bin stub"), 0o755)
+	_ = os.WriteFile(filepath.Join(decoyParent, releaseMinStub), []byte("decoy ../bin minimal stub"), 0o755)
+	_ = os.WriteFile(filepath.Join(decoyParent, releaseFullStub), []byte("decoy ../bin full stub"), 0o755)
 
 	emptyPathDir := t.TempDir()
 	origPath := os.Getenv("PATH")
 	t.Setenv("PATH", emptyPathDir)
-	if _, err := exec.LookPath("microfat-stub"); err == nil {
-		t.Fatalf("microfat-stub unexpectedly discoverable in isolated PATH environment")
+	if _, err := exec.LookPath(releaseMinStub); err == nil {
+		t.Fatalf("microfat-stub-minimal unexpectedly discoverable in isolated PATH environment")
 	}
 	t.Setenv("PATH", origPath)
 
@@ -447,7 +474,7 @@ func verifyVariantExecutionModes(t *testing.T, microfatCliPath, fullStubPath, mi
 		"GOTOOLCHAIN=local",
 	}
 
-	// 1. Forced memfd dispatch mode for the CLI without --stub
+	// 1. Forced memfd dispatch mode for the CLI without --stub (defaults to minimal stub)
 	fatMemfd := filepath.Join(workDir, "fat-memfd")
 	cmdMemfd := exec.Command(microfatCliPath, "pack", "--arch", "amd64", "-v", "v1="+dummyBin, "-o", fatMemfd)
 	cmdMemfd.Dir = workDir
@@ -457,7 +484,7 @@ func verifyVariantExecutionModes(t *testing.T, microfatCliPath, fullStubPath, mi
 		t.Fatalf("microfat pack under forced memfd failed: %v\nOutput: %s", err, string(out))
 	}
 
-	verifyStubPrefix(t, fatMemfd, fullStubBytes)
+	verifyStubPrefix(t, fatMemfd, minStubBytes)
 
 	runMemfd := exec.Command(fatMemfd)
 	runMemfd.Env = append(append([]string(nil), cleanEnv...), "MICROFAT_EXEC_MODE=memfd")
@@ -469,7 +496,7 @@ func verifyVariantExecutionModes(t *testing.T, microfatCliPath, fullStubPath, mi
 		t.Errorf("fat-memfd output missing expected marker: %s", string(outMemfd))
 	}
 
-	// 2. Forced cold cache dispatch mode for the CLI without --stub
+	// 2. Forced cold cache dispatch mode for the CLI without --stub (defaults to minimal stub)
 	coldCacheDir := filepath.Join(workDir, "cache_cold")
 	fatCold := filepath.Join(workDir, "fat-cold")
 	cmdCold := exec.Command(microfatCliPath, "pack", "--arch", "amd64", "-v", "v1="+dummyBin, "-o", fatCold)
@@ -480,52 +507,39 @@ func verifyVariantExecutionModes(t *testing.T, microfatCliPath, fullStubPath, mi
 		t.Fatalf("microfat pack under forced cold cache failed: %v\nOutput: %s", err, string(out))
 	}
 
-	verifyStubPrefix(t, fatCold, fullStubBytes)
+	verifyStubPrefix(t, fatCold, minStubBytes)
 
 	entries, _ := os.ReadDir(coldCacheDir)
 	if len(entries) == 0 {
 		t.Errorf("expected cached payload in %s, found none", coldCacheDir)
 	}
 
-	// 3. Forced warm cache dispatch mode for the CLI without --stub
-	fatWarm := filepath.Join(workDir, "fat-warm")
-	cmdWarm := exec.Command(microfatCliPath, "pack", "--arch", "amd64", "-v", "v1="+dummyBin, "-o", fatWarm)
-	cmdWarm.Dir = workDir
-	cmdWarm.Env = append(append([]string(nil), cleanEnv...), "MICROFAT_EXEC_MODE=cache", "MICROFAT_CACHE_DIR="+coldCacheDir)
-	out, err = cmdWarm.CombinedOutput()
+	// 3. Explicit --stub-profile full selects full stub and supports meta-commands
+	fatFull := filepath.Join(workDir, "fat-full")
+	cmdFull := exec.Command(microfatCliPath, "pack", "--stub-profile", "full", "--arch", "amd64", "-v", "v1="+dummyBin, "-o", fatFull)
+	cmdFull.Dir = workDir
+	cmdFull.Env = cleanEnv
+	out, err = cmdFull.CombinedOutput()
 	if err != nil {
-		t.Fatalf("microfat pack under forced warm cache failed: %v\nOutput: %s", err, string(out))
+		t.Fatalf("microfat pack with full stub profile failed: %v\nOutput: %s", err, string(out))
 	}
 
-	verifyStubPrefix(t, fatWarm, fullStubBytes)
+	verifyStubPrefix(t, fatFull, fullStubBytes)
 
-	// 4. Pack with explicit minimal stub
-	fatMin := filepath.Join(workDir, "fat-min")
-	cmdMin := exec.Command(microfatCliPath, "pack", "--stub", minStubPath, "--arch", "amd64", "-v", "v1="+dummyBin, "-o", fatMin)
-	cmdMin.Dir = workDir
-	cmdMin.Env = cleanEnv
-	out, err = cmdMin.CombinedOutput()
+	runFullHelp := exec.Command(fatFull, "--microfat:help")
+	outFullHelp, err := runFullHelp.CombinedOutput()
 	if err != nil {
-		t.Fatalf("microfat pack with minimal stub failed: %v\nOutput: %s", err, string(out))
+		t.Fatalf("full stub --microfat:help should succeed: %v\nOutput: %s", err, string(outFullHelp))
 	}
 
-	runMinHelp := exec.Command(fatMin, "--microfat:help")
+	// 4. Default packed minimal stub rejects --microfat:help cleanly
+	runMinHelp := exec.Command(fatMemfd, "--microfat:help")
 	outMinHelp, err := runMinHelp.CombinedOutput()
 	if err == nil {
 		t.Errorf("minimal stub --microfat:help should fail, got exit 0: %s", string(outMinHelp))
 	}
 	if !strings.Contains(string(outMinHelp), "disabled in minimal launcher stub profile") {
 		t.Errorf("expected disabled message for minimal stub, got %s", string(outMinHelp))
-	}
-
-	runMinExec := exec.Command(fatMin)
-	runMinExec.Env = cleanEnv
-	outMinExec, err := runMinExec.CombinedOutput()
-	if err != nil {
-		t.Fatalf("executing minimal stub payload failed: %v\nOutput: %s", err, string(outMinExec))
-	}
-	if !strings.Contains(string(outMinExec), "DUMMY_VARIANT_DISPATCH_OK") {
-		t.Errorf("minimal stub execution missing marker: %s", string(outMinExec))
 	}
 }
 

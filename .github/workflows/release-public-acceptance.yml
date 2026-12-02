@@ -115,6 +115,7 @@ jobs:
         with:
           version: ${{ steps.toolchain.outputs.task }}
           cache: 'false'
+      - uses: ./.github/actions/setup-rust
       - name: Authenticate public release and prepare disposable Homebrew lifecycle fixture
         env:
           GH_TOKEN: ${{ github.token }}

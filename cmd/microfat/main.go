@@ -232,10 +232,12 @@ func newInspectCmd() *cobra.Command {
 			}
 
 			diag := idx.Diagnostics()
+			stubEngine := format.DetectStubEngineFromReader(f)
 			if jsonOutput {
 				out := struct {
 					*format.Index
 					ContainerFormat        string `json:"container_format"`
+					StubEngine             string `json:"stub_engine"`
 					TotalBlockCount        int    `json:"total_block_count,omitempty,omitzero"`
 					UniqueBlockCount       int    `json:"unique_block_count,omitempty,omitzero"`
 					DeduplicatedBlockCount int    `json:"deduplicated_block_count,omitempty,omitzero"`
@@ -243,6 +245,7 @@ func newInspectCmd() *cobra.Command {
 				}{
 					Index:                  idx,
 					ContainerFormat:        diag.ContainerFormat,
+					StubEngine:             stubEngine,
 					TotalBlockCount:        diag.TotalBlockCount,
 					UniqueBlockCount:       diag.UniqueBlockCount,
 					DeduplicatedBlockCount: diag.DeduplicatedBlockCount,
@@ -259,6 +262,7 @@ func newInspectCmd() *cobra.Command {
 			_, _ = fmt.Fprintf(out, "Binary Path:       %s\n", path)
 			_, _ = fmt.Fprintf(out, "App Name:          %s\n", idx.AppName)
 			_, _ = fmt.Fprintf(out, "Format Version:    v%d (%s)\n", idx.Version, formatVersionName(idx.Version))
+			_, _ = fmt.Fprintf(out, "Stub Engine:       %s\n", stubEngine)
 			_, _ = fmt.Fprintf(out, "Target Platform:   %s/%s\n", idx.TargetOS, idx.TargetArch)
 			_, _ = fmt.Fprintf(out, "Total Size:        %d bytes\n", stat.Size())
 			if diag.UniqueBlockCount > 0 {
@@ -318,6 +322,7 @@ func newVerifyCmd() *cobra.Command {
 					AppName                string                    `json:"app_name"`
 					Valid                  bool                      `json:"valid"`
 					ContainerFormat        string                    `json:"container_format"`
+					StubEngine             string                    `json:"stub_engine"`
 					TotalBlockCount        int                       `json:"total_block_count,omitempty,omitzero"`
 					UniqueBlockCount       int                       `json:"unique_block_count,omitempty,omitzero"`
 					DeduplicatedBlockCount int                       `json:"deduplicated_block_count,omitempty,omitzero"`
@@ -327,6 +332,7 @@ func newVerifyCmd() *cobra.Command {
 					AppName:                idx.AppName,
 					Valid:                  true,
 					ContainerFormat:        diag.ContainerFormat,
+					StubEngine:             format.DetectStubEngineFromReader(f),
 					TotalBlockCount:        diag.TotalBlockCount,
 					UniqueBlockCount:       diag.UniqueBlockCount,
 					DeduplicatedBlockCount: diag.DeduplicatedBlockCount,
@@ -828,7 +834,7 @@ func manifestBuildOptions(cmd *cobra.Command, flags builder.BuildOptions) builde
 }
 
 func bindManifestBuildFlags(cmd *cobra.Command, flags *builder.BuildOptions, rawCompression *[]string) {
-	cmd.Flags().StringVar(&flags.StubProfile, "stub-profile", "", "Launcher stub profile: full (default) or minimal")
+	cmd.Flags().StringVar(&flags.StubProfile, "stub-profile", "", "Launcher stub profile: minimal (default) or full")
 	cmd.Flags().StringVar(&flags.Profile, "profile", "", "Compression profile preset: latency, balanced, size")
 	cmd.Flags().StringVar(&flags.Compression, "compression", "", "Compression algorithm: lz4, zstd, none (e.g. lz4 or zstd:11)")
 	cmd.Flags().StringVar(&flags.CompressionLevel, "compression-level", "",

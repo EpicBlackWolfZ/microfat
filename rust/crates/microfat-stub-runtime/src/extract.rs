@@ -56,7 +56,7 @@ impl<'a> From<&'a SelectedVariant<'a>> for DispatchVariant<'a> {
 pub fn v3_format_err_msg(err: V3FormatError) -> &'static str {
     match err {
         V3FormatError::TooSmall | V3FormatError::InvalidMagic => {
-            "not a valid microfat fat binary (missing magic trailer)"
+            "not a valid microfat fat binary (missing magic trailer; post-pack ELF rewriting such as strip or objcopy discards appended payloads — obtain or rebuild a complete artifact)"
         }
         V3FormatError::InvalidIndexOffset => "reading binary manifest: index offset beyond trailer",
         V3FormatError::InvalidIndexSize => {
@@ -103,7 +103,7 @@ pub fn v3_format_err_msg(err: V3FormatError) -> &'static str {
 pub fn format_err_msg(err: FormatError) -> &'static str {
     match err {
         FormatError::TooSmall | FormatError::InvalidMagic => {
-            "not a valid microfat fat binary (missing magic trailer)"
+            "not a valid microfat fat binary (missing magic trailer; post-pack ELF rewriting such as strip or objcopy discards appended payloads — obtain or rebuild a complete artifact)"
         }
         FormatError::InvalidIndexOffset => "reading binary manifest: index offset beyond trailer",
         FormatError::InvalidIndexSize => {
@@ -161,24 +161,64 @@ pub fn hash_fd_stream(fd: libc::c_int, expected_size: u64) -> Result<[u8; 32], &
     Ok(hasher.finalize())
 }
 
+pub fn try_load_verified_dict<'a>(
+    fd: libc::c_int,
+    mapped: Option<&'a MappedFile>,
+    dict: Option<DictMeta>,
+) -> Result<Option<ByteCow<'a>>, &'static str> {
+    let Some(d) = dict else {
+        return Ok(None);
+    };
+    let dict_len = usize::try_from(d.size).map_err(|_| "dictionary size overflow")?;
+    let mut data_owned: Option<Vec<u8>> = None;
+    let slice: &[u8] = if let Some(m) = mapped {
+        if let Ok(start) = usize::try_from(d.offset) {
+            if let Some(end) = start.checked_add(dict_len) {
+                if let Some(s) = m.as_slice().get(start..end) {
+                    s
+                } else {
+                    let mut buf = vec![0u8; dict_len];
+                    pread_exact(fd, &mut buf, d.offset)
+                        .map_err(|_| "failed reading shared dictionary")?;
+                    data_owned.insert(buf).as_slice()
+                }
+            } else {
+                let mut buf = vec![0u8; dict_len];
+                pread_exact(fd, &mut buf, d.offset)
+                    .map_err(|_| "failed reading shared dictionary")?;
+                data_owned.insert(buf).as_slice()
+            }
+        } else {
+            let mut buf = vec![0u8; dict_len];
+            pread_exact(fd, &mut buf, d.offset).map_err(|_| "failed reading shared dictionary")?;
+            data_owned.insert(buf).as_slice()
+        }
+    } else {
+        let mut buf = vec![0u8; dict_len];
+        pread_exact(fd, &mut buf, d.offset).map_err(|_| "failed reading shared dictionary")?;
+        data_owned.insert(buf).as_slice()
+    };
+    if FastSha256::digest(slice) != d.sha256 {
+        return Err("shared dictionary SHA-256 checksum mismatch");
+    }
+    Ok(Some(match data_owned {
+        Some(v) => ByteCow::Owned(v),
+        None => read_range(
+            fd,
+            mapped,
+            d.offset,
+            dict_len,
+            "failed reading shared dictionary",
+        ),
+    }))
+}
+
 pub fn load_verified_dict<'a>(
     fd: libc::c_int,
     mapped: Option<&'a MappedFile>,
     dict: Option<DictMeta>,
 ) -> Option<ByteCow<'a>> {
-    let d = dict?;
-    let dict_len = usize::try_from(d.size).unwrap_or_else(|_| fatal("dictionary size overflow"));
-    let data = read_range(
-        fd,
-        mapped,
-        d.offset,
-        dict_len,
-        "failed reading shared dictionary",
-    );
-    if FastSha256::digest(data.as_slice()) != d.sha256 {
-        fatal("shared dictionary SHA-256 checksum mismatch");
-    }
-    Some(data)
+    try_load_verified_dict(fd, mapped, dict).unwrap_or_else(|msg| fatal(msg))
 }
 
 fn mapped_variant_slice<'a>(
@@ -194,30 +234,32 @@ fn mapped_variant_slice<'a>(
 
 fn zstd_err_msg(e: ZstdDecompressError) -> &'static str {
     match e {
-        ZstdDecompressError::BadMagic => "zstd bad frame magic",
-        ZstdDecompressError::BadFrameHeader => "zstd bad frame header",
+        ZstdDecompressError::BadMagic => "zstd decompression failed: bad frame magic",
+        ZstdDecompressError::BadFrameHeader => "zstd decompression failed: bad frame header",
         ZstdDecompressError::BadBlockHeader | ZstdDecompressError::BadBlockType => {
-            "zstd bad block header"
+            "zstd decompression failed: bad block header"
         }
         ZstdDecompressError::CorruptLiterals | ZstdDecompressError::CorruptSequences => {
-            "zstd corrupt block stream"
+            "zstd decompression failed: corrupt block stream"
         }
         ZstdDecompressError::BlockTooLarge | ZstdDecompressError::WindowTooLarge { .. } => {
-            "zstd window or block exceeds maximum"
+            "zstd decompression failed: window or block exceeds maximum"
         }
-        ZstdDecompressError::InvalidOffset => "zstd invalid match offset",
+        ZstdDecompressError::InvalidOffset => "zstd decompression failed: invalid match offset",
         ZstdDecompressError::FrameSizeMismatch | ZstdDecompressError::OutputTooSmall => {
             "decompressed payload exceeds declared UncompressedSize"
         }
         ZstdDecompressError::BadFseTable
         | ZstdDecompressError::BadHuffmanWeights
-        | ZstdDecompressError::BadHuffmanStream => "zstd corrupt entropy table",
+        | ZstdDecompressError::BadHuffmanStream => {
+            "zstd decompression failed: corrupt entropy table"
+        }
         ZstdDecompressError::ChecksumMismatch { .. } => "zstd frame checksum mismatch",
         ZstdDecompressError::DictMismatch { .. }
         | ZstdDecompressError::DictRequired
-        | ZstdDecompressError::InvalidDictionary => "zstd dictionary error",
-        ZstdDecompressError::InputExhausted => "truncated zstd frame",
-        ZstdDecompressError::ExtraBytes => "unexpected trailing bytes in zstd frame",
+        | ZstdDecompressError::InvalidDictionary => "zstd decompression failed: dictionary error",
+        ZstdDecompressError::InputExhausted => "zstd decompression failed: truncated zstd frame",
+        ZstdDecompressError::ExtraBytes => "zstd decompression failed: unexpected trailing bytes",
     }
 }
 
@@ -252,10 +294,21 @@ pub fn decompress_zstd_slice_with_decoder(
     dec.reset();
     let mut in_pos = 0usize;
     let mut out_pos = 0usize;
+    let mut overflow_probe = [0u8; 1];
     loop {
-        let progress = dec
-            .decode(&src[in_pos..], &mut dst[out_pos..])
-            .map_err(zstd_err_msg)?;
+        let probing = out_pos >= dst.len();
+        let progress = if probing {
+            let p = dec
+                .decode(&src[in_pos..], &mut overflow_probe)
+                .map_err(zstd_err_msg)?;
+            if p.produced > 0 {
+                return Err("decompressed payload exceeds declared UncompressedSize");
+            }
+            p
+        } else {
+            dec.decode(&src[in_pos..], &mut dst[out_pos..])
+                .map_err(zstd_err_msg)?
+        };
         in_pos += progress.consumed;
         if progress.produced > 0 {
             let end = out_pos + progress.produced;
@@ -264,7 +317,9 @@ pub fn decompress_zstd_slice_with_decoder(
         }
         match progress.status {
             ZstdStatus::NeedsOutput => {
-                return Err("decompressed payload exceeds declared UncompressedSize");
+                if probing || dec.has_pending_output() {
+                    return Err("decompressed payload exceeds declared UncompressedSize");
+                }
             }
             ZstdStatus::NeedsInput => {
                 if in_pos >= src.len() || (progress.consumed == 0 && progress.produced == 0) {
@@ -323,20 +378,20 @@ pub fn decompress_lz4_slice(
 
     while pos < src.len() {
         if src.len() - pos < 4 {
-            return Err("truncated lz4 frame magic");
+            return Err("lz4 decompression failed: truncated lz4 frame magic");
         }
         let magic = u32::from_le_bytes([src[pos], src[pos + 1], src[pos + 2], src[pos + 3]]);
         pos += 4;
 
         if (magic & LZ4_SKIPPABLE_MASK) == LZ4_SKIPPABLE_BASE {
             if src.len() - pos < 4 {
-                return Err("truncated lz4 skippable frame size");
+                return Err("lz4 decompression failed: truncated skippable frame size");
             }
             let skip_len =
                 u32::from_le_bytes([src[pos], src[pos + 1], src[pos + 2], src[pos + 3]]) as usize;
             pos += 4;
             if src.len() - pos < skip_len {
-                return Err("truncated lz4 skippable frame payload");
+                return Err("lz4 decompression failed: truncated skippable frame payload");
             }
             pos += skip_len;
             continue;
@@ -346,14 +401,14 @@ pub fn decompress_lz4_slice(
             const LEGACY_MAX_BLOCK: usize = 8 * 1024 * 1024;
             while pos < src.len() {
                 if src.len() - pos < 4 {
-                    return Err("truncated legacy lz4 block header");
+                    return Err("lz4 decompression failed: truncated legacy block header");
                 }
                 let raw_size =
                     u32::from_le_bytes([src[pos], src[pos + 1], src[pos + 2], src[pos + 3]])
                         as usize;
                 pos += 4;
                 if src.len() - pos < raw_size {
-                    return Err("truncated legacy lz4 block payload");
+                    return Err("lz4 decompression failed: truncated legacy block payload");
                 }
                 let cap_end = cmp::min(dst.len(), out_pos.saturating_add(LEGACY_MAX_BLOCK));
                 let n = decompress_into(&src[pos..pos + raw_size], &mut dst[out_pos..cap_end])
@@ -366,10 +421,10 @@ pub fn decompress_lz4_slice(
         }
 
         if magic != LZ4F_MAGIC {
-            return Err("invalid lz4 frame magic");
+            return Err("lz4 decompression failed: invalid frame magic");
         }
         if src.len() - pos < 3 {
-            return Err("truncated lz4 frame descriptor");
+            return Err("lz4 decompression failed: truncated frame descriptor");
         }
 
         let desc_start = pos;
@@ -378,7 +433,7 @@ pub fn decompress_lz4_slice(
         pos += 2;
 
         if (flg & 0b1100_0000) != 0b0100_0000 || (flg & 0b0000_0010) != 0 {
-            return Err("unsupported lz4 frame flags");
+            return Err("lz4 decompression failed: unsupported frame flags");
         }
         let block_indep = (flg & 0b0010_0000) != 0;
         let block_checksum = (flg & 0b0001_0000) != 0;
@@ -390,7 +445,7 @@ pub fn decompress_lz4_slice(
 
         let expected_content_size = if has_content_size {
             if src.len() - pos < 8 {
-                return Err("truncated lz4 content size");
+                return Err("lz4 decompression failed: truncated content size");
             }
             let sz = u64::from_le_bytes(src[pos..pos + 8].try_into().unwrap());
             pos += 8;
@@ -400,13 +455,13 @@ pub fn decompress_lz4_slice(
         };
         if has_dict_id {
             if src.len() - pos < 4 {
-                return Err("truncated lz4 dictionary id");
+                return Err("lz4 decompression failed: truncated dictionary id");
             }
-            return Err("lz4 dictionary id unsupported");
+            return Err("lz4 decompression failed: dictionary id unsupported");
         }
 
         if src.len() - pos < 1 {
-            return Err("truncated lz4 header checksum");
+            return Err("lz4 decompression failed: truncated header checksum");
         }
         let hdr_cksum_got = src[pos];
         let hdr_cksum_exp = ((XxHash32::oneshot(0, &src[desc_start..pos]) >> 8) & 0xff) as u8;
@@ -425,7 +480,7 @@ pub fn decompress_lz4_slice(
 
         loop {
             if src.len() - pos < 4 {
-                return Err("truncated lz4 block header");
+                return Err("lz4 decompression failed: truncated block header");
             }
             let block_hdr =
                 u32::from_le_bytes([src[pos], src[pos + 1], src[pos + 2], src[pos + 3]]);
@@ -436,14 +491,14 @@ pub fn decompress_lz4_slice(
             let is_uncompressed = (block_hdr & 0x8000_0000) != 0;
             let blk_len = (block_hdr & 0x7FFF_FFFF) as usize;
             if blk_len > block_max || src.len() - pos < blk_len {
-                return Err("lz4 block size invalid or truncated");
+                return Err("lz4 decompression failed: block size invalid or truncated");
             }
             let blk_data = &src[pos..pos + blk_len];
             pos += blk_len;
 
             if block_checksum {
                 if src.len() - pos < 4 {
-                    return Err("truncated lz4 block checksum");
+                    return Err("lz4 decompression failed: truncated block checksum");
                 }
                 let exp = u32::from_le_bytes([src[pos], src[pos + 1], src[pos + 2], src[pos + 3]]);
                 pos += 4;
@@ -486,12 +541,12 @@ pub fn decompress_lz4_slice(
 
         if let Some(expected_sz) = expected_content_size {
             if frame_written != expected_sz {
-                return Err("lz4 frame content size mismatch");
+                return Err("lz4 decompression failed: frame content size mismatch");
             }
         }
         if let Some(ch) = content_hasher {
             if src.len() - pos < 4 {
-                return Err("truncated lz4 content checksum");
+                return Err("lz4 decompression failed: truncated content checksum");
             }
             let exp = u32::from_le_bytes([src[pos], src[pos + 1], src[pos + 2], src[pos + 3]]);
             pos += 4;
@@ -515,6 +570,16 @@ fn read_variant_bytes(
     Ok(buf)
 }
 
+fn target_write_err_msg(errno: i32) -> &'static str {
+    match errno {
+        libc::ENOSPC => {
+            "short or failed write to target descriptor: no space left on device (ENOSPC)"
+        }
+        libc::EROFS => "short or failed write to target descriptor: read-only file system (EROFS)",
+        _ => "short or failed write to target descriptor",
+    }
+}
+
 fn write_verified_chunk(
     target_fd: libc::c_int,
     data: &[u8],
@@ -526,7 +591,7 @@ fn write_verified_chunk(
         .checked_add(data.len() as u64)
         .filter(|&w| w <= expected_size)
         .ok_or("decompressed payload exceeds declared UncompressedSize")?;
-    write_all_fd(target_fd, data).map_err(|_| "short or failed write to target descriptor")?;
+    write_all_fd(target_fd, data).map_err(target_write_err_msg)?;
     sha_hasher.update(data);
     *written = next;
     Ok(())
@@ -603,7 +668,7 @@ fn decompress_zstd_streaming_fd(
                         break;
                     }
                     if p.consumed == 0 && p.produced == 0 {
-                        return Err("zstd decoder stalled");
+                        return Err("zstd decompression stalled");
                     }
                 }
             }
@@ -619,57 +684,80 @@ pub fn extract_variant_to_fd(
     zstd_max_window: u64,
     target_fd: libc::c_int,
 ) -> Result<(), &'static str> {
+    extract_variant_to_fd_with_mmap(
+        src_fd,
+        mapped,
+        variant,
+        dict_bytes,
+        zstd_max_window,
+        target_fd,
+        true,
+    )
+}
+
+pub fn extract_variant_to_fd_with_mmap(
+    src_fd: libc::c_int,
+    mapped: Option<&MappedFile>,
+    variant: &SelectedVariant<'_>,
+    dict_bytes: Option<&[u8]>,
+    zstd_max_window: u64,
+    target_fd: libc::c_int,
+    allow_mmap_dst: bool,
+) -> Result<(), &'static str> {
     let mapped_slice = mapped_variant_slice(mapped, variant);
 
     // Zero-copy mmap fast path: decode & hash in L1/L2 cache with zero write() syscalls.
-    if let Some(mut dst_map) = MappedWritableFile::try_map_fd(target_fd, variant.uncompressed_size)
-    {
-        let mut sha_hasher = FastSha256::new();
-        let dst = dst_map.as_mut_slice();
-        let written = match (variant.compression, mapped_slice) {
-            (Compression::None, Some(src)) => {
-                if src.len() != dst.len() {
-                    return Err("uncompressed payload size mismatch");
+    if allow_mmap_dst {
+        if let Some(mut dst_map) =
+            MappedWritableFile::try_map_fd(target_fd, variant.uncompressed_size)
+        {
+            let mut sha_hasher = FastSha256::new();
+            let dst = dst_map.as_mut_slice();
+            let written = match (variant.compression, mapped_slice) {
+                (Compression::None, Some(src)) => {
+                    if src.len() != dst.len() {
+                        return Err("uncompressed payload size mismatch");
+                    }
+                    for (in_chunk, out_chunk) in
+                        src.chunks(IO_BUF_SIZE).zip(dst.chunks_mut(IO_BUF_SIZE))
+                    {
+                        out_chunk.copy_from_slice(in_chunk);
+                        sha_hasher.update(in_chunk);
+                    }
+                    dst.len()
                 }
-                for (in_chunk, out_chunk) in
-                    src.chunks(IO_BUF_SIZE).zip(dst.chunks_mut(IO_BUF_SIZE))
-                {
-                    out_chunk.copy_from_slice(in_chunk);
-                    sha_hasher.update(in_chunk);
+                (Compression::None, None) => {
+                    pread_exact(src_fd, dst, variant.offset)
+                        .map_err(|_| "failed reading uncompressed payload")?;
+                    for chunk in dst.chunks(IO_BUF_SIZE) {
+                        sha_hasher.update(chunk);
+                    }
+                    dst.len()
                 }
-                dst.len()
-            }
-            (Compression::None, None) => {
-                pread_exact(src_fd, dst, variant.offset)
-                    .map_err(|_| "failed reading uncompressed payload")?;
-                for chunk in dst.chunks(IO_BUF_SIZE) {
-                    sha_hasher.update(chunk);
+                (Compression::Lz4, Some(src)) => decompress_lz4_slice(src, dst, &mut sha_hasher)?,
+                (Compression::Lz4, None) => {
+                    let raw = read_variant_bytes(src_fd, variant)?;
+                    decompress_lz4_slice(&raw, dst, &mut sha_hasher)?
                 }
-                dst.len()
-            }
-            (Compression::Lz4, Some(src)) => decompress_lz4_slice(src, dst, &mut sha_hasher)?,
-            (Compression::Lz4, None) => {
-                let raw = read_variant_bytes(src_fd, variant)?;
-                decompress_lz4_slice(&raw, dst, &mut sha_hasher)?
-            }
-            (Compression::Zstd, Some(src)) => {
-                decompress_zstd_slice(src, dst, dict_bytes, zstd_max_window, &mut sha_hasher)?
-            }
-            (Compression::Zstd, None) => {
-                let raw = read_variant_bytes(src_fd, variant)?;
-                decompress_zstd_slice(&raw, dst, dict_bytes, zstd_max_window, &mut sha_hasher)?
-            }
-        };
-        // CRITICAL: unmap writable `MAP_SHARED` view BEFORE caller applies `F_SEAL_WRITE`.
-        drop(dst_map);
+                (Compression::Zstd, Some(src)) => {
+                    decompress_zstd_slice(src, dst, dict_bytes, zstd_max_window, &mut sha_hasher)?
+                }
+                (Compression::Zstd, None) => {
+                    let raw = read_variant_bytes(src_fd, variant)?;
+                    decompress_zstd_slice(&raw, dst, dict_bytes, zstd_max_window, &mut sha_hasher)?
+                }
+            };
+            // CRITICAL: unmap writable `MAP_SHARED` view BEFORE caller applies `F_SEAL_WRITE`.
+            drop(dst_map);
 
-        if written as u64 != variant.uncompressed_size {
-            return Err("decompressed payload byte count mismatch");
+            if written as u64 != variant.uncompressed_size {
+                return Err("decompressed payload byte count mismatch");
+            }
+            if sha_hasher.finalize() != variant.sha256 {
+                return Err("decompressed payload SHA-256 checksum mismatch");
+            }
+            return Ok(());
         }
-        if sha_hasher.finalize() != variant.sha256 {
-            return Err("decompressed payload SHA-256 checksum mismatch");
-        }
-        return Ok(());
     }
 
     let mut sha_hasher = FastSha256::new();
@@ -726,8 +814,15 @@ pub fn extract_variant_to_fd(
                     decompress_lz4_slice(&raw, &mut full_dst, &mut sha_hasher)?
                 }
             };
-            write_all_fd(target_fd, &full_dst[..n])
-                .map_err(|_| "failed writing decompressed lz4 payload")?;
+            write_all_fd(target_fd, &full_dst[..n]).map_err(|errno| match errno {
+                libc::ENOSPC => {
+                    "failed writing decompressed lz4 payload: no space left on device (ENOSPC)"
+                }
+                libc::EROFS => {
+                    "failed writing decompressed lz4 payload: read-only file system (EROFS)"
+                }
+                _ => "failed writing decompressed lz4 payload",
+            })?;
             n as u64
         }
     };
@@ -988,5 +1083,99 @@ mod tests {
         };
         assert!(inspect_zstd_frame_window(pfd.as_raw_fd(), None, &var).is_err());
         let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn zstd_slice_handles_trailing_empty_final_block_into_exact_dst() {
+        let mut frame = vec![0x28, 0xB5, 0x2F, 0xFD, 0x20, 0x10];
+        let blk1 = [0xAAu8; 16];
+        let hdr1: u32 = (blk1.len() as u32) << 3;
+        frame.extend_from_slice(&hdr1.to_le_bytes()[..3]);
+        frame.extend_from_slice(&blk1);
+        // Trailing 0-byte last raw block (`last=1, type=Raw, size=0`).
+        frame.extend_from_slice(&1u32.to_le_bytes()[..3]);
+
+        let mut dst = vec![0u8; blk1.len()];
+        let mut h = FastSha256::new();
+        let n = decompress_zstd_slice(&frame, &mut dst, None, MAX_ZSTD_WINDOW, &mut h).unwrap();
+        assert_eq!(n, blk1.len());
+        assert_eq!(dst, blk1);
+        assert_eq!(h.finalize(), FastSha256::digest(&blk1));
+
+        // Empty 0-byte Zstd frame into 0-byte dst.
+        let empty_frame = [0x28, 0xB5, 0x2F, 0xFD, 0x20, 0x00, 0x01, 0x00, 0x00];
+        let mut empty_dst = Vec::new();
+        let n_empty = decompress_zstd_slice(
+            &empty_frame,
+            &mut empty_dst,
+            None,
+            MAX_ZSTD_WINDOW,
+            &mut FastSha256::new(),
+        )
+        .unwrap();
+        assert_eq!(n_empty, 0);
+
+        // Non-empty trailing block beyond exact dst size must still fail closed.
+        let mut over = vec![0x28, 0xB5, 0x2F, 0xFD, 0x00, 0x00];
+        over.extend_from_slice(&hdr1.to_le_bytes()[..3]);
+        over.extend_from_slice(&blk1);
+        let hdr2: u32 = 1 | (1 << 3);
+        over.extend_from_slice(&hdr2.to_le_bytes()[..3]);
+        over.push(0x55);
+        let mut exact_dst = vec![0u8; blk1.len()];
+        let err = decompress_zstd_slice(
+            &over,
+            &mut exact_dst,
+            None,
+            MAX_ZSTD_WINDOW,
+            &mut FastSha256::new(),
+        )
+        .unwrap_err();
+        assert_eq!(
+            err,
+            "decompressed payload exceeds declared UncompressedSize"
+        );
+    }
+
+    #[test]
+    fn zstd_error_messages_preserve_runtime_qualification_classification() {
+        let cases = [
+            ZstdDecompressError::BadMagic,
+            ZstdDecompressError::BadFrameHeader,
+            ZstdDecompressError::BadBlockHeader,
+            ZstdDecompressError::BadBlockType,
+            ZstdDecompressError::CorruptLiterals,
+            ZstdDecompressError::CorruptSequences,
+            ZstdDecompressError::BlockTooLarge,
+            ZstdDecompressError::WindowTooLarge {
+                requested: 1,
+                max: 0,
+            },
+            ZstdDecompressError::InvalidOffset,
+            ZstdDecompressError::FrameSizeMismatch,
+            ZstdDecompressError::OutputTooSmall,
+            ZstdDecompressError::BadFseTable,
+            ZstdDecompressError::BadHuffmanWeights,
+            ZstdDecompressError::BadHuffmanStream,
+            ZstdDecompressError::ChecksumMismatch {
+                expected: 1,
+                got: 2,
+            },
+            ZstdDecompressError::DictMismatch {
+                expected: 1,
+                got: 2,
+            },
+            ZstdDecompressError::DictRequired,
+            ZstdDecompressError::InvalidDictionary,
+            ZstdDecompressError::InputExhausted,
+            ZstdDecompressError::ExtraBytes,
+        ];
+        for err in cases {
+            let msg = zstd_err_msg(err).to_ascii_lowercase();
+            assert!(
+                msg.contains("corrupt") || msg.contains("checksum") || msg.contains("decompress"),
+                "unexpected zstd error message without classification keyword: {msg}"
+            );
+        }
     }
 }

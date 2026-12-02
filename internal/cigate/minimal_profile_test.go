@@ -83,12 +83,15 @@ func TestBuildTagScannerDetectsMinimalExpressions(t *testing.T) {
 	}
 }
 
-func TestOnlyStubDeclaresMinimalBuildConstraint(t *testing.T) {
+func TestNoGoPackageDeclaresMinimalBuildConstraint(t *testing.T) {
 	t.Parallel()
 	repoRoot := filepath.Join("..", "..")
 	skipDirs := map[string]bool{".git": true, ".work": true, "bin": true, "dist": true, "vendor": true}
 
-	var stubFiles, unexpectedFiles []string
+	_, statErr := os.Stat(filepath.Join(repoRoot, "cmd", "microfat-stub"))
+	require.ErrorIs(t, statErr, os.ErrNotExist, "retired Go cmd/microfat-stub package must not exist")
+
+	var unexpectedFiles []string
 	err := filepath.WalkDir(repoRoot, func(path string, entry fs.DirEntry, walkErr error) error {
 		if walkErr != nil {
 			return walkErr
@@ -111,20 +114,14 @@ func TestOnlyStubDeclaresMinimalBuildConstraint(t *testing.T) {
 		if err != nil {
 			return err
 		}
-		if !mentions {
-			return nil
-		}
-		if strings.HasPrefix(rel, "cmd/microfat-stub/") {
-			stubFiles = append(stubFiles, rel)
-		} else {
+		if mentions {
 			unexpectedFiles = append(unexpectedFiles, rel)
 		}
 		return nil
 	})
 	require.NoError(t, err)
-	require.NotEmpty(t, stubFiles, "expected cmd/microfat-stub to declare minimal build constraints")
 	require.Empty(t, unexpectedFiles,
-		"minimal build constraints outside cmd/microfat-stub require updating scripts/test-profiles.sh minimal_packages")
+		"Go packages must not declare retired minimal build constraints; minimal stub is built in Rust")
 }
 
 func TestGoroutineLeakChecksRunInUnitAndIntegrationStages(t *testing.T) {

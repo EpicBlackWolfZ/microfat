@@ -11,6 +11,7 @@ import (
 	"runtime"
 	"strings"
 
+	"github.com/EpicBlackWolfZ/microfat/internal/builder"
 	"github.com/EpicBlackWolfZ/microfat/internal/format"
 	"github.com/EpicBlackWolfZ/microfat/internal/lifecycle"
 	"github.com/EpicBlackWolfZ/microfat/internal/memfd"
@@ -42,6 +43,7 @@ var (
 	createTempFileFunc           = os.CreateTemp
 	statCacheFunc                = os.Stat
 	readFileFunc                 = os.ReadFile
+	detectDoctorStubEngineFunc   = detectDefaultStubEngine
 )
 
 // DoctorOptions contains user-specified flags for the doctor command.
@@ -150,10 +152,43 @@ type CgroupReport struct {
 
 // ToolchainReport contains binary build metadata.
 type ToolchainReport struct {
-	Version string `json:"version"`
-	Commit  string `json:"commit"`
-	Date    string `json:"date"`
-	BuiltBy string `json:"built_by"`
+	Version            string `json:"version"`
+	Commit             string `json:"commit"`
+	Date               string `json:"date"`
+	BuiltBy            string `json:"built_by"`
+	DefaultStubProfile string `json:"default_stub_profile"`
+	StubEngine         string `json:"stub_engine,omitempty"`
+}
+
+func detectDefaultStubEngine() string {
+	return detectDefaultStubEngineWith(
+		func() (string, error) {
+			return builder.ResolveStubWithOptions(builder.ResolveStubOptions{
+				CLIProfile: builder.StubProfileMinimal,
+				TargetArch: runtime.GOARCH,
+			})
+		},
+		os.Executable,
+		format.DetectStubEngine,
+	)
+}
+
+func detectDefaultStubEngineWith(
+	resolveStub func() (string, error),
+	executable func() (string, error),
+	detectEngine func(string) string,
+) string {
+	if path, err := resolveStub(); err == nil && path != "" {
+		if engine := detectEngine(path); engine != "" && engine != format.StubEngineUnknown {
+			return engine
+		}
+	}
+	if exe, err := executable(); err == nil && exe != "" {
+		if engine := detectEngine(exe); engine != "" && engine != format.StubEngineUnknown {
+			return engine
+		}
+	}
+	return ""
 }
 
 func newDoctorCmd() *cobra.Command {
@@ -246,10 +281,12 @@ func runDoctor(opts DoctorOptions) *DoctorReport {
 	cgroupRep, tuningPreview := probeDoctorCgroup(opts.tuningInputs)
 
 	toolchainRep := ToolchainReport{
-		Version: version.Version,
-		Commit:  version.Commit,
-		Date:    version.Date,
-		BuiltBy: version.BuiltBy,
+		Version:            version.Version,
+		Commit:             version.Commit,
+		Date:               version.Date,
+		BuiltBy:            version.BuiltBy,
+		DefaultStubProfile: builder.StubProfileMinimal,
+		StubEngine:         detectDoctorStubEngineFunc(),
 	}
 
 	var baseWarnings []string
@@ -658,6 +695,12 @@ func printToolchainSection(b *strings.Builder, tc *ToolchainReport) {
 	appendFormat(b, "    • Commit:         %s\n", tc.Commit)
 	if tc.Date != "" {
 		appendFormat(b, "    • Build Date:     %s\n", tc.Date)
+	}
+	if tc.DefaultStubProfile != "" {
+		appendFormat(b, "    • Default Stub:   %s\n", tc.DefaultStubProfile)
+	}
+	if tc.StubEngine != "" {
+		appendFormat(b, "    • Stub Engine:    %s\n", tc.StubEngine)
 	}
 	appendLine(b)
 }

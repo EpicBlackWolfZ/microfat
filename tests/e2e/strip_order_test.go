@@ -39,7 +39,7 @@ func TestStripBeforePacking(t *testing.T) {
 			dir := t.TempDir()
 			stub := filepath.Join(dir, "stub")
 			if profile == launcherMinimalProfile {
-				require.NoError(t, compileBinaryWithFlags(stubPackagePath, stub, []string{"GOAMD64=v1"}, "-tags=minimal"))
+				require.NoError(t, buildStubForArch(currentHostArch, launcherMinimalProfile, stub))
 			} else {
 				data, err := os.ReadFile(stubPath)
 				require.NoError(t, err)

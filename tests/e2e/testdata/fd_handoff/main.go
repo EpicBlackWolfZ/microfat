@@ -337,17 +337,36 @@ func host(output, stage string) error {
 	return saveJSON(filepath.Join(output, "host-"+stage+".json"), data)
 }
 
-func prepare(base, candidate, output string) ([]prepared, error) {
-	baselineStub, candidateStub := filepath.Join(output, "bin", "baseline-stub"), filepath.Join(output, "bin", "candidate-stub")
-	packer := filepath.Join(output, "bin", "baseline-packer")
+func buildToolchainArtifacts(base, candidate, output string) (baselineStub, candidateStub, packer string, err error) {
+	baselineStub, candidateStub = filepath.Join(output, "bin", "baseline-stub"), filepath.Join(output, "bin", "candidate-stub")
+	packer = filepath.Join(output, "bin", "baseline-packer")
 	for _, item := range []struct{ dir, target, pkg string }{
-		{base, baselineStub, "./cmd/microfat-stub"}, {candidate, candidateStub, "./cmd/microfat-stub"},
+		{base, baselineStub, "stub"}, {candidate, candidateStub, "stub"},
 		{base, packer, "./cmd/microfat"},
 	} {
+		if item.pkg == "stub" {
+			legacyDir := filepath.Join(item.dir, "cmd", "microfat-stub")
+			if _, statErr := os.Stat(legacyDir); os.IsNotExist(statErr) {
+				if _, err := command(item.dir, cleanEnv(), "bash", filepath.Join(item.dir, "scripts/build-rust-stubs.sh"),
+					runtime.GOARCH, item.target, item.target+"-minimal"); err != nil {
+					return "", "", "", err
+				}
+				continue
+			}
+			item.pkg = "./cmd/microfat-stub"
+		}
 		args := []string{"build", "-trimpath", "-buildvcs=false", "-ldflags=-s -w -buildid=", "-o", item.target, item.pkg}
 		if _, err := command(item.dir, cleanEnv("GOAMD64=v1", "GOARM64=v8.0"), "go", args...); err != nil {
-			return nil, err
+			return "", "", "", err
 		}
+	}
+	return baselineStub, candidateStub, packer, nil
+}
+
+func prepare(base, candidate, output string) ([]prepared, error) {
+	baselineStub, candidateStub, packer, err := buildToolchainArtifacts(base, candidate, output)
+	if err != nil {
+		return nil, err
 	}
 	var preparedCorpus []prepared
 	var identities []identity

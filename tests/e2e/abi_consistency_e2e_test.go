@@ -412,7 +412,7 @@ int main(void) {
 
 	// 4. Build minimal stub to test both full and minimal launcher profiles
 	minimalStub := filepath.Join(dir, "stub-minimal")
-	require.NoError(t, compileBinaryWithFlags(stubPackagePath, minimalStub, nil, "-tags=minimal", "-ldflags=-s -w"))
+	require.NoError(t, buildStubForArch(currentHostArch, launcherMinimalProfile, minimalStub))
 
 	v1Label, _ := hostVariantLabels()
 
@@ -546,7 +546,7 @@ int main(void) {
 	require.Contains(t, string(rawPosOut), payloadSuccessMarker)
 
 	minimalStub := filepath.Join(dir, "stub-minimal")
-	require.NoError(t, compileBinaryWithFlags(stubPackagePath, minimalStub, nil, "-tags=minimal", "-ldflags=-s -w"))
+	require.NoError(t, buildStubForArch(currentHostArch, launcherMinimalProfile, minimalStub))
 
 	v1Label, _ := hostVariantLabels()
 

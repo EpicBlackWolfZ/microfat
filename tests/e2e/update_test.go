@@ -47,7 +47,7 @@ func updateLaunchersForVersion(t *testing.T, version string) (map[string]string,
 	require.NoError(t, compileBinaryWithFlags(cliPackagePath, cli, []string{envBaselineAMD64, "GOARM64=v8.0"},
 		"-ldflags=-X github.com/EpicBlackWolfZ/microfat/internal/version.Version="+version))
 	minimal := filepath.Join(dir, "minimal")
-	require.NoError(t, compileBinaryWithFlags(stubPackagePath, minimal, []string{envBaselineAMD64, "GOARM64=v8.0"}, "-tags=minimal"))
+	require.NoError(t, buildStubForArch(currentHostArch, launcherMinimalProfile, minimal))
 	level := updateTier()
 	launchers := map[string]string{execModeNative: cli}
 	for profile, stub := range map[string]string{launcherFullProfile: stubPath, launcherMinimalProfile: minimal} {

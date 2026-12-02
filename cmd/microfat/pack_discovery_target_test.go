@@ -62,7 +62,7 @@ func TestCLIPackArchitectureDiscovery(t *testing.T) {
 				header[6] = byte(elf.EV_CURRENT)
 				binary.LittleEndian.PutUint16(header[18:20], uint16(tc.machine))
 				binary.LittleEndian.PutUint16(header[52:54], elfHeaderSize)
-				stubPath := filepath.Join(stubDir, builder.StubBinaryFull)
+				stubPath := filepath.Join(stubDir, builder.StubBinaryMinimal)
 				require.NoError(t, os.WriteFile(stubPath, header, 0o755))
 				payloadPath := filepath.Join(dir, "payload")
 				require.NoError(t, os.WriteFile(payloadPath, []byte("payload"), 0o755))

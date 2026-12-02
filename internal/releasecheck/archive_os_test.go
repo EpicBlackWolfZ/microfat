@@ -59,7 +59,7 @@ func TestValidateArtifactLinuxExecutableOS(t *testing.T) {
 	for _, arch := range []string{releasecheck.ArchAMD64, releasecheck.ArchARM64} {
 		baseline := "v1"
 		if arch == releasecheck.ArchARM64 {
-			baseline = "v8.0"
+			baseline = arm64BaselineTier
 		}
 		foreign := getCompiledTestBinaryForOS(t, arch, baseline, "freebsd")
 		for _, evidence := range []string{"foreign-osabi", "generic-osabi-foreign-goos", "conflicting-duplicate-goos"} {
