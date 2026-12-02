@@ -22,6 +22,17 @@ pub enum Compression {
     Zstd,
 }
 
+impl Compression {
+    #[inline]
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::None => "none",
+            Self::Lz4 => "lz4",
+            Self::Zstd => "zstd",
+        }
+    }
+}
+
 #[derive(Copy, Clone, Debug, Eq, PartialEq)]
 pub enum FormatError {
     TooSmall,
@@ -72,6 +83,17 @@ pub struct SelectedVariant<'a> {
 pub struct ValidatedIndex<'a> {
     pub dict: Option<DictMeta>,
     pub selected: SelectedVariant<'a>,
+    pub variant_count: usize,
+}
+
+#[derive(Copy, Clone, Debug, Eq, PartialEq)]
+pub struct V2Header<'a> {
+    pub version: u16,
+    pub app_name: &'a [u8],
+    pub target_os: &'a [u8],
+    pub target_arch: &'a [u8],
+    pub created_unix: i64,
+    pub dict: Option<DictMeta>,
     pub variant_count: usize,
 }
 
@@ -342,22 +364,13 @@ pub fn parse_and_select_v2_index<'a>(
     )
 }
 
-/// Parses a Format v2 compact binary index and applies explicit `SelectionPolicy` overrides
-/// while preserving strict host CPU compatibility (SIGILL-freedom) and segment disjointness.
-pub fn parse_and_select_v2_index_with_policy<'a>(
+fn parse_v2_index_internal<'a, F: FnMut(SelectedVariant<'a>)>(
     index_bytes: &'a [u8],
     index_offset: u64,
     expected_arch: &[u8],
-    host: HostCaps,
-    policy: &SelectionPolicy,
-) -> Result<ValidatedIndex<'a>, FormatError> {
-    match host {
-        HostCaps::Amd64(r) if amd64_level_str(r).is_none() => {
-            return Err(FormatError::NoCompatibleVariant);
-        }
-        HostCaps::Arm64(0) => return Err(FormatError::NoCompatibleVariant),
-        _ => {}
-    }
+    rank_arch_opt: Option<TargetArch>,
+    mut on_variant: F,
+) -> Result<V2Header<'a>, FormatError> {
     let mut cur = Cursor {
         data: index_bytes,
         pos: 0,
@@ -369,7 +382,7 @@ pub fn parse_and_select_v2_index_with_policy<'a>(
     if version != FORMAT_VERSION_2 {
         return Err(FormatError::UnsupportedVersion);
     }
-    let _created_unix = cur.i64_le()?;
+    let created_unix = cur.i64_le()?;
     let dict_off_i = cur.i64_le()?;
     let dict_size_i = cur.i64_le()?;
     let dict_id = cur.u32_le()?;
@@ -392,14 +405,14 @@ pub fn parse_and_select_v2_index_with_policy<'a>(
     };
 
     let os_len = cur.u8()? as usize;
-    let _target_os = cur.take(os_len)?;
+    let target_os = cur.take(os_len)?;
     let arch_len = cur.u8()? as usize;
     let target_arch = cur.take(arch_len)?;
     if !expected_arch.is_empty() && target_arch != expected_arch {
         return Err(FormatError::ArchMismatch);
     }
     let app_len = cur.u16_le()? as usize;
-    let _app_name = cur.take(app_len)?;
+    let app_name = cur.take(app_len)?;
     let variant_count = cur.u16_le()? as usize;
     if variant_count == 0 {
         return Err(FormatError::ZeroVariants);
@@ -408,17 +421,22 @@ pub fn parse_and_select_v2_index_with_policy<'a>(
     const FAST_SPANS: usize = 32;
     let mut stack_spans = [SegmentSpan { start: 0, end: 0 }; FAST_SPANS];
     let variants_start = cur.pos;
-    let mut best: Option<SelectedVariant<'a>> = None;
 
-    let arch = host.target_arch();
+    let rank_arch = rank_arch_opt.unwrap_or(match target_arch {
+        b"arm64" => TargetArch::Arm64,
+        _ => TargetArch::Amd64,
+    });
     for i in 0..variant_count {
         let check_slice = if i < FAST_SPANS {
             &stack_spans[..i]
         } else {
             &[]
         };
-        let (cand, span) =
-            decode_one_variant(&mut cur, index_offset, dict_span, check_slice, arch)?;
+        let (mut cand, span) =
+            decode_one_variant(&mut cur, index_offset, dict_span, check_slice, rank_arch)?;
+        if rank_arch_opt.is_none() && target_arch != b"amd64" && target_arch != b"arm64" {
+            cand.rank = 0;
+        }
         if i < FAST_SPANS {
             stack_spans[i] = span;
         } else {
@@ -429,27 +447,99 @@ pub fn parse_and_select_v2_index_with_policy<'a>(
             };
             for _ in 0..i {
                 let (_, prev_span) =
-                    decode_one_variant(&mut scan, index_offset, dict_span, &[], arch)?;
+                    decode_one_variant(&mut scan, index_offset, dict_span, &[], rank_arch)?;
                 if spans_overlap(span, prev_span) {
                     return Err(FormatError::OverlappingSegments);
                 }
             }
         }
-
-        if should_replace_variant_with_policy(best.map(|b| b.rank), cand.rank, host, policy) {
-            best = Some(cand);
-        }
+        on_variant(cand);
     }
 
     if cur.pos != index_bytes.len() {
         return Err(FormatError::TrailingBytes);
     }
 
+    Ok(V2Header {
+        version,
+        app_name,
+        target_os,
+        target_arch,
+        created_unix,
+        dict,
+        variant_count,
+    })
+}
+
+/// Parses and validates a Format v2 binary index, streaming every decoded variant to `on_variant`
+/// without requiring host-arch match or a compatible variant (for `--microfat:info`/`help`/`prewarm`).
+pub fn parse_v2_index_all<'a, F: FnMut(SelectedVariant<'a>)>(
+    index_bytes: &'a [u8],
+    index_offset: u64,
+    on_variant: F,
+) -> Result<V2Header<'a>, FormatError> {
+    parse_v2_index_internal(index_bytes, index_offset, b"", None, on_variant)
+}
+
+/// Selects the optimal compatible Format v2 variant from an already parsed variant slice.
+pub fn select_v2_variant<'a>(
+    target_arch: &[u8],
+    variants: &[SelectedVariant<'a>],
+    host: HostCaps,
+    policy: &SelectionPolicy,
+) -> Result<SelectedVariant<'a>, FormatError> {
+    match host {
+        HostCaps::Amd64(r) if amd64_level_str(r).is_none() => {
+            return Err(FormatError::NoCompatibleVariant);
+        }
+        HostCaps::Arm64(0) => return Err(FormatError::NoCompatibleVariant),
+        _ => {}
+    }
+    if target_arch != host.expected_arch_bytes() {
+        return Err(FormatError::ArchMismatch);
+    }
+    let mut best: Option<SelectedVariant<'a>> = None;
+    for &cand in variants {
+        if should_replace_variant_with_policy(best.map(|b| b.rank), cand.rank, host, policy) {
+            best = Some(cand);
+        }
+    }
+    best.ok_or(FormatError::NoCompatibleVariant)
+}
+
+/// Parses a Format v2 compact binary index and applies explicit `SelectionPolicy` overrides
+/// while preserving strict host CPU compatibility (SIGILL-freedom) and segment disjointness.
+pub fn parse_and_select_v2_index_with_policy<'a>(
+    index_bytes: &'a [u8],
+    index_offset: u64,
+    expected_arch: &[u8],
+    host: HostCaps,
+    policy: &SelectionPolicy,
+) -> Result<ValidatedIndex<'a>, FormatError> {
+    match host {
+        HostCaps::Amd64(r) if amd64_level_str(r).is_none() => {
+            return Err(FormatError::NoCompatibleVariant);
+        }
+        HostCaps::Arm64(0) => return Err(FormatError::NoCompatibleVariant),
+        _ => {}
+    }
+    let mut best: Option<SelectedVariant<'a>> = None;
+    let hdr = parse_v2_index_internal(
+        index_bytes,
+        index_offset,
+        expected_arch,
+        Some(host.target_arch()),
+        |cand| {
+            if should_replace_variant_with_policy(best.map(|b| b.rank), cand.rank, host, policy) {
+                best = Some(cand);
+            }
+        },
+    )?;
     let selected = best.ok_or(FormatError::NoCompatibleVariant)?;
     Ok(ValidatedIndex {
-        dict,
+        dict: hdr.dict,
         selected,
-        variant_count,
+        variant_count: hdr.variant_count,
     })
 }
 
@@ -775,6 +865,59 @@ mod tests {
         assert_eq!(
             parse_and_select_v2_index(&many_overlap, 5000, b"amd64", HostCaps::Amd64(1)),
             Err(FormatError::OverlappingSegments)
+        );
+    }
+
+    #[test]
+    fn parses_all_variants_and_selects_independently() {
+        assert_eq!(Compression::None.as_str(), "none");
+        assert_eq!(Compression::Lz4.as_str(), "lz4");
+        assert_eq!(Compression::Zstd.as_str(), "zstd");
+
+        let raw = build_valid_index(
+            b"amd64",
+            &[(b"v1", 100, 20, 40, b"lz4"), (b"v3", 120, 20, 40, b"none")],
+        );
+        let mut all = Vec::new();
+        let hdr = parse_v2_index_all(&raw, 1000, |v| all.push(v)).unwrap();
+        assert_eq!(hdr.target_arch, b"amd64");
+        assert_eq!(hdr.variant_count, 2);
+        assert_eq!(all.len(), 2);
+
+        let sel = select_v2_variant(
+            hdr.target_arch,
+            &all,
+            HostCaps::Amd64(3),
+            &SelectionPolicy::default_none(),
+        )
+        .unwrap();
+        assert_eq!(sel.level, b"v3");
+        assert_eq!(
+            select_v2_variant(
+                hdr.target_arch,
+                &all,
+                HostCaps::Arm64(1),
+                &SelectionPolicy::default_none()
+            ),
+            Err(FormatError::ArchMismatch)
+        );
+        assert_eq!(
+            select_v2_variant(
+                hdr.target_arch,
+                &all,
+                HostCaps::Amd64(0),
+                &SelectionPolicy::default_none()
+            ),
+            Err(FormatError::NoCompatibleVariant)
+        );
+        assert_eq!(
+            select_v2_variant(
+                hdr.target_arch,
+                &all,
+                HostCaps::Arm64(0),
+                &SelectionPolicy::default_none()
+            ),
+            Err(FormatError::NoCompatibleVariant)
         );
     }
 }

@@ -789,6 +789,8 @@ mod tests {
 
             let limits = Some(CgroupLimits {
                 version: 2,
+                memory_limit: Some(256 * 1024 * 1024),
+                memory_high: None,
                 effective_memory_limit: Some(256 * 1024 * 1024),
                 quota_us: 400_000,
                 period_us: 100_000,

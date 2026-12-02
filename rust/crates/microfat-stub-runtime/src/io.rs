@@ -59,21 +59,38 @@ pub fn clear_errno() {
 }
 
 pub fn write_stderr(bytes: &[u8]) {
-    let mut rest = bytes;
-    while !rest.is_empty() {
-        // SAFETY: fd 2 is standard error and `rest` is valid readable memory.
-        let n = unsafe { libc::write(2, rest.as_ptr().cast(), rest.len()) };
-        if n < 0 {
-            if last_errno() == libc::EINTR {
-                continue;
+    let _ = write_all_fd(2, bytes);
+}
+
+pub fn write_stdout(bytes: &[u8]) {
+    let _ = write_all_fd(1, bytes);
+}
+
+pub fn copy_range_to_fd(
+    src_fd: libc::c_int,
+    mapped: Option<&MappedFile>,
+    mut offset: u64,
+    mut len: u64,
+    dst_fd: libc::c_int,
+) -> Result<(), &'static str> {
+    if let Some(m) = mapped {
+        if let (Ok(start), Ok(sz)) = (usize::try_from(offset), usize::try_from(len)) {
+            if let Some(end) = start.checked_add(sz) {
+                if let Some(slice) = m.as_slice().get(start..end) {
+                    return write_all_fd(dst_fd, slice).map_err(|_| "write range failed");
+                }
             }
-            break;
         }
-        if n == 0 {
-            break;
-        }
-        rest = &rest[n as usize..];
     }
+    let mut buf = vec![0u8; 256 * 1024];
+    while len > 0 {
+        let step = core::cmp::min(len, buf.len() as u64) as usize;
+        pread_exact(src_fd, &mut buf[..step], offset).map_err(|_| "pread range failed")?;
+        write_all_fd(dst_fd, &buf[..step]).map_err(|_| "write range failed")?;
+        offset = offset.saturating_add(step as u64);
+        len -= step as u64;
+    }
+    Ok(())
 }
 
 pub fn bytes_to_cstr(bytes: &[u8]) -> Result<Vec<u8>, CacheError> {

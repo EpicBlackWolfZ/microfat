@@ -23,6 +23,16 @@ pub enum CacheOutcome {
     Miss,
 }
 
+#[derive(Copy, Clone, Debug, Eq, PartialEq)]
+pub enum CacheVerifyStatus {
+    Valid,
+    Missing(&'static str),
+    Corrupted {
+        already_cached: bool,
+        msg: &'static str,
+    },
+}
+
 const UNSAFE_CACHE_MODE_BITS: libc::mode_t =
     libc::S_IWGRP | libc::S_IWOTH | libc::S_ISUID | libc::S_ISGID | libc::S_ISVTX;
 #[allow(clippy::unnecessary_cast)]
@@ -360,27 +370,124 @@ pub fn try_warm_cache(
     Ok(CacheOutcome::Miss)
 }
 
-pub fn ensure_secure_cache_dir(euid: libc::uid_t) -> Result<OwnedFd, CacheError> {
+pub fn inspect_cache_entry_at_fd(
+    dir_fd: libc::c_int,
+    expected_sha256: &[u8; 32],
+    expected_size: u64,
+    euid: libc::uid_t,
+) -> CacheVerifyStatus {
+    let Ok(expected_size_i64) = i64::try_from(expected_size) else {
+        return CacheVerifyStatus::Corrupted {
+            already_cached: false,
+            msg: "expected payload size overflows i64",
+        };
+    };
+    let hex_name = encode_hex_sha256(expected_sha256);
+    let mut name_buf = [0u8; 65];
+    name_buf[..64].copy_from_slice(&hex_name);
+    let name_ptr = name_buf.as_ptr().cast::<libc::c_char>();
+
+    let flags = libc::O_RDONLY | libc::O_NOFOLLOW | libc::O_NONBLOCK | libc::O_CLOEXEC;
+    // SAFETY: `dir_fd` is a validated open directory fd and `name_ptr` is NUL-terminated.
+    let raw_fd = unsafe { libc::openat(dir_fd, name_ptr, flags) };
+    if raw_fd < 0 {
+        return if last_errno() == libc::ENOENT {
+            CacheVerifyStatus::Missing("cached binary not found")
+        } else {
+            CacheVerifyStatus::Corrupted {
+                already_cached: false,
+                msg: "refusal to verify unsafe or symlink cache entry",
+            }
+        };
+    }
+    let entry_fd = OwnedFd::from_raw(raw_fd);
+    let Some(st) = fstat_fd(entry_fd.as_raw_fd()) else {
+        return CacheVerifyStatus::Corrupted {
+            already_cached: false,
+            msg: "unable to fstat cache entry",
+        };
+    };
+    if let Err(CacheError::Unsafe(msg)) = validate_stat_metadata(&st, euid, false) {
+        return CacheVerifyStatus::Corrupted {
+            already_cached: true,
+            msg,
+        };
+    }
+    if (st.st_mode & libc::S_IXUSR) == 0 {
+        return CacheVerifyStatus::Corrupted {
+            already_cached: true,
+            msg: "cached binary is missing owner execute permission",
+        };
+    }
+    if st.st_size != expected_size_i64 {
+        return CacheVerifyStatus::Corrupted {
+            already_cached: true,
+            msg: "cached binary size mismatch",
+        };
+    }
+    let Ok(actual_sha) = hash_fd_stream(entry_fd.as_raw_fd(), expected_size) else {
+        return CacheVerifyStatus::Corrupted {
+            already_cached: true,
+            msg: "unable to hash cached binary",
+        };
+    };
+    if actual_sha != *expected_sha256 {
+        return CacheVerifyStatus::Corrupted {
+            already_cached: true,
+            msg: "cached binary SHA-256 checksum mismatch",
+        };
+    }
+    CacheVerifyStatus::Valid
+}
+
+pub fn resolve_existing_cache_dir_for_verify(
+    euid: libc::uid_t,
+) -> Result<(OwnedFd, Vec<u8>), CacheError> {
     let (candidates, explicit) = cache_dir_candidates(euid)?;
     if explicit {
-        let dir = &candidates[0];
-        mkdir_p_0700(dir);
-        return match open_secure_cache_dir(dir, euid, false)? {
-            Some(fd) => Ok(fd),
+        let dir = candidates.into_iter().next().unwrap_or_default();
+        return match open_secure_cache_dir(&dir, euid, false)? {
+            Some(fd) => Ok((fd, dir)),
+            None => Err(CacheError::Unsafe("cache directory does not exist")),
+        };
+    }
+    for dir in candidates {
+        if let Some(fd) = open_secure_cache_dir(&dir, euid, false)? {
+            return Ok((fd, dir));
+        }
+    }
+    Err(CacheError::Unsafe(
+        "unable to resolve existing cache directory",
+    ))
+}
+
+pub fn resolve_or_create_cache_dir_with_path(
+    euid: libc::uid_t,
+) -> Result<(OwnedFd, Vec<u8>), CacheError> {
+    let (candidates, explicit) = cache_dir_candidates(euid)?;
+    if explicit {
+        let dir = candidates.into_iter().next().unwrap_or_default();
+        mkdir_p_0700(&dir);
+        return match open_secure_cache_dir(&dir, euid, false)? {
+            Some(fd) => Ok((fd, dir)),
             None => Err(CacheError::Unsafe(
                 "cannot open or create MICROFAT_CACHE_DIR",
             )),
         };
     }
-    for dir in &candidates {
-        mkdir_p_0700(dir);
-        if let Ok(Some(fd)) = open_secure_cache_dir(dir, euid, true) {
-            return Ok(fd);
+    for dir in candidates {
+        mkdir_p_0700(&dir);
+        if let Ok(Some(fd)) = open_secure_cache_dir(&dir, euid, true) {
+            return Ok((fd, dir));
         }
     }
     Err(CacheError::Unsafe(
         "unable to resolve secure cache directory",
     ))
+}
+
+pub fn ensure_secure_cache_dir(euid: libc::uid_t) -> Result<OwnedFd, CacheError> {
+    resolve_or_create_cache_dir_with_path(euid).map(|(fd, _)| fd)
 }
 
 struct TempUnlinkGuard<'a> {

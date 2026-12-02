@@ -33,10 +33,12 @@ const (
 	envRustStubPath               = "MICROFAT_RUST_STUB_PATH"
 	envRustFullStubPath           = "MICROFAT_RUST_FULL_STUB_PATH"
 	envRustAarch64StubPath        = "MICROFAT_RUST_AARCH64_STUB_PATH"
+	envRustAarch64FullStubPath    = "MICROFAT_RUST_AARCH64_FULL_STUB_PATH"
 	envRustAarch64QemuRequired    = "MICROFAT_RUST_AARCH64_QEMU_REQUIRED"
 	envRustStubTests              = "MICROFAT_RUST_STUB_TESTS"
 	rustStubRequiredValue         = "required"
 	rustStubMinimalMaxBytes       = 256 * 1024
+	rustStubFullMaxBytes          = 400 * 1024
 	rustStubMinMultiBlocks        = 4
 	rustStubSeccompThreadsOK      = "seccomp-threads-ok\n"
 	rustStubQemuBinaryName        = "qemu-aarch64-static"
@@ -82,19 +84,37 @@ const (
 	rustStubZstdDictLabel         = "zstd-" + "dictionary"
 )
 
-func requireRustStubPath(t *testing.T) string {
+func requireRustStubProfilePath(t *testing.T, envKey, skipHint string) string {
 	t.Helper()
-	path := strings.TrimSpace(os.Getenv(envRustStubPath))
+	path := strings.TrimSpace(os.Getenv(envKey))
 	if path == "" {
 		if strings.EqualFold(strings.TrimSpace(os.Getenv(envRustStubTests)), rustStubRequiredValue) {
-			t.Fatalf("%s must be set when %s=%s", envRustStubPath, envRustStubTests, rustStubRequiredValue)
+			t.Fatalf("%s must be set when %s=%s", envKey, envRustStubTests, rustStubRequiredValue)
 		}
-		t.Skip("set MICROFAT_RUST_STUB_PATH (or run task test-rust-stub-e2e) to run microfat-stub-rs E2E parity suite")
+		t.Skip(skipHint)
 	}
 	info, err := os.Stat(path)
 	require.NoError(t, err, "stat rust stub %s", path)
 	require.True(t, info.Mode().IsRegular(), "rust stub %s must be a regular file", path)
 	return path
+}
+
+func requireRustStubPath(t *testing.T) string {
+	t.Helper()
+	return requireRustStubProfilePath(
+		t,
+		envRustStubPath,
+		"set MICROFAT_RUST_STUB_PATH (or run task test-rust-stub-e2e) to run microfat-stub-rs E2E parity suite",
+	)
+}
+
+func requireRustFullStubPath(t *testing.T) string {
+	t.Helper()
+	return requireRustStubProfilePath(
+		t,
+		envRustFullStubPath,
+		"set MICROFAT_RUST_FULL_STUB_PATH (or run task test-rust-stub-e2e) to verify microfat-stub-full",
+	)
 }
 
 func packRustStubGolden(t *testing.T, rustStub, dir, name string, enableDict bool, compression string) string {
@@ -1174,13 +1194,12 @@ func TestRustStubTelemetryAndRuntimeInfoParity(t *testing.T) {
 
 	t.Run("FullStubProfileProvenanceAndExecution", func(t *testing.T) {
 		t.Parallel()
-		fullStub := strings.TrimSpace(os.Getenv(envRustFullStubPath))
-		if fullStub == "" {
-			if strings.EqualFold(strings.TrimSpace(os.Getenv(envRustStubTests)), rustStubRequiredValue) {
-				t.Fatalf("%s must be set when %s=%s", envRustFullStubPath, envRustStubTests, rustStubRequiredValue)
-			}
-			t.Skip("set MICROFAT_RUST_FULL_STUB_PATH to verify microfat-stub-full")
-		}
+		fullStub := requireRustFullStubPath(t)
+		fullStat, err := os.Stat(fullStub)
+		require.NoError(t, err)
+		require.Less(t, fullStat.Size(), int64(rustStubFullMaxBytes),
+			"microfat-stub-full (%d bytes) must remain under %d bytes", fullStat.Size(), rustStubFullMaxBytes)
+
 		stubKV, depsText := readMicrofatELFNotes(t, fullStub)
 		require.Equal(t, "rust", stubKV["stub_impl"])
 		require.Equal(t, "full", stubKV["profile"])
@@ -1193,11 +1212,23 @@ func TestRustStubTelemetryAndRuntimeInfoParity(t *testing.T) {
 		require.Equal(t, defaultExitCode, exitCode)
 		require.Contains(t, stdout, rustStubPayloadTag)
 
-		metaOut, metaErr, metaCode, metaExecErr := executeFatBinary(t, fullFat, stubInfoProcessEnvironment(t.TempDir()), rustStubInfoFlag)
-		require.Error(t, metaExecErr)
-		require.NotEqual(t, defaultExitCode, metaCode)
-		require.Empty(t, metaOut)
-		require.Contains(t, metaErr, "scaffolded")
+		helpOut, helpErr, helpCode, helpExecErr := executeFatBinary(
+			t, fullFat, stubInfoProcessEnvironment(t.TempDir()), "--microfat:help",
+		)
+		require.NoError(t, helpExecErr, helpErr)
+		require.Equal(t, defaultExitCode, helpCode)
+		require.Contains(t, helpOut, "Microfat Universal Launcher")
+		require.Contains(t, helpOut, "--microfat:metadata-policy=strict|strip")
+
+		infoOut, infoErr, infoCode, infoExecErr := executeFatBinary(
+			t, fullFat, stubInfoProcessEnvironment(t.TempDir()), stubInfoJSONFlag,
+		)
+		require.NoError(t, infoExecErr, infoErr)
+		require.Equal(t, defaultExitCode, infoCode)
+		var decoded format.BinaryInfo
+		require.NoError(t, json.Unmarshal([]byte(infoOut), &decoded))
+		require.Equal(t, "rust-full-profile.fat", decoded.AppName)
+		require.NotEmpty(t, decoded.SelectedVariant)
 	})
 }
 
@@ -1503,22 +1534,22 @@ func TestRustStubFormatV3ChaosSecurityAndPolicy(t *testing.T) {
 	})
 }
 
-func resolveAarch64StubAndQemu(t *testing.T) (string, string) {
+func resolveAarch64StubProfileAndQemu(t *testing.T, envKey, binaryName string, maxBytes int64) (string, string) {
 	t.Helper()
 	required := strings.EqualFold(strings.TrimSpace(os.Getenv(envRustAarch64QemuRequired)), "1")
-	stubPath := strings.TrimSpace(os.Getenv(envRustAarch64StubPath))
+	stubPath := strings.TrimSpace(os.Getenv(envKey))
 	if stubPath == "" {
-		stubPath = filepath.Join("..", "..", "rust", "target", "aarch64-unknown-linux-musl", "release", "microfat-stub-minimal")
+		stubPath = filepath.Join("..", "..", "rust", "target", "aarch64-unknown-linux-musl", "release", binaryName)
 	}
 	info, err := os.Stat(stubPath)
 	if err != nil {
 		if required {
-			require.NoError(t, err, "aarch64 Rust minimal stub missing at %s", stubPath)
+			require.NoError(t, err, "aarch64 Rust stub missing at %s", stubPath)
 		}
-		t.Skipf("aarch64 Rust minimal stub not built at %s", stubPath)
+		t.Skipf("aarch64 Rust stub %s not built at %s", binaryName, stubPath)
 	}
-	require.Less(t, info.Size(), int64(rustStubMinimalMaxBytes),
-		"aarch64 microfat-stub-minimal (%d bytes) must remain under %d bytes", info.Size(), rustStubMinimalMaxBytes)
+	require.Less(t, info.Size(), maxBytes,
+		"aarch64 %s (%d bytes) must remain under %d bytes", binaryName, info.Size(), maxBytes)
 
 	qemuBin := strings.TrimSpace(os.Getenv(rustStubQemuEnvVar))
 	if qemuBin == "" {
@@ -1528,17 +1559,23 @@ func resolveAarch64StubAndQemu(t *testing.T) (string, string) {
 			if required {
 				require.NoError(t, lookErr, "%s required when %s=1", rustStubQemuBinaryName, envRustAarch64QemuRequired)
 			}
-			t.Skipf("%s unavailable; skipping aarch64 QEMU Format v3 test", rustStubQemuBinaryName)
+			t.Skipf("%s unavailable; skipping aarch64 QEMU test", rustStubQemuBinaryName)
 		}
 	}
 	return stubPath, qemuBin
 }
 
-func runQemuCommand(t *testing.T, qemuBin, targetPath string, env []string) (string, string, int, error) {
+func resolveAarch64StubAndQemu(t *testing.T) (string, string) {
+	t.Helper()
+	return resolveAarch64StubProfileAndQemu(t, envRustAarch64StubPath, "microfat-stub-minimal", rustStubMinimalMaxBytes)
+}
+
+func runQemuCommand(t *testing.T, qemuBin, targetPath string, env []string, args ...string) (string, string, int, error) {
 	t.Helper()
 	ctx, cancel := context.WithTimeout(context.Background(), rustStubPrivilegedTimeout)
 	defer cancel()
-	cmd := exec.CommandContext(ctx, qemuBin, targetPath)
+	cmdArgs := append([]string{targetPath}, args...)
+	cmd := exec.CommandContext(ctx, qemuBin, cmdArgs...)
 	cmd.Env = append(os.Environ(), env...)
 	var stdoutBuf, stderrBuf bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &stdoutBuf, &stderrBuf
@@ -1555,14 +1592,8 @@ func runQemuCommand(t *testing.T, qemuBin, targetPath string, env []string) (str
 	return stdoutBuf.String(), stderrBuf.String(), exitCode, err
 }
 
-func TestRustStubFormatV3QEMUAarch64(t *testing.T) {
-	t.Parallel()
-	aarch64Stub, qemuBin := resolveAarch64StubAndQemu(t)
-	stubKV, _ := readMicrofatELFNotes(t, aarch64Stub)
-	require.Equal(t, "rust", stubKV["stub_impl"])
-	require.Equal(t, "minimal", stubKV["profile"])
-	require.Equal(t, rustStubARM64Baseline, stubKV["baseline_tier"])
-
+func buildGoldenARM64Variants(t *testing.T) (map[string]string, map[string]string, map[string]int64) {
+	t.Helper()
 	binDir := t.TempDir()
 	arm64V80 := filepath.Join(binDir, "golden-arm64-v8.0")
 	require.NoError(t, compileBinaryWithFlags(goldenAppPkg, arm64V80,
@@ -1586,6 +1617,18 @@ func TestRustStubFormatV3QEMUAarch64(t *testing.T) {
 		digests[lvl] = hex.EncodeToString(sum[:])
 		sizes[lvl] = int64(len(raw))
 	}
+	return variants, digests, sizes
+}
+
+func TestRustStubFormatV3QEMUAarch64(t *testing.T) {
+	t.Parallel()
+	aarch64Stub, qemuBin := resolveAarch64StubAndQemu(t)
+	stubKV, _ := readMicrofatELFNotes(t, aarch64Stub)
+	require.Equal(t, "rust", stubKV["stub_impl"])
+	require.Equal(t, "minimal", stubKV["profile"])
+	require.Equal(t, rustStubARM64Baseline, stubKV["baseline_tier"])
+
+	variants, digests, sizes := buildGoldenARM64Variants(t)
 
 	fat := packRustStubCustomV3(t, aarch64Stub, archARM64, t.TempDir(), "arm64-v3-zstd-dict.fat", mountCodecZstd, true, variants)
 	cacheDir := filepath.Join(t.TempDir(), "arm64-cache")
