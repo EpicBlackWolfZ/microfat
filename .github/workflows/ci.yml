@@ -620,13 +620,6 @@ jobs:
         with:
           cosign-release: ${{ steps.toolchain.outputs.cosign }}
 
-      - name: Verify real published signature rejection policy
-        env:
-          MICROFAT_SIGNATURE_TESTS: required
-        run: |
-          go test ./tests/e2e -run '^TestPublishedReleaseSignatureContract$' -count=1
-          go test ./internal/installrelease -run 'TestCosignPublishedSignature|TestDefaultPinnedVerifier' -count=1
-
       - name: Install pinned Task
         uses: ./.github/actions/setup-task
         with:
@@ -636,6 +629,13 @@ jobs:
         uses: ./.github/actions/setup-rust
         with:
           targets: x86_64-unknown-linux-musl aarch64-unknown-linux-musl
+
+      - name: Verify real published signature rejection policy
+        env:
+          MICROFAT_SIGNATURE_TESTS: required
+        run: |
+          go test ./tests/e2e -run '^TestPublishedReleaseSignatureContract$' -count=1
+          go test ./internal/installrelease -run 'TestCosignPublishedSignature|TestDefaultPinnedVerifier' -count=1
 
       - name: Compile Standard Binaries
         run: |

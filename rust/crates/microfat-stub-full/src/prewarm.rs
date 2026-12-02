@@ -13,9 +13,11 @@ use microfat_stub_runtime::cache::{
     validate_cache_entry_at_fd, CacheVerifyStatus,
 };
 use microfat_stub_runtime::extract::DispatchVariant;
-use microfat_stub_runtime::io::{getenv_bytes, write_stdout, ByteCow, CacheError, MappedFile};
+use microfat_stub_runtime::io::{getenv_bytes, write_stdout, ByteCow, MappedFile};
 use microfat_stub_runtime::launcher::{as_extraction_source, prepare_extraction, SelectedIndex};
-use microfat_stub_runtime::telemetry::{monotonic_ns, push_json_escaped, realtime_ns};
+use microfat_stub_runtime::telemetry::{
+    errno_description, monotonic_ns, push_json_escaped, realtime_ns,
+};
 
 use crate::{ParsedFullIndex, VariantRef};
 
@@ -251,10 +253,8 @@ pub fn run_prewarm(
     let euid = unsafe { libc::geteuid() };
 
     if verify_only {
-        let (dir_fd, cache_dir) =
-            resolve_existing_cache_dir_for_verify(euid).map_err(|CacheError::Unsafe(msg)| {
-                crate::join_strs(&["resolving cache directory: ", msg])
-            })?;
+        let (dir_fd, cache_dir) = resolve_existing_cache_dir_for_verify(euid)
+            .map_err(|err| crate::join_strs(&["resolving cache directory: ", err.msg()]))?;
         let mut results = Vec::with_capacity(targets.len());
         let mut all_valid = true;
         for &idx in &targets {
@@ -330,10 +330,8 @@ pub fn run_prewarm(
     }
 
     check_prewarm_admission(index, &targets)?;
-    let (dir_fd, cache_dir) =
-        resolve_or_create_cache_dir_with_path(euid).map_err(|CacheError::Unsafe(msg)| {
-            crate::join_strs(&["resolving cache directory: ", msg])
-        })?;
+    let (dir_fd, cache_dir) = resolve_or_create_cache_dir_with_path(euid)
+        .map_err(|err| crate::join_strs(&["resolving cache directory: ", err.msg()]))?;
 
     let mut results = Vec::with_capacity(targets.len());
     for &idx in &targets {
@@ -342,12 +340,12 @@ pub fn run_prewarm(
         let cached_path = join_cache_path(&cache_dir, &sha_hex);
         let already =
             validate_cache_entry_at_fd(dir_fd.as_raw_fd(), &s.sha256, s.uncompressed_size, euid)
-                .map_err(|CacheError::Unsafe(msg)| {
+                .map_err(|err| {
                     crate::join_strs(&[
                         "refusal to prewarm over symlink or non-regular file at ",
                         &crate::lossy(&cached_path),
                         ": ",
-                        msg,
+                        err.msg(),
                     ])
                 })?;
         if already.is_some() {
@@ -392,8 +390,24 @@ pub fn run_prewarm(
         );
         let t0 = monotonic_ns();
         materialize_and_open_in_dir_fd(dir_fd.as_raw_fd(), euid, src_fd, mapped, &summary, source)
-            .map_err(|msg| {
-                crate::join_strs(&["prewarming variant ", &crate::lossy(s.level), ": ", msg])
+            .map_err(|err| {
+                if err.errno() != 0 {
+                    crate::join_strs(&[
+                        "prewarming variant ",
+                        &crate::lossy(s.level),
+                        ": ",
+                        err.msg(),
+                        ": ",
+                        errno_description(err.errno()),
+                    ])
+                } else {
+                    crate::join_strs(&[
+                        "prewarming variant ",
+                        &crate::lossy(s.level),
+                        ": ",
+                        err.msg(),
+                    ])
+                }
             })?;
         let decomp_us = monotonic_ns().saturating_sub(t0) / 1000;
         results.push(PrewarmResultItem {

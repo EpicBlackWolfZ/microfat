@@ -161,24 +161,64 @@ pub fn hash_fd_stream(fd: libc::c_int, expected_size: u64) -> Result<[u8; 32], &
     Ok(hasher.finalize())
 }
 
+pub fn try_load_verified_dict<'a>(
+    fd: libc::c_int,
+    mapped: Option<&'a MappedFile>,
+    dict: Option<DictMeta>,
+) -> Result<Option<ByteCow<'a>>, &'static str> {
+    let Some(d) = dict else {
+        return Ok(None);
+    };
+    let dict_len = usize::try_from(d.size).map_err(|_| "dictionary size overflow")?;
+    let mut data_owned: Option<Vec<u8>> = None;
+    let slice: &[u8] = if let Some(m) = mapped {
+        if let Ok(start) = usize::try_from(d.offset) {
+            if let Some(end) = start.checked_add(dict_len) {
+                if let Some(s) = m.as_slice().get(start..end) {
+                    s
+                } else {
+                    let mut buf = vec![0u8; dict_len];
+                    pread_exact(fd, &mut buf, d.offset)
+                        .map_err(|_| "failed reading shared dictionary")?;
+                    data_owned.insert(buf).as_slice()
+                }
+            } else {
+                let mut buf = vec![0u8; dict_len];
+                pread_exact(fd, &mut buf, d.offset)
+                    .map_err(|_| "failed reading shared dictionary")?;
+                data_owned.insert(buf).as_slice()
+            }
+        } else {
+            let mut buf = vec![0u8; dict_len];
+            pread_exact(fd, &mut buf, d.offset).map_err(|_| "failed reading shared dictionary")?;
+            data_owned.insert(buf).as_slice()
+        }
+    } else {
+        let mut buf = vec![0u8; dict_len];
+        pread_exact(fd, &mut buf, d.offset).map_err(|_| "failed reading shared dictionary")?;
+        data_owned.insert(buf).as_slice()
+    };
+    if FastSha256::digest(slice) != d.sha256 {
+        return Err("shared dictionary SHA-256 checksum mismatch");
+    }
+    Ok(Some(match data_owned {
+        Some(v) => ByteCow::Owned(v),
+        None => read_range(
+            fd,
+            mapped,
+            d.offset,
+            dict_len,
+            "failed reading shared dictionary",
+        ),
+    }))
+}
+
 pub fn load_verified_dict<'a>(
     fd: libc::c_int,
     mapped: Option<&'a MappedFile>,
     dict: Option<DictMeta>,
 ) -> Option<ByteCow<'a>> {
-    let d = dict?;
-    let dict_len = usize::try_from(d.size).unwrap_or_else(|_| fatal("dictionary size overflow"));
-    let data = read_range(
-        fd,
-        mapped,
-        d.offset,
-        dict_len,
-        "failed reading shared dictionary",
-    );
-    if FastSha256::digest(data.as_slice()) != d.sha256 {
-        fatal("shared dictionary SHA-256 checksum mismatch");
-    }
-    Some(data)
+    try_load_verified_dict(fd, mapped, dict).unwrap_or_else(|msg| fatal(msg))
 }
 
 fn mapped_variant_slice<'a>(
@@ -252,10 +292,21 @@ pub fn decompress_zstd_slice_with_decoder(
     dec.reset();
     let mut in_pos = 0usize;
     let mut out_pos = 0usize;
+    let mut overflow_probe = [0u8; 1];
     loop {
-        let progress = dec
-            .decode(&src[in_pos..], &mut dst[out_pos..])
-            .map_err(zstd_err_msg)?;
+        let probing = out_pos >= dst.len();
+        let progress = if probing {
+            let p = dec
+                .decode(&src[in_pos..], &mut overflow_probe)
+                .map_err(zstd_err_msg)?;
+            if p.produced > 0 {
+                return Err("decompressed payload exceeds declared UncompressedSize");
+            }
+            p
+        } else {
+            dec.decode(&src[in_pos..], &mut dst[out_pos..])
+                .map_err(zstd_err_msg)?
+        };
         in_pos += progress.consumed;
         if progress.produced > 0 {
             let end = out_pos + progress.produced;
@@ -264,7 +315,9 @@ pub fn decompress_zstd_slice_with_decoder(
         }
         match progress.status {
             ZstdStatus::NeedsOutput => {
-                return Err("decompressed payload exceeds declared UncompressedSize");
+                if probing || dec.has_pending_output() {
+                    return Err("decompressed payload exceeds declared UncompressedSize");
+                }
             }
             ZstdStatus::NeedsInput => {
                 if in_pos >= src.len() || (progress.consumed == 0 && progress.produced == 0) {
@@ -515,6 +568,16 @@ fn read_variant_bytes(
     Ok(buf)
 }
 
+fn target_write_err_msg(errno: i32) -> &'static str {
+    match errno {
+        libc::ENOSPC => {
+            "short or failed write to target descriptor: no space left on device (ENOSPC)"
+        }
+        libc::EROFS => "short or failed write to target descriptor: read-only file system (EROFS)",
+        _ => "short or failed write to target descriptor",
+    }
+}
+
 fn write_verified_chunk(
     target_fd: libc::c_int,
     data: &[u8],
@@ -526,7 +589,7 @@ fn write_verified_chunk(
         .checked_add(data.len() as u64)
         .filter(|&w| w <= expected_size)
         .ok_or("decompressed payload exceeds declared UncompressedSize")?;
-    write_all_fd(target_fd, data).map_err(|_| "short or failed write to target descriptor")?;
+    write_all_fd(target_fd, data).map_err(target_write_err_msg)?;
     sha_hasher.update(data);
     *written = next;
     Ok(())
@@ -619,57 +682,80 @@ pub fn extract_variant_to_fd(
     zstd_max_window: u64,
     target_fd: libc::c_int,
 ) -> Result<(), &'static str> {
+    extract_variant_to_fd_with_mmap(
+        src_fd,
+        mapped,
+        variant,
+        dict_bytes,
+        zstd_max_window,
+        target_fd,
+        true,
+    )
+}
+
+pub fn extract_variant_to_fd_with_mmap(
+    src_fd: libc::c_int,
+    mapped: Option<&MappedFile>,
+    variant: &SelectedVariant<'_>,
+    dict_bytes: Option<&[u8]>,
+    zstd_max_window: u64,
+    target_fd: libc::c_int,
+    allow_mmap_dst: bool,
+) -> Result<(), &'static str> {
     let mapped_slice = mapped_variant_slice(mapped, variant);
 
     // Zero-copy mmap fast path: decode & hash in L1/L2 cache with zero write() syscalls.
-    if let Some(mut dst_map) = MappedWritableFile::try_map_fd(target_fd, variant.uncompressed_size)
-    {
-        let mut sha_hasher = FastSha256::new();
-        let dst = dst_map.as_mut_slice();
-        let written = match (variant.compression, mapped_slice) {
-            (Compression::None, Some(src)) => {
-                if src.len() != dst.len() {
-                    return Err("uncompressed payload size mismatch");
+    if allow_mmap_dst {
+        if let Some(mut dst_map) =
+            MappedWritableFile::try_map_fd(target_fd, variant.uncompressed_size)
+        {
+            let mut sha_hasher = FastSha256::new();
+            let dst = dst_map.as_mut_slice();
+            let written = match (variant.compression, mapped_slice) {
+                (Compression::None, Some(src)) => {
+                    if src.len() != dst.len() {
+                        return Err("uncompressed payload size mismatch");
+                    }
+                    for (in_chunk, out_chunk) in
+                        src.chunks(IO_BUF_SIZE).zip(dst.chunks_mut(IO_BUF_SIZE))
+                    {
+                        out_chunk.copy_from_slice(in_chunk);
+                        sha_hasher.update(in_chunk);
+                    }
+                    dst.len()
                 }
-                for (in_chunk, out_chunk) in
-                    src.chunks(IO_BUF_SIZE).zip(dst.chunks_mut(IO_BUF_SIZE))
-                {
-                    out_chunk.copy_from_slice(in_chunk);
-                    sha_hasher.update(in_chunk);
+                (Compression::None, None) => {
+                    pread_exact(src_fd, dst, variant.offset)
+                        .map_err(|_| "failed reading uncompressed payload")?;
+                    for chunk in dst.chunks(IO_BUF_SIZE) {
+                        sha_hasher.update(chunk);
+                    }
+                    dst.len()
                 }
-                dst.len()
-            }
-            (Compression::None, None) => {
-                pread_exact(src_fd, dst, variant.offset)
-                    .map_err(|_| "failed reading uncompressed payload")?;
-                for chunk in dst.chunks(IO_BUF_SIZE) {
-                    sha_hasher.update(chunk);
+                (Compression::Lz4, Some(src)) => decompress_lz4_slice(src, dst, &mut sha_hasher)?,
+                (Compression::Lz4, None) => {
+                    let raw = read_variant_bytes(src_fd, variant)?;
+                    decompress_lz4_slice(&raw, dst, &mut sha_hasher)?
                 }
-                dst.len()
-            }
-            (Compression::Lz4, Some(src)) => decompress_lz4_slice(src, dst, &mut sha_hasher)?,
-            (Compression::Lz4, None) => {
-                let raw = read_variant_bytes(src_fd, variant)?;
-                decompress_lz4_slice(&raw, dst, &mut sha_hasher)?
-            }
-            (Compression::Zstd, Some(src)) => {
-                decompress_zstd_slice(src, dst, dict_bytes, zstd_max_window, &mut sha_hasher)?
-            }
-            (Compression::Zstd, None) => {
-                let raw = read_variant_bytes(src_fd, variant)?;
-                decompress_zstd_slice(&raw, dst, dict_bytes, zstd_max_window, &mut sha_hasher)?
-            }
-        };
-        // CRITICAL: unmap writable `MAP_SHARED` view BEFORE caller applies `F_SEAL_WRITE`.
-        drop(dst_map);
+                (Compression::Zstd, Some(src)) => {
+                    decompress_zstd_slice(src, dst, dict_bytes, zstd_max_window, &mut sha_hasher)?
+                }
+                (Compression::Zstd, None) => {
+                    let raw = read_variant_bytes(src_fd, variant)?;
+                    decompress_zstd_slice(&raw, dst, dict_bytes, zstd_max_window, &mut sha_hasher)?
+                }
+            };
+            // CRITICAL: unmap writable `MAP_SHARED` view BEFORE caller applies `F_SEAL_WRITE`.
+            drop(dst_map);
 
-        if written as u64 != variant.uncompressed_size {
-            return Err("decompressed payload byte count mismatch");
+            if written as u64 != variant.uncompressed_size {
+                return Err("decompressed payload byte count mismatch");
+            }
+            if sha_hasher.finalize() != variant.sha256 {
+                return Err("decompressed payload SHA-256 checksum mismatch");
+            }
+            return Ok(());
         }
-        if sha_hasher.finalize() != variant.sha256 {
-            return Err("decompressed payload SHA-256 checksum mismatch");
-        }
-        return Ok(());
     }
 
     let mut sha_hasher = FastSha256::new();
@@ -726,8 +812,15 @@ pub fn extract_variant_to_fd(
                     decompress_lz4_slice(&raw, &mut full_dst, &mut sha_hasher)?
                 }
             };
-            write_all_fd(target_fd, &full_dst[..n])
-                .map_err(|_| "failed writing decompressed lz4 payload")?;
+            write_all_fd(target_fd, &full_dst[..n]).map_err(|errno| match errno {
+                libc::ENOSPC => {
+                    "failed writing decompressed lz4 payload: no space left on device (ENOSPC)"
+                }
+                libc::EROFS => {
+                    "failed writing decompressed lz4 payload: read-only file system (EROFS)"
+                }
+                _ => "failed writing decompressed lz4 payload",
+            })?;
             n as u64
         }
     };
@@ -988,5 +1081,57 @@ mod tests {
         };
         assert!(inspect_zstd_frame_window(pfd.as_raw_fd(), None, &var).is_err());
         let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn zstd_slice_handles_trailing_empty_final_block_into_exact_dst() {
+        let mut frame = vec![0x28, 0xB5, 0x2F, 0xFD, 0x20, 0x10];
+        let blk1 = [0xAAu8; 16];
+        let hdr1: u32 = (blk1.len() as u32) << 3;
+        frame.extend_from_slice(&hdr1.to_le_bytes()[..3]);
+        frame.extend_from_slice(&blk1);
+        // Trailing 0-byte last raw block (`last=1, type=Raw, size=0`).
+        frame.extend_from_slice(&1u32.to_le_bytes()[..3]);
+
+        let mut dst = vec![0u8; blk1.len()];
+        let mut h = FastSha256::new();
+        let n = decompress_zstd_slice(&frame, &mut dst, None, MAX_ZSTD_WINDOW, &mut h).unwrap();
+        assert_eq!(n, blk1.len());
+        assert_eq!(dst, blk1);
+        assert_eq!(h.finalize(), FastSha256::digest(&blk1));
+
+        // Empty 0-byte Zstd frame into 0-byte dst.
+        let empty_frame = [0x28, 0xB5, 0x2F, 0xFD, 0x20, 0x00, 0x01, 0x00, 0x00];
+        let mut empty_dst = Vec::new();
+        let n_empty = decompress_zstd_slice(
+            &empty_frame,
+            &mut empty_dst,
+            None,
+            MAX_ZSTD_WINDOW,
+            &mut FastSha256::new(),
+        )
+        .unwrap();
+        assert_eq!(n_empty, 0);
+
+        // Non-empty trailing block beyond exact dst size must still fail closed.
+        let mut over = vec![0x28, 0xB5, 0x2F, 0xFD, 0x00, 0x00];
+        over.extend_from_slice(&hdr1.to_le_bytes()[..3]);
+        over.extend_from_slice(&blk1);
+        let hdr2: u32 = 1 | (1 << 3);
+        over.extend_from_slice(&hdr2.to_le_bytes()[..3]);
+        over.push(0x55);
+        let mut exact_dst = vec![0u8; blk1.len()];
+        let err = decompress_zstd_slice(
+            &over,
+            &mut exact_dst,
+            None,
+            MAX_ZSTD_WINDOW,
+            &mut FastSha256::new(),
+        )
+        .unwrap_err();
+        assert_eq!(
+            err,
+            "decompressed payload exceeds declared UncompressedSize"
+        );
     }
 }

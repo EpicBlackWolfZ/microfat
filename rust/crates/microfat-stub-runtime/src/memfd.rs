@@ -18,10 +18,11 @@ const _: () = assert!(SEAL_MASK as u32 == MANDATORY_MEMFD_SEALS);
 pub fn create_sealable_memfd(expected_size: u64) -> Result<OwnedFd, i32> {
     let base_flags = (libc::MFD_CLOEXEC | libc::MFD_ALLOW_SEALING) as libc::c_uint;
     // SAFETY: static NUL-terminated string passed to `libc::memfd_create`.
-    let mut raw_fd = unsafe { libc::memfd_create(c"microfat-rs".as_ptr(), base_flags | MFD_EXEC) };
+    let mut raw_fd =
+        unsafe { libc::memfd_create(c"microfat_payload".as_ptr(), base_flags | MFD_EXEC) };
     if memfd_should_retry_without_exec(true, raw_fd < 0 && last_errno() == libc::EINVAL) {
         // SAFETY: retry once without `MFD_EXEC` strictly for older kernels (< 6.3).
-        raw_fd = unsafe { libc::memfd_create(c"microfat-rs".as_ptr(), base_flags) };
+        raw_fd = unsafe { libc::memfd_create(c"microfat_payload".as_ptr(), base_flags) };
     }
     if raw_fd < 0 {
         return Err(last_errno());

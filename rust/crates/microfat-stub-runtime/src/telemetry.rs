@@ -77,6 +77,32 @@ pub fn fatal_privilege(detail: &str) -> ! {
     unsafe { libc::_exit(1) }
 }
 
+pub fn errno_name(errno: i32) -> Option<&'static str> {
+    match errno {
+        libc::EPERM => Some("EPERM"),
+        libc::ENOENT => Some("ENOENT"),
+        libc::EIO => Some("EIO"),
+        libc::EACCES => Some("EACCES"),
+        libc::EEXIST => Some("EEXIST"),
+        libc::ENOTDIR => Some("ENOTDIR"),
+        libc::EINVAL => Some("EINVAL"),
+        libc::EMFILE => Some("EMFILE"),
+        libc::ENFILE => Some("ENFILE"),
+        libc::ENOSPC => Some("ENOSPC"),
+        libc::EROFS => Some("EROFS"),
+        libc::ETXTBSY => Some("ETXTBSY"),
+        libc::ENOMEM => Some("ENOMEM"),
+        libc::ENOEXEC => Some("ENOEXEC"),
+        libc::ENOSYS => Some("ENOSYS"),
+        libc::ELOOP => Some("ELOOP"),
+        libc::EDQUOT => Some("EDQUOT"),
+        libc::EFBIG => Some("EFBIG"),
+        libc::EOVERFLOW => Some("EOVERFLOW"),
+        libc::E2BIG => Some("E2BIG"),
+        _ => None,
+    }
+}
+
 pub fn errno_description(errno: i32) -> &'static str {
     match errno {
         libc::ENOENT => "no such file or directory (ENOENT)",
@@ -90,13 +116,42 @@ pub fn errno_description(errno: i32) -> &'static str {
         libc::ENOSPC => "no space left on device (ENOSPC)",
         libc::EROFS => "read-only file system (EROFS)",
         libc::EMFILE => "too many open files (EMFILE)",
+        libc::ENFILE => "file table overflow (ENFILE)",
+        libc::ELOOP => "too many symbolic links (ELOOP)",
+        libc::ENOTDIR => "not a directory (ENOTDIR)",
+        libc::EDQUOT => "disk quota exceeded (EDQUOT)",
+        libc::EFBIG => "file too large (EFBIG)",
         _ => "os error",
     }
 }
 
-pub fn emit_json_error_stage(stage: &str, msg_bytes: &[u8]) {
-    let mut out = Vec::with_capacity(128 + stage.len() + msg_bytes.len());
-    out.extend_from_slice(b"[microfat] {\"event\":\"error\",\"timestamp_unix_nano\":");
+pub fn format_stage_msg(prefix: &str, detail: &str, errno: i32) -> Vec<u8> {
+    let desc = if errno != 0 {
+        errno_description(errno)
+    } else {
+        ""
+    };
+    let cap = prefix.len() + detail.len() + desc.len() + 4;
+    let mut combined = Vec::with_capacity(cap);
+    combined.extend_from_slice(prefix.as_bytes());
+    if !detail.is_empty() {
+        if !combined.is_empty() {
+            combined.extend_from_slice(b": ");
+        }
+        combined.extend_from_slice(detail.as_bytes());
+    }
+    if !desc.is_empty() {
+        if !combined.is_empty() {
+            combined.extend_from_slice(b": ");
+        }
+        combined.extend_from_slice(desc.as_bytes());
+    }
+    combined
+}
+
+pub fn emit_json_error_stage_errno(stage: &str, msg_bytes: &[u8], errno: i32) {
+    let mut out = Vec::with_capacity(160 + stage.len() + msg_bytes.len());
+    out.extend_from_slice(b"[microfat] {\"event\":\"dispatch_error\",\"timestamp_unix_nano\":");
     let mut ts_buf = [0u8; 24];
     let ts_dec = format_u64_decimal(realtime_ns() as u64, &mut ts_buf);
     out.extend_from_slice(ts_dec);
@@ -104,28 +159,66 @@ pub fn emit_json_error_stage(stage: &str, msg_bytes: &[u8]) {
     push_json_escaped(&mut out, stage.as_bytes());
     out.extend_from_slice(b"\",\"error\":\"");
     push_json_escaped(&mut out, msg_bytes);
-    out.extend_from_slice(b"\"}\n");
+    out.push(b'"');
+    if errno > 0 {
+        let mut num_buf = [0u8; 24];
+        out.extend_from_slice(b",\"errno\":");
+        out.extend_from_slice(format_u64_decimal(errno as u64, &mut num_buf));
+        if let Some(name) = errno_name(errno) {
+            out.extend_from_slice(b",\"errno_name\":\"");
+            out.extend_from_slice(name.as_bytes());
+            out.push(b'"');
+        }
+    }
+    out.extend_from_slice(b"}\n");
     write_stderr(&out);
 }
 
-pub fn emit_json_error(msg_bytes: &[u8]) {
-    emit_json_error_stage("launcher_main", msg_bytes);
+pub fn emit_json_error_stage(stage: &str, msg_bytes: &[u8]) {
+    emit_json_error_stage_errno(stage, msg_bytes, 0);
 }
 
-pub fn fatal_stage_errno(stage: &str, prefix: &str, errno: i32) -> ! {
-    let desc = errno_description(errno);
-    let mut combined = Vec::with_capacity(prefix.len() + 2 + desc.len());
-    combined.extend_from_slice(prefix.as_bytes());
-    combined.extend_from_slice(b": ");
-    combined.extend_from_slice(desc.as_bytes());
+pub fn emit_json_error(msg_bytes: &[u8]) {
+    emit_json_error_stage_errno("launcher_main", msg_bytes, 0);
+}
+
+pub fn emit_stage_error(diag: DiagMode, stage: &str, prefix: &str, detail: &str, errno: i32) {
+    if diag != DiagMode::Json {
+        return;
+    }
+    let combined = format_stage_msg(prefix, detail, errno);
+    emit_json_error_stage_errno(stage, &combined, errno);
+}
+
+pub fn fatal_stage(stage: &str, prefix: &str, detail: &str, errno: i32) -> ! {
+    let combined = format_stage_msg(prefix, detail, errno);
     if resolve_diag_mode() == DiagMode::Json {
-        emit_json_error_stage(stage, &combined);
+        if stage != "launcher_main" {
+            emit_json_error_stage_errno(stage, &combined, errno);
+        }
+        emit_json_error_stage_errno("launcher_main", &combined, errno);
     }
     write_stderr(b"[microfat] error: ");
     write_stderr(&combined);
     write_stderr(b"\n");
     // SAFETY: terminates process immediately with exit status 1.
     unsafe { libc::_exit(1) }
+}
+
+pub fn fatal_after_stage(prefix: &str, detail: &str, errno: i32) -> ! {
+    let combined = format_stage_msg(prefix, detail, errno);
+    if resolve_diag_mode() == DiagMode::Json {
+        emit_json_error_stage_errno("launcher_main", &combined, errno);
+    }
+    write_stderr(b"[microfat] error: ");
+    write_stderr(&combined);
+    write_stderr(b"\n");
+    // SAFETY: terminates process immediately with exit status 1.
+    unsafe { libc::_exit(1) }
+}
+
+pub fn fatal_stage_errno(stage: &str, prefix: &str, errno: i32) -> ! {
+    fatal_stage(stage, prefix, "", errno)
 }
 
 pub fn fatal(msg: &str) -> ! {
@@ -306,4 +399,34 @@ pub fn emit_dispatch_telemetry(
     out.extend_from_slice(format_u64_decimal(total_us, &mut num_buf));
     out.push(b'\n');
     write_stderr(&out);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn errno_names_and_descriptions_cover_runtime_controls() {
+        assert_eq!(errno_name(libc::EPERM), Some("EPERM"));
+        assert_eq!(errno_name(libc::ENOSYS), Some("ENOSYS"));
+        assert_eq!(errno_name(libc::EMFILE), Some("EMFILE"));
+        assert_eq!(errno_name(libc::ENOSPC), Some("ENOSPC"));
+        assert_eq!(errno_name(libc::EROFS), Some("EROFS"));
+        assert_eq!(errno_name(libc::ETXTBSY), Some("ETXTBSY"));
+        assert_eq!(errno_name(9999), None);
+
+        assert!(errno_description(libc::ENOSPC).contains("no space left"));
+        assert!(errno_description(libc::EROFS).contains("read-only"));
+        assert!(errno_description(libc::EMFILE).contains("too many open files"));
+        assert!(errno_description(libc::ETXTBSY).contains("text file busy"));
+
+        assert_eq!(
+            format_stage_msg("memfd_create failed", "", libc::EPERM),
+            b"memfd_create failed: operation not permitted (EPERM)"
+        );
+        assert_eq!(
+            format_stage_msg("cache init failed", "noexec mount", 0),
+            b"cache init failed: noexec mount"
+        );
+    }
 }

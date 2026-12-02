@@ -33,11 +33,12 @@ use crate::memfd::{create_sealable_memfd, exec_verified_fd, seal_verified_memfd}
 use crate::privilege::check_unprivileged;
 use crate::sha256_hw::FastSha256;
 use crate::telemetry::{
-    emit_dispatch_telemetry, fatal, fatal_pair, fatal_stage_errno, monotonic_ns, resolve_diag_mode,
+    emit_dispatch_telemetry, emit_stage_error, fatal, fatal_after_stage, fatal_stage,
+    fatal_stage_errno, monotonic_ns, resolve_diag_mode,
 };
 use crate::v3_extract::{
-    extract_source_to_fd, load_verified_v3_dict, plan_v3_extraction, ExtractionSource,
-    V3ExtractionPlan,
+    extract_source_to_fd, load_verified_v3_dict, plan_v3_extraction, try_load_verified_v3_dict,
+    ExtractionSource, V3ExtractionPlan,
 };
 
 #[derive(Copy, Clone, Debug, Eq, PartialEq)]
@@ -141,6 +142,27 @@ pub fn selection_failure_msg(host_caps: HostCaps, policy: &SelectionPolicy) -> &
 
 fn fatal_no_compatible_variant(host_caps: HostCaps, policy: &SelectionPolicy) -> ! {
     fatal(selection_failure_msg(host_caps, policy))
+}
+
+pub fn try_prepare_extraction<'a>(
+    selected: &'a SelectedIndex<'a>,
+    cgroup_limits: Option<CgroupLimits>,
+    exe_fd: libc::c_int,
+    mapped: Option<&'a MappedFile>,
+) -> Result<(PreparedBudget, Option<ByteCow<'a>>), &'static str> {
+    match selected {
+        SelectedIndex::V2(v2) => {
+            let zstd_max_win =
+                check_extraction_budget(cgroup_limits, exe_fd, mapped, &v2.selected, v2.dict)?;
+            let dict = crate::extract::try_load_verified_dict(exe_fd, mapped, v2.dict)?;
+            Ok((PreparedBudget::V2(zstd_max_win), dict))
+        }
+        SelectedIndex::V3(v3) => {
+            let plan = plan_v3_extraction(cgroup_limits, exe_fd, mapped, v3)?;
+            let dict = try_load_verified_v3_dict(exe_fd, mapped, v3.dict)?;
+            Ok((PreparedBudget::V3(plan), dict))
+        }
+    }
 }
 
 pub fn prepare_extraction<'a>(
@@ -381,11 +403,11 @@ pub unsafe fn exec_selected_binary(input: DispatchExecInput<'_>) -> ! {
     };
 
     if exec_mode == ExecMode::Cache {
-        let (warm_status, hit_fd, unsafe_reason) =
+        let (warm_status, hit_fd, unsafe_err) =
             match try_warm_cache(&summary.sha256, summary.uncompressed_size) {
-                Ok(CacheOutcome::Hit(fd)) => (WarmLookupStatus::VerifiedHit, Some(fd), ""),
-                Ok(CacheOutcome::Miss) => (WarmLookupStatus::MissingOrCorruptSafe, None, ""),
-                Err(CacheError::Unsafe(reason)) => (WarmLookupStatus::UnsafeEntry, None, reason),
+                Ok(CacheOutcome::Hit(fd)) => (WarmLookupStatus::VerifiedHit, Some(fd), None),
+                Ok(CacheOutcome::Miss) => (WarmLookupStatus::MissingOrCorruptSafe, None, None),
+                Err(err) => (WarmLookupStatus::UnsafeEntry, None, Some(err)),
             };
         let mut decomp_ns: u64 = 0;
         let mut cold_extract = false;
@@ -398,10 +420,19 @@ pub unsafe fn exec_selected_binary(input: DispatchExecInput<'_>) -> ! {
                 cold_extract = true;
                 // SAFETY: `libc::geteuid` takes no arguments and cannot fail.
                 let euid = unsafe { libc::geteuid() };
-                let dir_fd = ensure_secure_cache_dir(euid)
-                    .unwrap_or_else(|CacheError::Unsafe(msg)| fatal_pair("cache init failed", msg));
+                let dir_fd = ensure_secure_cache_dir(euid).unwrap_or_else(|err| {
+                    fatal_stage(
+                        "cache_dir_init",
+                        "cache init failed",
+                        err.msg(),
+                        err.errno(),
+                    )
+                });
                 let (budget, dict_bytes) =
-                    prepare_extraction(validated, cgroup_limits, exe_fd, mapped);
+                    try_prepare_extraction(validated, cgroup_limits, exe_fd, mapped)
+                        .unwrap_or_else(|msg| {
+                            fatal_stage("cache_extract", "preparing variant payload", msg, 0)
+                        });
                 let source = as_extraction_source(
                     validated,
                     &budget,
@@ -420,43 +451,68 @@ pub unsafe fn exec_selected_binary(input: DispatchExecInput<'_>) -> ! {
                     &summary,
                     source,
                 )
-                .unwrap_or_else(|msg| fatal_pair("cache materialization failed", msg));
+                .unwrap_or_else(|err| {
+                    fatal_stage(
+                        err.stage(),
+                        "cache materialization failed",
+                        err.msg(),
+                        err.errno(),
+                    )
+                });
                 if diag_mode != DiagMode::Off {
                     decomp_ns = monotonic_ns().saturating_sub(ds);
                 }
                 drop(dict_bytes);
                 fd
             }
-            DispatchAction::FailClosed => fatal_pair("unsafe cache state", unsafe_reason),
+            DispatchAction::FailClosed => {
+                let err = unsafe_err.unwrap_or(CacheError::Unsafe("unsafe cache state"));
+                fatal_stage(
+                    "cache_create_temp",
+                    "unsafe cache state",
+                    err.msg(),
+                    err.errno(),
+                )
+            }
             DispatchAction::TryMemfd => fatal("unreachable cache dispatch action"),
         };
         let env_lines = prepare_dispatch_env(&dispatch_ctx, b"cache", cold_extract, decomp_ns);
         let err = exec_verified_fd(target_fd, argc, argv, &env_lines);
-        fatal_stage_errno("cache_exec", "cache execve failed", err);
+        fatal_stage_errno("execve_cache", "cache execve failed", err);
     }
 
     let mut warm_hit_exec_failed = false;
     if exec_mode == ExecMode::Auto {
-        let (warm_status, hit_fd, unsafe_reason) =
+        let (warm_status, hit_fd, unsafe_err) =
             match try_warm_cache(&summary.sha256, summary.uncompressed_size) {
-                Ok(CacheOutcome::Hit(fd)) => (WarmLookupStatus::VerifiedHit, Some(fd), ""),
-                Ok(CacheOutcome::Miss) => (WarmLookupStatus::MissingOrCorruptSafe, None, ""),
-                Err(CacheError::Unsafe(reason)) => (WarmLookupStatus::UnsafeEntry, None, reason),
+                Ok(CacheOutcome::Hit(fd)) => (WarmLookupStatus::VerifiedHit, Some(fd), None),
+                Ok(CacheOutcome::Miss) => (WarmLookupStatus::MissingOrCorruptSafe, None, None),
+                Err(err) => (WarmLookupStatus::UnsafeEntry, None, Some(err)),
             };
         match auto_dispatch_step(mode_code, warm_status, true, false) {
             DispatchAction::ExecWarmCache => {
                 if let Some(cached_fd) = hit_fd {
                     let env_lines = prepare_dispatch_env(&dispatch_ctx, b"cache", false, 0);
-                    let _err = exec_verified_fd(cached_fd, argc, argv, &env_lines);
+                    let err = exec_verified_fd(cached_fd, argc, argv, &env_lines);
+                    emit_stage_error(diag_mode, "execve_cache", "cache execve failed", "", err);
                     warm_hit_exec_failed = true;
                 }
             }
-            DispatchAction::FailClosed => fatal_pair("unsafe warm cache state", unsafe_reason),
+            DispatchAction::FailClosed => {
+                let err = unsafe_err.unwrap_or(CacheError::Unsafe("unsafe warm cache state"));
+                fatal_stage(
+                    "cache_create_temp",
+                    "unsafe warm cache state",
+                    err.msg(),
+                    err.errno(),
+                )
+            }
             DispatchAction::TryMemfd | DispatchAction::MaterializeCache => {}
         }
     }
 
-    let (budget, dict_bytes) = prepare_extraction(validated, cgroup_limits, exe_fd, mapped);
+    let (budget, dict_bytes) = try_prepare_extraction(validated, cgroup_limits, exe_fd, mapped)
+        .unwrap_or_else(|msg| fatal_stage("extract_memfd", "preparing variant payload", msg, 0));
     let source = as_extraction_source(
         validated,
         &budget,
@@ -471,7 +527,7 @@ pub unsafe fn exec_selected_binary(input: DispatchExecInput<'_>) -> ! {
                 0
             };
             if let Err(msg) = extract_source_to_fd(exe_fd, mapped, source, memfd.as_raw_fd()) {
-                fatal_pair("decompressing variant payload", msg);
+                fatal_stage("extract_memfd", "decompressing variant payload", msg, 0);
             }
             let decomp_ns = if diag_mode != DiagMode::Off {
                 monotonic_ns().saturating_sub(ds)
@@ -479,14 +535,32 @@ pub unsafe fn exec_selected_binary(input: DispatchExecInput<'_>) -> ! {
                 0
             };
             if !seal_verified_memfd(&memfd, true, true) {
-                (true, "memfd_seal", last_errno())
+                let seal_err = last_errno();
+                emit_stage_error(
+                    diag_mode,
+                    "memfd_seal",
+                    "sealing memfd failed",
+                    "",
+                    seal_err,
+                );
+                (true, "memfd_seal", seal_err)
             } else {
                 let env_lines = prepare_dispatch_env(&dispatch_ctx, b"memfd", true, decomp_ns);
                 let exec_err = exec_verified_fd(memfd, argc, argv, &env_lines);
-                (true, "memfd_exec", exec_err)
+                emit_stage_error(
+                    diag_mode,
+                    "execve_memfd",
+                    "execve failed on /proc/self/fd/memfd",
+                    "",
+                    exec_err,
+                );
+                (true, "execve_memfd", exec_err)
             }
         }
-        Err(err) => (true, "memfd_create", err),
+        Err(err) => {
+            emit_stage_error(diag_mode, "memfd_create", "memfd_create failed", "", err);
+            (true, "memfd_create", err)
+        }
     };
 
     let next_action = auto_dispatch_step(
@@ -503,8 +577,13 @@ pub unsafe fn exec_selected_binary(input: DispatchExecInput<'_>) -> ! {
         }
         // SAFETY: `libc::geteuid` takes no arguments and cannot fail.
         let euid = unsafe { libc::geteuid() };
-        let dir_fd = ensure_secure_cache_dir(euid).unwrap_or_else(|CacheError::Unsafe(msg)| {
-            fatal_pair("cache fallback init failed", msg)
+        let dir_fd = ensure_secure_cache_dir(euid).unwrap_or_else(|err| {
+            fatal_stage(
+                "cache_dir_init",
+                "cache fallback init failed",
+                err.msg(),
+                err.errno(),
+            )
         });
         let ds = if diag_mode != DiagMode::Off {
             monotonic_ns()
@@ -519,7 +598,14 @@ pub unsafe fn exec_selected_binary(input: DispatchExecInput<'_>) -> ! {
             &summary,
             source,
         )
-        .unwrap_or_else(|msg| fatal_pair("cache fallback materialization failed", msg));
+        .unwrap_or_else(|err| {
+            fatal_stage(
+                err.stage(),
+                "cache fallback materialization failed",
+                err.msg(),
+                err.errno(),
+            )
+        });
         let decomp_ns = if diag_mode != DiagMode::Off {
             monotonic_ns().saturating_sub(ds)
         } else {
@@ -528,16 +614,14 @@ pub unsafe fn exec_selected_binary(input: DispatchExecInput<'_>) -> ! {
         let env_lines = prepare_dispatch_env(&dispatch_ctx, b"cache", true, decomp_ns);
         drop(dict_bytes);
         let err = exec_verified_fd(cached_fd, argc, argv, &env_lines);
-        fatal_stage_errno("cache_exec", "cache fallback execve failed", err);
+        fatal_stage_errno("execve_cache", "cache fallback execve failed", err);
     }
 
     match memfd_err_stage {
-        "memfd_exec" => fatal_stage_errno(
-            "memfd_exec",
-            "execve failed on /proc/self/fd/memfd",
-            memfd_errno,
-        ),
-        "memfd_seal" => fatal_stage_errno("memfd_seal", "sealing memfd failed", memfd_errno),
-        _ => fatal_stage_errno("memfd_create", "memfd_create failed", memfd_errno),
+        "execve_memfd" => {
+            fatal_after_stage("execve failed on /proc/self/fd/memfd", "", memfd_errno)
+        }
+        "memfd_seal" => fatal_after_stage("sealing memfd failed", "", memfd_errno),
+        _ => fatal_after_stage("memfd_create failed", "", memfd_errno),
     }
 }
