@@ -14,6 +14,7 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"regexp"
 	"strings"
 
 	"github.com/EpicBlackWolfZ/microfat/internal/codec"
@@ -31,6 +32,8 @@ const (
 	drainBufferSize      = 4096
 	releaseOSLinux       = "linux"
 )
+
+var rustSemverPattern = regexp.MustCompile(`^[0-9]+\.[0-9]+\.[0-9]+`)
 
 // VariantFacts contains facts extracted from a single variant inside a fat binary.
 type VariantFacts struct {
@@ -50,6 +53,7 @@ type ExecutableFacts struct {
 	Name           string
 	SHA256         string
 	Size           int64
+	HasInterp      bool
 	BuildInfo      *buildinfo.BuildInfo
 	StubProvenance *format.StubProvenance
 	ELFHeader      *elf.FileHeader
@@ -158,6 +162,12 @@ func extractArchiveFileToDisk(tr io.Reader, hdr *tar.Header, destPath string, is
 	}
 	if efHeader, err := elf.Open(destPath); err == nil {
 		ef.ELFHeader = &efHeader.FileHeader
+		for _, prog := range efHeader.Progs {
+			if prog.Type == elf.PT_INTERP {
+				ef.HasInterp = true
+				break
+			}
+		}
 		_ = efHeader.Close()
 	}
 	return ef, nil
@@ -385,18 +395,22 @@ func decompressAndVerifyVariants(f *os.File, idx *format.Index, expectedTiers []
 			return fmt.Errorf("unexpected variant level %s in %s fat binary", v.Level, idx.TargetArch)
 		}
 
-		c, err := codec.Get(v.Compression)
-		if err != nil {
-			return fmt.Errorf("getting codec %s: %w", v.Compression, err)
-		}
-
 		var decompBuf bytes.Buffer
 		hasher := sha256.New()
 		mw := io.MultiWriter(&decompBuf, hasher)
-		secReader := io.NewSectionReader(f, v.Offset, v.CompressedSize)
-
-		if err := codec.DecompressWithOptionalDict(c, mw, secReader, v.UncompressedSize, dictBytes); err != nil {
-			return fmt.Errorf("decompressing variant %s: %w", v.Level, err)
+		var decompErr error
+		if idx.Version == format.FormatVersion3 && idx.V3 != nil {
+			decompErr = format.ReconstructV3Variant(f, idx.V3, v.Level, mw, dictBytes, 0)
+		} else {
+			c, err := codec.Get(v.Compression)
+			if err != nil {
+				return fmt.Errorf("getting codec %s: %w", v.Compression, err)
+			}
+			secReader := io.NewSectionReader(f, v.Offset, v.CompressedSize)
+			decompErr = codec.DecompressWithOptionalDict(c, mw, secReader, v.UncompressedSize, dictBytes)
+		}
+		if decompErr != nil {
+			return fmt.Errorf("decompressing variant %s: %w", v.Level, decompErr)
 		}
 
 		actualHash := hex.EncodeToString(hasher.Sum(nil))
@@ -613,6 +627,9 @@ func validateLinuxExecutableOS(header *elf.FileHeader, bi *buildinfo.BuildInfo) 
 }
 
 func validateRustStubProvenance(expectedArch, req, expectedBaseline string, exe *ExecutableFacts) error {
+	if exe.HasInterp {
+		return fmt.Errorf("root executable %s must be a statically linked musl binary without PT_INTERP", req)
+	}
 	if exe.ELFHeader.OSABI != elf.ELFOSABI_NONE && exe.ELFHeader.OSABI != elf.ELFOSABI_LINUX {
 		return fmt.Errorf("root executable %s: ELF OSABI %s is incompatible with Linux", req, exe.ELFHeader.OSABI)
 	}
@@ -630,6 +647,12 @@ func validateRustStubProvenance(expectedArch, req, expectedBaseline string, exe 
 	if prov.BaselineTier != expectedBaseline {
 		return fmt.Errorf("root executable %s baseline tier mismatch: expected %s, got %q", req, expectedBaseline, prov.BaselineTier)
 	}
+	if !rustSemverPattern.MatchString(prov.RustcVersion) {
+		return fmt.Errorf("root executable %s has invalid rustc version %q", req, prov.RustcVersion)
+	}
+	if strings.TrimSpace(prov.CrateVersion) == "" || prov.CrateVersion == "unknown" {
+		return fmt.Errorf("root executable %s has invalid crate version %q", req, prov.CrateVersion)
+	}
 	switch req {
 	case ReleaseFullStub:
 		if prov.Profile != "full" {
@@ -638,6 +661,10 @@ func validateRustStubProvenance(expectedArch, req, expectedBaseline string, exe 
 	case ReleaseMinStub:
 		if prov.Profile != "minimal" {
 			return fmt.Errorf("root executable %s profile mismatch: expected minimal, got %q", req, prov.Profile)
+		}
+	case ReleaseProjectName:
+		if prov.Profile != "full" && prov.Profile != "minimal" {
+			return fmt.Errorf("root executable %s profile mismatch: expected full or minimal, got %q", req, prov.Profile)
 		}
 	}
 	return nil
@@ -712,10 +739,14 @@ func validateEmbeddedVariantISA(expectedArch, tier string, vf *VariantFacts) err
 }
 
 func validateISABuildSettings(expectedArch string, contract *ReleaseContract, facts *ArchiveFacts) error {
+	requireRustStubs := UsesRustStubs(contract.Version)
 	for _, req := range contract.RequiredExecutables {
 		exe := facts.Executables[req]
 		if err := validateRootExecutableISA(expectedArch, req, exe); err != nil {
 			return err
+		}
+		if requireRustStubs && exe.StubProvenance == nil {
+			return fmt.Errorf("root executable %s must use a Rust musl stub in v%s+", req, contract.Version)
 		}
 	}
 

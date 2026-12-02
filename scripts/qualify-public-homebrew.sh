@@ -99,6 +99,16 @@ digest_file() {
     printf '%s' "${result%% *}"
 }
 
+supports_format_v3() {
+    local ver=${1#v}
+    local major minor rest
+    major=${ver%%.*}
+    rest=${ver#*.}
+    minor=${rest%%.*}
+    [[ ${major} =~ ^[0-9]+$ && ${minor} =~ ^[0-9]+$ ]] || return 0
+    (( major > 0 || minor >= 5 ))
+}
+
 for product in microfat microfat-stub microfat-stub-minimal; do
     [[ ! -e ${brew_prefix}/bin/${product} && ! -L ${brew_prefix}/bin/${product} ]] || fail 'fixture still has an installed product'
 done
@@ -130,7 +140,7 @@ printf 'preserve unrelated cache\n' > "${cache_sentinel}"
 printf 'preserve unrelated workload\n' > "${workload_sentinel}"
 
 verify_installation() {
-    local phase=$1 product resolved physical='' expected actual mode profile packed management_marker owner permissions refusal_text
+    local phase=$1 product resolved physical='' expected actual mode profile packed packed_v3 packed_default management_marker owner permissions refusal_text
     for product in microfat microfat-stub microfat-stub-minimal; do
         [[ -L ${brew_prefix}/bin/${product} ]] || fail "${product} is not linked by Homebrew"
         resolved=$(realpath -e -- "${brew_prefix}/bin/${product}")
@@ -163,7 +173,37 @@ verify_installation() {
             run_recorded success "payload-${phase}-${mode}-${profile}.log" "${application_environment[@]}" \
                 "MICROFAT_EXEC_MODE=${mode}" "${packed}" --helper-version
             cmp -- "${evidence_root}/helper-version.log" "${evidence_root}/payload-${phase}-${mode}-${profile}.log"
+            # supports_format_v3 performs a numeric version check without triggering exit on false return.
+            # shellcheck disable=SC2310
+            if supports_format_v3 "${release_version}"; then
+                packed_v3="${evidence_root}/packed-${phase}-${mode}-${profile}-v3"
+                run_recorded success "pack-${phase}-${mode}-${profile}-v3.log" "${application_environment[@]}" \
+                    "MICROFAT_EXEC_MODE=${mode}" microfat pack --format-version 3 --arch "${native_arch}" --stub-profile "${profile}" \
+                    --name public-homebrew-acceptance -v "${native_tier}=${payload}" -o "${packed_v3}"
+                run_recorded success "verify-${phase}-${mode}-${profile}-v3.json" "${application_environment[@]}" \
+                    "MICROFAT_EXEC_MODE=${mode}" microfat verify --json "${packed_v3}"
+                run_recorded success "payload-${phase}-${mode}-${profile}-v3.log" "${application_environment[@]}" \
+                    "MICROFAT_EXEC_MODE=${mode}" "${packed_v3}" --helper-version
+                cmp -- "${evidence_root}/helper-version.log" "${evidence_root}/payload-${phase}-${mode}-${profile}-v3.log"
+            fi
         done
+        # supports_format_v3 returns non-zero only for historical releases prior to v0.5.0.
+        # shellcheck disable=SC2310
+        if supports_format_v3 "${release_version}"; then
+            packed_default="${evidence_root}/packed-${phase}-${mode}-default-v3"
+            run_recorded success "pack-${phase}-${mode}-default-v3.log" "${application_environment[@]}" \
+                "MICROFAT_EXEC_MODE=${mode}" microfat pack --format-version 3 --arch "${native_arch}" \
+                --name public-homebrew-acceptance -v "${native_tier}=${payload}" -o "${packed_default}"
+            run_recorded success "buildinfo-${phase}-${mode}-default-v3.json" "${application_environment[@]}" \
+                "MICROFAT_EXEC_MODE=${mode}" microfat inspect --buildinfo --json "${packed_default}"
+            run_recorded success "payload-${phase}-${mode}-default-v3.log" "${application_environment[@]}" \
+                "MICROFAT_EXEC_MODE=${mode}" "${packed_default}" --helper-version
+            cmp -- "${evidence_root}/helper-version.log" "${evidence_root}/payload-${phase}-${mode}-default-v3.log"
+            run_recorded refusal "default-help-refusal-${phase}-${mode}.log" "${application_environment[@]}" \
+                "MICROFAT_EXEC_MODE=${mode}" "${packed_default}" --microfat:help
+            [[ $(< "${evidence_root}/default-help-refusal-${phase}-${mode}.log") == *'disabled in minimal launcher stub profile'* ]] ||
+                fail 'default Format v3 pack did not select minimal stub'
+        fi
         run_recorded_update_check "update-${phase}-${mode}.json" "${mode}" \
             update --check --version "${release_version}" --json
         jq -e '.management == "homebrew" and .can_self_update == false' "${evidence_root}/update-${phase}-${mode}.json" >/dev/null

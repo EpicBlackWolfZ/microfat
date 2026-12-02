@@ -19,6 +19,7 @@ import (
 	"github.com/EpicBlackWolfZ/microfat/internal/format"
 	"github.com/EpicBlackWolfZ/microfat/internal/pack"
 	"github.com/EpicBlackWolfZ/microfat/internal/releasecheck"
+	"github.com/EpicBlackWolfZ/microfat/internal/sbom"
 	"github.com/EpicBlackWolfZ/microfat/internal/testutil"
 	"gopkg.in/yaml.v3"
 
@@ -302,15 +303,9 @@ func verifyReleaseArtifactToolchain(t *testing.T, path string) {
 	rustVersion := microfat.ToolPin("RUST_VERSION")
 	require.NotEmpty(t, rustVersion, "root tool-versions.env must pin RUST_VERSION")
 	for _, name := range slices.Sorted(maps.Keys(inventory.Binaries)) {
-		binInv := inventory.Binaries[name]
-		compiler := binInv.GoVersion
-		t.Logf("%s %s: compiler %s", inventory.ArchiveName, name, compiler)
-		if binInv.Settings["stub_impl"] == "rust" {
-			assert.Equal(t, "rustc"+rustVersion, compiler, "%s %s compiler must match RUST_VERSION", inventory.ArchiveName, name)
-		} else {
-			assert.Equal(t, "go"+goVersion, compiler, "%s %s compiler must match go.mod", inventory.ArchiveName, name)
-		}
+		t.Logf("%s %s: compiler %s", inventory.ArchiveName, name, inventory.Binaries[name].GoVersion)
 	}
+	require.NoError(t, releasecheck.ValidatePinnedToolchains(inventory, goVersion, rustVersion))
 }
 
 func verifyReleaseArtifactBuildInfo(t *testing.T, distDir string) {
@@ -398,6 +393,48 @@ func verifyReleaseSBOMs(t *testing.T, distDir string, hasSBOMTool, releaseTestsR
 		cdxPath := archivePath + ".cyclonedx.json"
 		if err := releasecheck.ValidateCycloneDX(cdxPath, facts, inv); err != nil {
 			t.Errorf("validating CycloneDX SBOM %s: %v", filepath.Base(cdxPath), err)
+		}
+
+		if releasecheck.UsesRustStubs(version) {
+			require.NotEmpty(t, inv.AllCrateDependencies, "archive %s must inventory Rust Cargo crates", archiveName)
+			cdxData, readErr := os.ReadFile(cdxPath)
+			require.NoError(t, readErr)
+			catalog, catErr := sbom.ReadCycloneDX(cdxData)
+			require.NoError(t, catErr)
+			cargoPURLs := map[string]bool{}
+			for _, comp := range catalog.Components {
+				if strings.HasPrefix(comp.PackageURL, "pkg:cargo/") {
+					cargoPURLs[comp.PackageURL] = true
+				}
+			}
+			for _, crate := range inv.AllCrateDependencies {
+				assert.True(t, cargoPURLs["pkg:cargo/"+crate.Name+"@"+crate.Version],
+					"missing Cargo PURL for %s@%s in %s", crate.Name, crate.Version, filepath.Base(cdxPath))
+			}
+			lockedRaw, lockErr := os.ReadFile("../../rust/Cargo.lock")
+			require.NoError(t, lockErr)
+			var curName, curVer string
+			checkLocked := func() {
+				if curName != "" && curVer != "" && !strings.HasPrefix(curName, "microfat-stub-") {
+					gotCrate, ok := inv.AllCrateDependencies[curName]
+					assert.True(t, ok, "missing Cargo.lock crate %s in %s", curName, archiveName)
+					assert.Equal(t, curVer, gotCrate.Version, "Cargo.lock version mismatch for %s", curName)
+				}
+				curName, curVer = "", ""
+			}
+			for line := range strings.SplitSeq(string(lockedRaw), "\n") {
+				trimmed := strings.TrimSpace(line)
+				if trimmed == "[[package]]" {
+					checkLocked()
+					continue
+				}
+				if rest, ok := strings.CutPrefix(trimmed, `name = "`); ok {
+					curName = strings.TrimSuffix(rest, `"`)
+				} else if rest, ok := strings.CutPrefix(trimmed, `version = "`); ok {
+					curVer = strings.TrimSuffix(rest, `"`)
+				}
+			}
+			checkLocked()
 		}
 	}
 	for _, helper := range contract.ExpectedHelpers {

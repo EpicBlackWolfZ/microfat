@@ -15,6 +15,7 @@ import (
 
 	"github.com/EpicBlackWolfZ/microfat"
 	"github.com/EpicBlackWolfZ/microfat/benchmarks/process"
+	"github.com/EpicBlackWolfZ/microfat/internal/releasecheck"
 	"github.com/stretchr/testify/require"
 )
 
@@ -85,7 +86,11 @@ func (f *productFake) cli(spec process.Spec, result *Result) {
 		packed := argument(spec, "-o")
 		item := filepath.Base(filepath.Dir(packed))
 		stub := argument(spec, "--stub")
-		if item == "v2-full-none-dict0" {
+		defaultCase := "v2-full-none-dict0"
+		if releasecheck.UsesRustStubs(f.options.Version) {
+			defaultCase = "v2-minimal-none-dict0"
+		}
+		if item == defaultCase {
 			require.Empty(f.t, stub)
 		} else {
 			require.NotEmpty(f.t, stub)
@@ -96,8 +101,15 @@ func (f *productFake) cli(spec process.Spec, result *Result) {
 		require.Equal(f.t, f.options.Arch, argument(spec, "--arch"))
 		write(f.t, packed, "xxpayload")
 	case inspectCommand:
-		require.True(f.t, strings.HasPrefix(filepath.Base(filepath.Dir(spec.Args[1])), "v2-"))
-		result.Stdout = fmt.Sprintf(`{"version":2,"arch":%q,"variants":[{"offset":2},{"offset":3}]}`, f.options.Arch)
+		dirName := filepath.Base(filepath.Dir(spec.Args[1]))
+		switch {
+		case strings.HasPrefix(dirName, "v3-"):
+			result.Stdout = fmt.Sprintf(`{"version":3,"arch":%q,"variants":[{"offset":2},{"offset":2}]}`, f.options.Arch)
+		case strings.HasPrefix(dirName, "v2-"):
+			result.Stdout = fmt.Sprintf(`{"version":2,"arch":%q,"variants":[{"offset":2},{"offset":3}]}`, f.options.Arch)
+		default:
+			f.t.Fatalf("unexpected inspect case directory: %s", dirName)
+		}
 	case "verify":
 		result.Stdout = `{"valid":true}`
 		if filepath.Base(spec.Args[1]) == "corrupt" {
@@ -174,6 +186,29 @@ func TestCompleteNativeMatrix(t *testing.T) {
 			require.NoError(t, err)
 			require.Equal(t, byte('p')^0xff, corrupt[2])
 			require.Equal(t, byte('a')^0xff, corrupt[3])
+		})
+	}
+}
+
+func TestCompleteNativeMatrixV3RustDefault(t *testing.T) {
+	t.Parallel()
+	for _, arch := range []string{releasecheck.ArchAMD64, releasecheck.ArchARM64} {
+		t.Run(arch, func(t *testing.T) {
+			t.Parallel()
+			options, runner, products, fake := setupFake(t, arch)
+			options.Version = "0.5.0"
+			fake.options.Version = "0.5.0"
+			var progress strings.Builder
+			require.NoError(t, matrix(options, runner, products, &progress))
+			var results []caseResult
+			data, err := os.ReadFile(filepath.Join(options.Output, "results.json"))
+			require.NoError(t, err)
+			require.NoError(t, json.Unmarshal(data, &results))
+			require.Len(t, results, 16)
+			require.Equal(t, 16, strings.Count(progress.String(), "passed"))
+			corrupt, err := os.ReadFile(filepath.Join(options.Output, "v3-minimal-none-dict0", "corrupt"))
+			require.NoError(t, err)
+			require.Equal(t, byte('p')^0xff, corrupt[2], "shared Format v3 block offset must flip once, not cancel")
 		})
 	}
 }

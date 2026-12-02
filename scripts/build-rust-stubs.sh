@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Build static musl Rust launcher stubs for amd64 or arm64 and place them at target paths.
+# Build reproducible static musl Rust launcher stubs for amd64 or arm64 and place them at target paths.
 set -euo pipefail
 IFS=$'\n\t'
 
@@ -29,8 +29,51 @@ if [ -z "${COMMIT_ARG}" ]; then
     COMMIT_ARG="$(git -C "${REPO_ROOT}" rev-parse HEAD 2>/dev/null || echo unknown)"
 fi
 
+if [ -z "${SOURCE_DATE_EPOCH:-}" ]; then
+    SOURCE_DATE_EPOCH="$(git -C "${REPO_ROOT}" log -1 --format=%ct 2>/dev/null || echo 0)"
+fi
+
 export RUSTUP_TOOLCHAIN="${RUST_VERSION}"
+export CARGO_INCREMENTAL=0
+export SOURCE_DATE_EPOCH
 export MICROFAT_BUILD_COMMIT="${COMMIT_ARG}"
+
+ACTUAL_RUSTC="$(rustc --version)"
+case "${ACTUAL_RUSTC}" in
+    "rustc ${RUST_VERSION} "*|"rustc ${RUST_VERSION}-"*) ;;
+    *)
+        printf 'Pinned Rust toolchain rustc %s required, got: %s\n' "${RUST_VERSION}" "${ACTUAL_RUSTC}" >&2
+        exit 1
+        ;;
+esac
+
+CARGO_HOME_DIR="${CARGO_HOME:-${HOME}/.cargo}"
+RUST_SYSROOT="$(rustc --print sysroot)"
+
+# Setting CARGO_ENCODED_RUSTFLAGS overrides rust/.cargo/config.toml target rustflags,
+# so preserve every static musl flag explicitly alongside reproducible path remapping.
+rustflags=(
+    "-C" "linker-flavor=ld.lld"
+    "-C" "target-feature=+crt-static"
+    "-C" "force-unwind-tables=no"
+    "-C" "link-arg=--gc-sections"
+    "-C" "link-arg=--icf=safe"
+    "--remap-path-prefix=${REPO_ROOT}=/microfat"
+    "--remap-path-prefix=${CARGO_HOME_DIR}=/cargo"
+    "--remap-path-prefix=${RUST_SYSROOT}=/rustc/${RUST_VERSION}"
+)
+if [ "${ARCH}" = "amd64" ]; then
+    rustflags=("-C" "relocation-model=static" "${rustflags[@]}")
+fi
+
+CARGO_ENCODED_RUSTFLAGS=""
+for flag in "${rustflags[@]}"; do
+    if [ -n "${CARGO_ENCODED_RUSTFLAGS}" ]; then
+        CARGO_ENCODED_RUSTFLAGS+=$'\x1f'
+    fi
+    CARGO_ENCODED_RUSTFLAGS+="${flag}"
+done
+export CARGO_ENCODED_RUSTFLAGS
 
 (
     cd -- "${REPO_ROOT}/rust"
@@ -42,3 +85,4 @@ mkdir -p -- "$(dirname -- "${FULL_OUT}")" "$(dirname -- "${MINIMAL_OUT}")"
 cp -- "${RELEASE_DIR}/microfat-stub-full" "${FULL_OUT}"
 cp -- "${RELEASE_DIR}/microfat-stub-minimal" "${MINIMAL_OUT}"
 chmod 0755 -- "${FULL_OUT}" "${MINIMAL_OUT}"
+touch -d "@${SOURCE_DATE_EPOCH}" -- "${FULL_OUT}" "${MINIMAL_OUT}"

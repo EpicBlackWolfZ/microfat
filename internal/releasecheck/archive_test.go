@@ -20,7 +20,9 @@ import (
 
 	"github.com/EpicBlackWolfZ/microfat/internal/codec"
 	"github.com/EpicBlackWolfZ/microfat/internal/format"
+	"github.com/EpicBlackWolfZ/microfat/internal/pack"
 	"github.com/EpicBlackWolfZ/microfat/internal/releasecheck"
+	"github.com/EpicBlackWolfZ/microfat/internal/testutil"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -29,6 +31,10 @@ const (
 	testReadme        = "README.md"
 	arm64BaselineTier = "v8.0"
 	stubImplRust      = "rust"
+	stubProfileMin    = "minimal"
+	testRustcVer      = "1.100.1"
+	testCrateVer      = "0.1.0"
+	testAMD64Triple   = "x86_64-unknown-linux-musl"
 )
 
 type tarEntry struct {
@@ -994,23 +1000,36 @@ func TestValidateISABuildSettings_DirectUnitTests(t *testing.T) {
 			ELFHeader: &elf.FileHeader{Machine: elf.EM_X86_64},
 			StubProvenance: &format.StubProvenance{
 				StubImpl:     stubImplRust,
-				Profile:      "minimal",
-				TargetTriple: "x86_64-unknown-linux-musl",
+				Profile:      stubProfileMin,
+				RustcVersion: testRustcVer,
+				CrateVersion: testCrateVer,
+				TargetTriple: testAMD64Triple,
 				BaselineTier: "v1",
 			},
 		}
 		require.NoError(t, releasecheck.ValidateRootExecutableISA(releasecheck.ArchAMD64, releasecheck.ReleaseMinStub, validStub))
+		require.NoError(t, releasecheck.ValidateRootExecutableISA(releasecheck.ArchAMD64, releasecheck.ReleaseProjectName, validStub))
 
 		armFull := &releasecheck.ExecutableFacts{
 			ELFHeader: &elf.FileHeader{Machine: elf.EM_AARCH64},
 			StubProvenance: &format.StubProvenance{
 				StubImpl:     stubImplRust,
 				Profile:      "full",
+				RustcVersion: testRustcVer,
+				CrateVersion: testCrateVer,
 				TargetTriple: "aarch64-unknown-linux-musl",
 				BaselineTier: arm64BaselineTier,
 			},
 		}
 		require.NoError(t, releasecheck.ValidateRootExecutableISA(releasecheck.ArchARM64, releasecheck.ReleaseFullStub, armFull))
+
+		dynamicStub := &releasecheck.ExecutableFacts{
+			ELFHeader:      &elf.FileHeader{Machine: elf.EM_X86_64},
+			HasInterp:      true,
+			StubProvenance: validStub.StubProvenance,
+		}
+		require.ErrorContains(t, releasecheck.ValidateRootExecutableISA(releasecheck.ArchAMD64, releasecheck.ReleaseMinStub, dynamicStub),
+			"without PT_INTERP")
 
 		badOSABI := &releasecheck.ExecutableFacts{
 			ELFHeader:      &elf.FileHeader{Machine: elf.EM_X86_64, OSABI: elf.ELFOSABI_FREEBSD},
@@ -1021,7 +1040,7 @@ func TestValidateISABuildSettings_DirectUnitTests(t *testing.T) {
 
 		badImpl := &releasecheck.ExecutableFacts{
 			ELFHeader:      &elf.FileHeader{Machine: elf.EM_X86_64},
-			StubProvenance: &format.StubProvenance{StubImpl: "c", Profile: "minimal"},
+			StubProvenance: &format.StubProvenance{StubImpl: "c", Profile: stubProfileMin},
 		}
 		require.ErrorContains(t, releasecheck.ValidateRootExecutableISA(releasecheck.ArchAMD64, releasecheck.ReleaseMinStub, badImpl),
 			"unexpected stub implementation")
@@ -1029,7 +1048,8 @@ func TestValidateISABuildSettings_DirectUnitTests(t *testing.T) {
 		badTriple := &releasecheck.ExecutableFacts{
 			ELFHeader: &elf.FileHeader{Machine: elf.EM_X86_64},
 			StubProvenance: &format.StubProvenance{
-				StubImpl: stubImplRust, Profile: "minimal", TargetTriple: "aarch64-unknown-linux-musl", BaselineTier: "v1",
+				StubImpl: stubImplRust, Profile: stubProfileMin, RustcVersion: testRustcVer, CrateVersion: testCrateVer,
+				TargetTriple: "aarch64-unknown-linux-musl", BaselineTier: "v1",
 			},
 		}
 		require.ErrorContains(t, releasecheck.ValidateRootExecutableISA(releasecheck.ArchAMD64, releasecheck.ReleaseMinStub, badTriple),
@@ -1038,22 +1058,129 @@ func TestValidateISABuildSettings_DirectUnitTests(t *testing.T) {
 		badTier := &releasecheck.ExecutableFacts{
 			ELFHeader: &elf.FileHeader{Machine: elf.EM_X86_64},
 			StubProvenance: &format.StubProvenance{
-				StubImpl: stubImplRust, Profile: "minimal", TargetTriple: "x86_64-unknown-linux-musl", BaselineTier: "v3",
+				StubImpl: stubImplRust, Profile: stubProfileMin, RustcVersion: testRustcVer, CrateVersion: testCrateVer,
+				TargetTriple: testAMD64Triple, BaselineTier: "v3",
 			},
 		}
 		require.ErrorContains(t, releasecheck.ValidateRootExecutableISA(releasecheck.ArchAMD64, releasecheck.ReleaseMinStub, badTier),
 			"baseline tier mismatch")
+
+		badRustc := &releasecheck.ExecutableFacts{
+			ELFHeader: &elf.FileHeader{Machine: elf.EM_X86_64},
+			StubProvenance: &format.StubProvenance{
+				StubImpl: stubImplRust, Profile: stubProfileMin, RustcVersion: "unknown", CrateVersion: testCrateVer,
+				TargetTriple: testAMD64Triple, BaselineTier: "v1",
+			},
+		}
+		require.ErrorContains(t, releasecheck.ValidateRootExecutableISA(releasecheck.ArchAMD64, releasecheck.ReleaseMinStub, badRustc),
+			"invalid rustc version")
+
+		badCrate := &releasecheck.ExecutableFacts{
+			ELFHeader: &elf.FileHeader{Machine: elf.EM_X86_64},
+			StubProvenance: &format.StubProvenance{
+				StubImpl: stubImplRust, Profile: stubProfileMin, RustcVersion: testRustcVer, CrateVersion: "",
+				TargetTriple: testAMD64Triple, BaselineTier: "v1",
+			},
+		}
+		require.ErrorContains(t, releasecheck.ValidateRootExecutableISA(releasecheck.ArchAMD64, releasecheck.ReleaseMinStub, badCrate),
+			"invalid crate version")
+
+		badCLIProfile := &releasecheck.ExecutableFacts{
+			ELFHeader: &elf.FileHeader{Machine: elf.EM_X86_64},
+			StubProvenance: &format.StubProvenance{
+				StubImpl: stubImplRust, Profile: "custom", RustcVersion: testRustcVer, CrateVersion: testCrateVer,
+				TargetTriple: testAMD64Triple, BaselineTier: "v1",
+			},
+		}
+		require.ErrorContains(t, releasecheck.ValidateRootExecutableISA(releasecheck.ArchAMD64, releasecheck.ReleaseProjectName, badCLIProfile),
+			"expected full or minimal")
 
 		require.ErrorContains(t, releasecheck.ValidateRootExecutableISA(releasecheck.ArchAMD64, releasecheck.ReleaseFullStub, validStub),
 			"profile mismatch: expected full")
 		badFullProfile := &releasecheck.ExecutableFacts{
 			ELFHeader: &elf.FileHeader{Machine: elf.EM_AARCH64},
 			StubProvenance: &format.StubProvenance{
-				StubImpl: stubImplRust, Profile: "full", TargetTriple: "aarch64-unknown-linux-musl", BaselineTier: arm64BaselineTier,
+				StubImpl: stubImplRust, Profile: "full", RustcVersion: testRustcVer, CrateVersion: testCrateVer,
+				TargetTriple: "aarch64-unknown-linux-musl", BaselineTier: arm64BaselineTier,
 			},
 		}
 		require.ErrorContains(t, releasecheck.ValidateRootExecutableISA(releasecheck.ArchARM64, releasecheck.ReleaseMinStub, badFullProfile),
 			"profile mismatch: expected minimal")
+	})
+
+	t.Run("V050RequiresRustStubsAndSupportsFormatV3", func(t *testing.T) {
+		t.Parallel()
+		v050Contract, err := releasecheck.NewReleaseContract("0.5.0")
+		require.NoError(t, err)
+
+		// Historical Go stubs must be rejected for v0.5.0+ archives.
+		goEntries := createStandardValidEntries(t, releasecheck.ArchAMD64, v050Contract)
+		goArchive := filepath.Join(t.TempDir(), v050Contract.ExpectedArchives[releasecheck.ArchAMD64])
+		createOrderedTarGz(t, goArchive, goEntries)
+		_, err = releasecheck.ValidateArchive(goArchive, releasecheck.ArchAMD64, v050Contract)
+		require.ErrorContains(t, err, "must use a Rust musl stub")
+
+		// Real Rust stubs + Format v3 fat binary must validate cleanly for v0.5.0+.
+		repoRoot := testutil.RepoRoot(t)
+		fullStubPath := filepath.Join(t.TempDir(), releasecheck.ReleaseFullStub)
+		minStubPath := filepath.Join(t.TempDir(), releasecheck.ReleaseMinStub)
+		require.NoError(t, testutil.BuildRustStub(repoRoot, releasecheck.ArchAMD64, "full", fullStubPath))
+		require.NoError(t, testutil.BuildRustStub(repoRoot, releasecheck.ArchAMD64, stubProfileMin, minStubPath))
+
+		fullBytes, err := os.ReadFile(fullStubPath)
+		require.NoError(t, err)
+		minBytes, err := os.ReadFile(minStubPath)
+		require.NoError(t, err)
+
+		opts := pack.DefaultOptions()
+		opts.FormatVersion = format.FormatVersion3
+		opts.StubPath = fullStubPath
+		opts.TargetArch = releasecheck.ArchAMD64
+		opts.AppName = releasecheck.ReleaseProjectName
+		opts.Compression = "zstd:fastest"
+		opts.OutputPath = filepath.Join(t.TempDir(), "microfat-v3")
+		variantDir := t.TempDir()
+		for _, tier := range v050Contract.ExpectedTiers[releasecheck.ArchAMD64] {
+			p := filepath.Join(variantDir, "v-"+tier)
+			require.NoError(t, os.WriteFile(p, getCompiledTestBinary(t, releasecheck.ArchAMD64, tier), 0o755))
+			opts.Variants[tier] = p
+		}
+		_, err = pack.Pack(opts)
+		require.NoError(t, err)
+		fatV3Bytes, err := os.ReadFile(opts.OutputPath)
+		require.NoError(t, err)
+
+		rustArchive := filepath.Join(t.TempDir(), v050Contract.ExpectedArchives[releasecheck.ArchAMD64])
+		createOrderedTarGz(t, rustArchive, []tarEntry{
+			{Name: releasecheck.ReleaseProjectName, Data: fatV3Bytes, Mode: 0o755},
+			{Name: releasecheck.ReleaseFullStub, Data: fullBytes, Mode: 0o755},
+			{Name: releasecheck.ReleaseMinStub, Data: minBytes, Mode: 0o755},
+			{Name: testReadme, Data: []byte("ok"), Mode: 0o644},
+		})
+		facts, err := releasecheck.ValidateArchive(rustArchive, releasecheck.ArchAMD64, v050Contract)
+		require.NoError(t, err)
+		t.Cleanup(func() { _ = facts.Cleanup() })
+		assert.False(t, facts.Executables[releasecheck.ReleaseFullStub].HasInterp)
+		assert.NotEmpty(t, facts.Executables[releasecheck.ReleaseFullStub].StubProvenance.Dependencies)
+		assert.Len(t, facts.EmbeddedVariants, len(v050Contract.ExpectedTiers[releasecheck.ArchAMD64]))
+
+		// Dynamically linked stub (with PT_INTERP) must be rejected by ValidateArchive.
+		dynEntries := createStandardValidEntries(t, releasecheck.ArchAMD64, v050Contract)
+		dynStub := minimalDynamicStubELF(t)
+		for i := range dynEntries {
+			switch dynEntries[i].Name {
+			case releasecheck.ReleaseFullStub:
+				dynEntries[i].Data = dynStub
+			case releasecheck.ReleaseMinStub:
+				dynEntries[i].Data = minBytes
+			case releasecheck.ReleaseProjectName:
+				dynEntries[i].Data = fatV3Bytes
+			}
+		}
+		dynArchive := filepath.Join(t.TempDir(), v050Contract.ExpectedArchives[releasecheck.ArchAMD64])
+		createOrderedTarGz(t, dynArchive, dynEntries)
+		_, err = releasecheck.ValidateArchive(dynArchive, releasecheck.ArchAMD64, v050Contract)
+		require.ErrorContains(t, err, "without PT_INTERP")
 	})
 
 	t.Run("EmbeddedVariant_EdgeCases", func(t *testing.T) {
@@ -1096,4 +1223,44 @@ func TestValidateISABuildSettings_DirectUnitTests(t *testing.T) {
 		require.Error(t, err)
 		assert.Contains(t, err.Error(), "missing required GOARM64 setting (expected v8.2)")
 	})
+}
+
+func minimalDynamicStubELF(t *testing.T) []byte {
+	t.Helper()
+	const elfHdrSize, phdrSize, noteOffset = 64, 56, 64 + 2*56
+	noteDesc := "stub_impl=rust\nprofile=full\nrustc_version=" + testRustcVer +
+		"\ntarget_triple=" + testAMD64Triple + "\nbaseline_tier=v1\ncrate_version=" + testCrateVer + "\n"
+	namePadded := 12 // len("MICROFAT\x00") = 9 aligned up to 4
+	descPadded := (len(noteDesc) + 3) &^ 3
+	noteSize := 12 + namePadded + descPadded
+
+	buf := make([]byte, noteOffset+noteSize)
+	copy(buf[0:4], elf.ELFMAG)
+	buf[elf.EI_CLASS] = byte(elf.ELFCLASS64)
+	buf[elf.EI_DATA] = byte(elf.ELFDATA2LSB)
+	buf[elf.EI_VERSION] = byte(elf.EV_CURRENT)
+	binary.LittleEndian.PutUint16(buf[16:18], uint16(elf.ET_EXEC))
+	binary.LittleEndian.PutUint16(buf[18:20], uint16(elf.EM_X86_64))
+	binary.LittleEndian.PutUint32(buf[20:24], uint32(elf.EV_CURRENT))
+	binary.LittleEndian.PutUint64(buf[32:40], elfHdrSize)
+	binary.LittleEndian.PutUint16(buf[52:54], elfHdrSize)
+	binary.LittleEndian.PutUint16(buf[54:56], phdrSize)
+	binary.LittleEndian.PutUint16(buf[56:58], 2)
+
+	// Phdr 0: PT_INTERP
+	binary.LittleEndian.PutUint32(buf[elfHdrSize:elfHdrSize+4], uint32(elf.PT_INTERP))
+	// Phdr 1: PT_NOTE
+	p1 := elfHdrSize + phdrSize
+	binary.LittleEndian.PutUint32(buf[p1:p1+4], uint32(elf.PT_NOTE))
+	binary.LittleEndian.PutUint64(buf[p1+8:p1+16], noteOffset)
+	binary.LittleEndian.PutUint64(buf[p1+32:p1+40], uint64(noteSize))
+	binary.LittleEndian.PutUint64(buf[p1+40:p1+48], uint64(noteSize))
+
+	// Note payload
+	binary.LittleEndian.PutUint32(buf[noteOffset:noteOffset+4], 9)
+	binary.LittleEndian.PutUint32(buf[noteOffset+4:noteOffset+8], uint32(len(noteDesc)))
+	binary.LittleEndian.PutUint32(buf[noteOffset+8:noteOffset+12], format.MicrofatStubNoteType)
+	copy(buf[noteOffset+12:noteOffset+21], "MICROFAT\x00")
+	copy(buf[noteOffset+12+namePadded:], noteDesc)
+	return buf
 }

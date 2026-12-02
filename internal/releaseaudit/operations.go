@@ -111,10 +111,15 @@ func rejectCorruption(runner Runner, cli, packed string, index packedIndex, outp
 	if len(index.Variants) == 0 {
 		return errors.New("packed index has no variants to corrupt")
 	}
+	flipped := make(map[int64]bool, len(index.Variants))
 	for _, variant := range index.Variants {
 		if variant.Offset < 0 || variant.Offset >= int64(len(damaged)) {
 			return errors.New("invalid variant offset")
 		}
+		if flipped[variant.Offset] {
+			continue
+		}
+		flipped[variant.Offset] = true
 		damaged[variant.Offset] ^= 0xFF
 	}
 	corrupt := filepath.Join(output, "corrupt")

@@ -11,10 +11,13 @@ import (
 
 	"github.com/EpicBlackWolfZ/microfat/internal/format"
 	"github.com/EpicBlackWolfZ/microfat/internal/install"
+	"github.com/EpicBlackWolfZ/microfat/internal/pack"
+	"github.com/EpicBlackWolfZ/microfat/internal/testutil"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
 
+const fixtureAMD64 = "amd64"
 const fixtureSymlink = "symlink"
 const fixtureHardlink = "hardlink"
 
@@ -131,4 +134,62 @@ func TestArchiveBoundsAndPadding(t *testing.T) {
 	assert.DirExists(t, dir)
 	_, err = extract(filepath.Join(t.TempDir(), "missing"), t.TempDir(), "amd64")
 	require.Error(t, err)
+}
+
+func TestArchiveAcceptsRustStubsAndFormatV3(t *testing.T) {
+	t.Parallel()
+	repoRoot := testutil.RepoRoot(t)
+	for _, arch := range []string{fixtureAMD64, fixtureARM64} {
+		t.Run(arch, func(t *testing.T) {
+			t.Parallel()
+			fullStubPath := filepath.Join(t.TempDir(), "microfat-stub")
+			minStubPath := filepath.Join(t.TempDir(), "microfat-stub-minimal")
+			require.NoError(t, testutil.BuildRustStub(repoRoot, arch, "full", fullStubPath))
+			require.NoError(t, testutil.BuildRustStub(repoRoot, arch, "minimal", minStubPath))
+
+			tier := "v1"
+			if arch == fixtureARM64 {
+				tier = "v8.0"
+			}
+			opts := pack.DefaultOptions()
+			opts.FormatVersion = format.FormatVersion3
+			opts.StubPath = minStubPath
+			opts.TargetArch = arch
+			opts.AppName = install.Products()[0]
+			opts.Compression = "zstd:fastest"
+			opts.OutputPath = filepath.Join(t.TempDir(), install.Products()[0])
+			opts.Variants[tier] = minStubPath
+			_, err := pack.Pack(opts)
+			require.NoError(t, err)
+
+			fatBytes, err := os.ReadFile(opts.OutputPath)
+			require.NoError(t, err)
+			fullBytes, err := os.ReadFile(fullStubPath)
+			require.NoError(t, err)
+			minBytes, err := os.ReadFile(minStubPath)
+			require.NoError(t, err)
+
+			archivePath := filepath.Join(t.TempDir(), "microfat_0.5.0_linux_"+arch+".tar.gz")
+			archiveData := archiveFixture(t, arch, func(header *tar.Header, data []byte) (*tar.Header, []byte) {
+				switch header.Name {
+				case install.Products()[0]:
+					header.Size = int64(len(fatBytes))
+					return header, fatBytes
+				case "microfat-stub":
+					header.Size = int64(len(fullBytes))
+					return header, fullBytes
+				case "microfat-stub-minimal":
+					header.Size = int64(len(minBytes))
+					return header, minBytes
+				default:
+					return header, data
+				}
+			})
+			require.NoError(t, os.WriteFile(archivePath, archiveData, fileMode))
+
+			files, err := extract(archivePath, t.TempDir(), arch)
+			require.NoError(t, err)
+			require.Len(t, files, 3)
+		})
+	}
 }

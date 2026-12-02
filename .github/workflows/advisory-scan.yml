@@ -15,7 +15,7 @@ permissions:
 
 jobs:
   scan:
-    name: Go source and published binaries
+    name: Go and Rust source and published binaries
     runs-on: ubuntu-latest
     timeout-minutes: 15
     env:
@@ -35,7 +35,12 @@ jobs:
         env:
           GOVULNCHECK_VERSION: ${{ steps.toolchain.outputs.govulncheck }}
         run: go install "golang.org/x/vuln/cmd/govulncheck@${GOVULNCHECK_VERSION}"
-      - name: Fetch current Go advisory database
+      - name: Install pinned cargo-audit
+        run: |
+          mkdir -p "$RUNNER_TEMP/microfat-tools"
+          bash scripts/install-rust-tools.sh "$RUNNER_TEMP/microfat-tools" cargo-audit
+          echo "$RUNNER_TEMP/microfat-tools" >> "$GITHUB_PATH"
+      - name: Fetch current Go and RustSec advisory databases
         id: database
         run: bash scripts/advisory-scan.sh database
       - name: Scan source modules
@@ -62,6 +67,9 @@ jobs:
             .work/advisory-scan/release.json
             .work/advisory-scan/source.txt
             .work/advisory-scan/vulndb.sha256
+            .work/advisory-scan/rustsec-db.sha
             .work/advisory-scan/vulndb/index/db.json
             .work/advisory-scan/prepared/commands.jsonl
             .work/advisory-scan/prepared/verification.json
+            .work/advisory-scan/prepared/advisory-manifest.json
+            .work/advisory-scan/prepared/*.lock

@@ -218,7 +218,7 @@ func (b brewFixture) verifyPlatforms() {
 	}
 }
 
-func (b brewFixture) verify(hashes map[string]string, ownership bool) {
+func (b brewFixture) verify(hashes map[string]string, ownership, checkV3 bool) {
 	b.t.Helper()
 	var physical string
 	for name, expected := range hashes {
@@ -256,6 +256,21 @@ func (b brewFixture) verify(hashes map[string]string, ownership bool) {
 			m.command(true, cli, "pack", "--arch", runtime.GOARCH, "--stub-profile", profile,
 				"--name", "brew-fixture", "-v", updateTier()+"="+goldenVariantBins[updateTier()], "-o", packed)
 			m.command(true, packed)
+			if checkV3 {
+				packedV3 := filepath.Join(b.root, "packed-"+mode+"-"+profile+"-v3")
+				m.command(true, cli, "pack", "--format-version", "3", "--arch", runtime.GOARCH, "--stub-profile", profile,
+					"--name", "brew-fixture", "-v", updateTier()+"="+goldenVariantBins[updateTier()], "-o", packedV3)
+				m.command(true, cli, "verify", "--json", packedV3)
+				m.command(true, packedV3)
+			}
+		}
+		if checkV3 {
+			packedDefault := filepath.Join(b.root, "packed-"+mode+"-default-v3")
+			m.command(true, cli, "pack", "--format-version", "3", "--arch", runtime.GOARCH,
+				"--name", "brew-fixture", "-v", updateTier()+"="+goldenVariantBins[updateTier()], "-o", packedDefault)
+			m.command(true, packedDefault)
+			refusal := m.command(false, packedDefault, "--microfat:help")
+			assert.Contains(b.t, refusal, "disabled in minimal launcher stub profile")
 		}
 		if ownership {
 			var result struct {
@@ -288,20 +303,20 @@ func TestHomebrewQualification(t *testing.T) {
 	b.command(true, b.brew, "style", "--cask", brewTestCask)
 	b.verifyPlatforms()
 	b.command(true, b.brew, "install", "--cask", brewTestCask)
-	b.verify(hashes, true)
+	b.verify(hashes, true, true)
 	b.command(true, b.brew, "reinstall", "--cask", brewTestCask)
-	b.verify(hashes, true)
+	b.verify(hashes, true, true)
 	files[releasecheck.ReleaseProjectName] = launchers[launcherMinimalProfile]
 	upgraded := filepath.Join(b.root, "upgrade.tar.gz")
 	upgradedHashes := brewArchive(t, upgraded, files)
 	b.recipe("0.3.1", upgraded, true)
 	b.refresh()
 	b.command(false, b.brew, "upgrade", "--cask", brewTestCask)
-	b.verify(hashes, true)
+	b.verify(hashes, true, true)
 	b.recipe("0.3.1", upgraded, false)
 	b.refresh()
 	b.command(true, b.brew, "upgrade", "--cask", brewTestCask)
-	b.verify(upgradedHashes, true)
+	b.verify(upgradedHashes, true, true)
 	if dist := brewInput("MICROFAT_HOMEBREW_DIST"); dist != "" {
 		version, err := releasecheck.DeriveVersion(dist, "")
 		require.NoError(t, err)
@@ -318,7 +333,7 @@ func TestHomebrewQualification(t *testing.T) {
 		b.recipe("0.3.2", name, false)
 		b.refresh()
 		b.command(true, b.brew, "upgrade", "--cask", brewTestCask)
-		b.verify(snapshotHashes, false)
+		b.verify(snapshotHashes, false, true)
 	}
 	if candidate := brewInput("MICROFAT_HOMEBREW_CASK"); candidate != "" {
 		require.NoError(t, homebrew.Check(t.Context(), candidate))
@@ -335,7 +350,7 @@ func TestHomebrewQualification(t *testing.T) {
 		prepared := filepath.Join(b.root, "published")
 		evidence, err := homebrew.Prepare(t.Context(), "v"+version, prepared)
 		require.NoError(t, err)
-		b.verify(evidence.Products[runtime.GOARCH], true)
+		b.verify(evidence.Products[runtime.GOARCH], true, releasecheck.UsesFormatV3(version))
 	}
 	sentinel := filepath.Join(b.prefix, "bin", "unrelated")
 	require.NoError(t, os.WriteFile(sentinel, []byte("keep"), 0o600))

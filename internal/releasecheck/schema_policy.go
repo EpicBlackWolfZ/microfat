@@ -19,6 +19,18 @@ func UsesInstallerHelper(version string) bool {
 	return versionAtLeast(version, firstInstallerMinor, 0)
 }
 
+// UsesRustStubs selects v0.5.0+ archives, where outer launcher stubs are Rust musl binaries.
+// Unknown versions fail closed to the Rust stub contract.
+func UsesRustStubs(version string) bool {
+	const firstRustStubMinor = 5
+	return versionAtLeast(version, firstRustStubMinor, 0)
+}
+
+// UsesFormatV3 selects v0.5.0+ release audit matrices supporting Format v3 containers.
+func UsesFormatV3(version string) bool {
+	return UsesRustStubs(version)
+}
+
 func versionAtLeast(version string, minor, patch int) bool {
 	const versionParts = 3
 	base, _, _ := strings.Cut(strings.TrimPrefix(version, "v"), "-")

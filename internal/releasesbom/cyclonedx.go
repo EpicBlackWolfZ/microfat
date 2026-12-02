@@ -108,7 +108,7 @@ func metadata(meta Metadata, root cdx.Component) *cdx.Metadata {
 	return &cdx.Metadata{Timestamp: meta.Created.UTC().Format(time.RFC3339), Component: &root,
 		Tools: &cdx.ToolsChoice{Components: &tools},
 		Properties: properties("microfat:generator:commit", meta.Commit,
-			"microfat:inventory:source", "verified release artifact bytes and Go build information"),
+			"microfat:inventory:source", "verified release artifact bytes, Go build information, and Rust stub provenance"),
 	}
 }
 
@@ -185,9 +185,36 @@ func (b *cdxBuilder) binary(id, name, digest string) (cdx.Component, error) {
 		b.modules[dep.BOMRef] = dep
 		refs = append(refs, dep.BOMRef)
 	}
+	for _, crateName := range sortedKeys(inv.CrateDependencies) {
+		crate := crateComponent(inv.CrateDependencies[crateName])
+		b.modules[crate.BOMRef] = crate
+		refs = append(refs, crate.BOMRef)
+	}
 	slices.Sort(refs)
 	b.dependencies = append(b.dependencies, cdx.Dependency{Ref: component.BOMRef, Dependencies: &refs})
 	return component, nil
+}
+
+func crateComponent(dep releasecheck.CrateDep) cdx.Component {
+	coordinate, _ := json.Marshal(dep)
+	digest := sha256.Sum256(coordinate)
+	component := cdx.Component{
+		Type:    cdx.ComponentTypeLibrary,
+		BOMRef:  "crate-" + hex.EncodeToString(digest[:]),
+		Name:    dep.Name,
+		Version: dep.Version,
+		Properties: properties(
+			"microfat:component_type", "library",
+			"microfat:ecosystem", "cargo",
+			"microfat:crate:name", dep.Name,
+			"microfat:crate:version", dep.Version,
+			"microfat:license_status", "not available in Rust stub provenance",
+		),
+	}
+	if dep.Name != "" && dep.Version != "" {
+		component.PackageURL = "pkg:cargo/" + url.PathEscape(dep.Name) + "@" + url.PathEscape(dep.Version)
+	}
+	return component
 }
 
 func moduleComponent(dep releasecheck.ModuleDep) cdx.Component {

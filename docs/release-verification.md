@@ -106,15 +106,19 @@ memfd and cache mode. Historical v0.2.x CLIs have no updater command. See the
 ## Scheduled Go advisory scans
 
 The [Advisory Scan workflow](../.github/workflows/advisory-scan.yml) runs daily at 06:23 UTC and
-supports manual dispatch. It uses the pinned Go toolchain and `govulncheck` to scan the root module
-and both runtimeinfo example modules. It resolves the latest stable release once, authenticates its
-signed checksums through the published release audit, and scans the Linux amd64 and arm64 CLIs,
-embedded CLI tier payloads, full and minimal launchers, and installer helpers without executing them.
+supports manual dispatch. It uses the pinned Go toolchain (`govulncheck`) and pinned `cargo-audit`
+to scan the root Go module, both runtimeinfo example modules, and `rust/Cargo.lock`. It resolves
+the latest stable release once, authenticates its signed checksums through the published release
+audit, and writes [`advisory-manifest.json`](../internal/releaseaudit/advisory.go) separating
+Go ELFs (CLI tier payloads, `microfat-install`, and historical `< v0.5.0` stubs) from `v0.5.0+`
+static musl Rust outer stubs (`microfat`, `microfat-stub`, `microfat-stub-minimal`) plus
+`published-rust.lock` without executing any product binary.
 
-All scans use the same fresh Go vulnerability database snapshot. The job summary records its
-timestamp and digest, the source commit, release tag and source SHA, compiler versions, advisory
-IDs, reported fixes and verification errors. Source-mode logs include call traces. Binary mode
-reports symbol observations, or may use module-level precision when symbol information is unavailable.
+Go scans use the same fresh Go vulnerability database snapshot, while RustSec scans use a frozen
+copy of the RustSec advisory database committed at `rustsec-db.sha`. The job summary records both
+database snapshots, the source commit, release tag and source SHA, compiler/toolchain versions,
+advisory IDs, reported fixes and verification errors. Go source-mode logs include call traces; binary
+mode reports symbol observations, or may use module-level precision when symbol information is unavailable.
 It cannot establish application reachability. Full logs and trust records are retained for 14 days.
 
 The repository maintainer reviews failed scans. Check the result level and reported fix for advisory
