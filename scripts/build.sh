@@ -22,12 +22,12 @@ LDFLAGS="${LDFLAGS:--s -w -X github.com/EpicBlackWolfZ/microfat/internal/version
 mkdir -p "${BIN_DIR}"
 "${GO}" build -ldflags="${LDFLAGS}" -o "${BIN_DIR}/microfat${SUFFIX}" ./cmd/microfat
 
-if [ "${ARCH}" = amd64 ]; then
-    export GOAMD64=v1
-else
-    export GOARM64=v8.0
+SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)"
+COMMIT_META="${COMMIT:-}"
+if [ -z "${COMMIT_META}" ] || [ "${COMMIT_META}" = "none" ]; then
+    COMMIT_META="$(git rev-parse HEAD 2>/dev/null || echo unknown)"
 fi
-"${GO}" build -ldflags="${LDFLAGS}" -o "${BIN_DIR}/microfat-stub${SUFFIX}" ./cmd/microfat-stub
-"${GO}" build -tags minimal -ldflags="${LDFLAGS}" -o "${BIN_DIR}/microfat-stub-minimal${SUFFIX}" ./cmd/microfat-stub
+bash "${SCRIPT_DIR}/build-rust-stubs.sh" \
+    "${ARCH}" "${BIN_DIR}/microfat-stub${SUFFIX}" "${BIN_DIR}/microfat-stub-minimal${SUFFIX}" "${COMMIT_META}"
 CGO_ENABLED=0 "${GO}" build -ldflags="${LDFLAGS}" -o "${BIN_DIR}/microfat-install${SUFFIX}" ./cmd/microfat-install
-printf 'Built %s CLI, full/minimal launchers and native installer helper in %s\n' "${ARCH}" "${BIN_DIR}"
+printf 'Built %s CLI, Rust full/minimal launchers and native installer helper in %s\n' "${ARCH}" "${BIN_DIR}"

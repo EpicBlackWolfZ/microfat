@@ -26,14 +26,14 @@ use crate::extract::{
     check_extraction_budget, format_err_msg, load_verified_dict, v3_format_err_msg, DispatchVariant,
 };
 use crate::io::{
-    argv_bytes, fstat_fd, getenv_bytes, open_cstr_readonly, read_range, readlink_proc_self_exe,
-    write_stderr, ByteCow, CacheError, MappedFile,
+    argv_bytes, fstat_fd, getenv_bytes, last_errno, open_cstr_readonly, read_range,
+    readlink_proc_self_exe, write_stderr, ByteCow, CacheError, MappedFile,
 };
 use crate::memfd::{create_sealable_memfd, exec_verified_fd, seal_verified_memfd};
 use crate::privilege::check_unprivileged;
 use crate::sha256_hw::FastSha256;
 use crate::telemetry::{
-    emit_dispatch_telemetry, fatal, fatal_pair, monotonic_ns, resolve_diag_mode,
+    emit_dispatch_telemetry, fatal, fatal_pair, fatal_stage_errno, monotonic_ns, resolve_diag_mode,
 };
 use crate::v3_extract::{
     extract_source_to_fd, load_verified_v3_dict, plan_v3_extraction, ExtractionSource,
@@ -431,8 +431,8 @@ pub unsafe fn exec_selected_binary(input: DispatchExecInput<'_>) -> ! {
             DispatchAction::TryMemfd => fatal("unreachable cache dispatch action"),
         };
         let env_lines = prepare_dispatch_env(&dispatch_ctx, b"cache", cold_extract, decomp_ns);
-        let _err = exec_verified_fd(target_fd, argc, argv, &env_lines);
-        fatal("execve cached descriptor failed");
+        let err = exec_verified_fd(target_fd, argc, argv, &env_lines);
+        fatal_stage_errno("cache_exec", "cache execve failed", err);
     }
 
     let mut warm_hit_exec_failed = false;
@@ -463,7 +463,7 @@ pub unsafe fn exec_selected_binary(input: DispatchExecInput<'_>) -> ! {
         dict_bytes.as_ref().map(ByteCow::as_slice),
     );
     let memfd_res = create_sealable_memfd(summary.uncompressed_size);
-    let memfd_failed = match memfd_res {
+    let (memfd_failed, memfd_err_stage, memfd_errno) = match memfd_res {
         Ok(memfd) => {
             let ds = if diag_mode != DiagMode::Off {
                 monotonic_ns()
@@ -479,14 +479,14 @@ pub unsafe fn exec_selected_binary(input: DispatchExecInput<'_>) -> ! {
                 0
             };
             if !seal_verified_memfd(&memfd, true, true) {
-                true
+                (true, "memfd_seal", last_errno())
             } else {
                 let env_lines = prepare_dispatch_env(&dispatch_ctx, b"memfd", true, decomp_ns);
-                let _exec_err = exec_verified_fd(memfd, argc, argv, &env_lines);
-                true
+                let exec_err = exec_verified_fd(memfd, argc, argv, &env_lines);
+                (true, "memfd_exec", exec_err)
             }
         }
-        Err(_) => true,
+        Err(err) => (true, "memfd_create", err),
     };
 
     let next_action = auto_dispatch_step(
@@ -527,9 +527,17 @@ pub unsafe fn exec_selected_binary(input: DispatchExecInput<'_>) -> ! {
         };
         let env_lines = prepare_dispatch_env(&dispatch_ctx, b"cache", true, decomp_ns);
         drop(dict_bytes);
-        let _err = exec_verified_fd(cached_fd, argc, argv, &env_lines);
-        fatal("cache fallback execve failed");
+        let err = exec_verified_fd(cached_fd, argc, argv, &env_lines);
+        fatal_stage_errno("cache_exec", "cache fallback execve failed", err);
     }
 
-    fatal("execve memfd failed");
+    match memfd_err_stage {
+        "memfd_exec" => fatal_stage_errno(
+            "memfd_exec",
+            "execve failed on /proc/self/fd/memfd",
+            memfd_errno,
+        ),
+        "memfd_seal" => fatal_stage_errno("memfd_seal", "sealing memfd failed", memfd_errno),
+        _ => fatal_stage_errno("memfd_create", "memfd_create failed", memfd_errno),
+    }
 }

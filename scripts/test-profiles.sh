@@ -14,8 +14,6 @@ if [[ "${1:-test}" == coverage-unit ]]; then
     # Keep the full production statement universe while staging black-box tests later.
     test_packages=(. ./cmd/... ./internal/... ./runtimeinit/... ./runtimeinfo/... ./benchmarks/... ./tests/e2e/testdata/mount_runner)
 fi
-# Only cmd/microfat-stub declares minimal/!minimal build constraints (verified by internal/cigate).
-minimal_packages=(./cmd/microfat-stub)
 run_tests() {
     local profile="${1}"
     shift
@@ -32,13 +30,9 @@ run_tests() {
 }
 if [[ "${1:-test}" == coverage || "${1:-test}" == coverage-unit ]]; then
     "${GO}" test ./internal/coveragegate ./internal/cmd/coverage
-    # Source blocks shared between profiles are counted once by the Go merger.
     run_tests default -race -covermode=atomic -coverprofile="${TEST_ARTIFACT_DIR}/default.out" \
         -coverpkg=.,./cmd/...,./internal/...,./runtimeinit/...,./runtimeinfo/...,./benchmarks/... "${test_packages[@]}"
-    run_tests minimal -race -tags minimal -covermode=atomic -coverprofile="${TEST_ARTIFACT_DIR}/minimal.out" \
-        -coverpkg=./cmd/microfat-stub "${minimal_packages[@]}"
-    "${GO}" run ./internal/cmd/coverage "${COVERAGE_FILE}" "${TEST_ARTIFACT_DIR}/default.out" "${TEST_ARTIFACT_DIR}/minimal.out"
+    "${GO}" run ./internal/cmd/coverage "${COVERAGE_FILE}" "${TEST_ARTIFACT_DIR}/default.out"
 else
     run_tests default -race "${test_packages[@]}"
-    run_tests minimal -race -tags minimal "${minimal_packages[@]}"
 fi

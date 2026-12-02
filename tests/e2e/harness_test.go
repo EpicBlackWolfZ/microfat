@@ -46,7 +46,6 @@ const (
 	goldenAppPkg          string      = "./testdata/golden"
 	seccompRunnerPkg      string      = "./testdata/seccomp_runner"
 	cliPackagePath        string      = "../../cmd/microfat"
-	stubPackagePath       string      = "../../cmd/microfat-stub"
 	exitCodeUnknownError  int         = 1
 	trailerMagicSizeBytes int64       = 8
 	execModeMemfd                     = "memfd"
@@ -64,8 +63,10 @@ type BinaryTrailer struct {
 
 var (
 	e2eRootDir        string
+	e2eRepoRoot       string
 	cliPath           string
 	stubPath          string
+	minimalStubPath   string
 	seccompRunnerPath string
 	goldenVariantBins = make(map[string]string)
 	goldenFatBin      string
@@ -129,11 +130,21 @@ func runSetupAndExecute(m *testing.M) int {
 	currentHostArch = detect.Arch
 	currentHostLevel = detect.Level
 
-	// 3. Compile microfat-stub
+	// 3. Build Rust microfat-stub (full) and microfat-stub-minimal
+	repoRoot, rootErr := filepath.Abs("../..")
+	if rootErr != nil {
+		fmt.Fprintf(os.Stderr, "failed to resolve repo root: %v\n", rootErr)
+		return 1
+	}
+	e2eRepoRoot = repoRoot
 	stubPath = filepath.Join(e2eRootDir, "microfat-stub")
-	stubEnv := []string{envBaselineAMD64, "GOARM64=v8.0"}
-	if err := compileBinary(stubPackagePath, stubPath, stubEnv); err != nil {
-		fmt.Fprintf(os.Stderr, "failed to compile microfat-stub: %v\n", err)
+	if err := testutil.BuildRustStub(e2eRepoRoot, currentHostArch, "full", stubPath); err != nil {
+		fmt.Fprintf(os.Stderr, "failed to build Rust full stub: %v\n", err)
+		return 1
+	}
+	minimalStubPath = filepath.Join(e2eRootDir, "microfat-stub-minimal")
+	if err := testutil.BuildRustStub(e2eRepoRoot, currentHostArch, "minimal", minimalStubPath); err != nil {
+		fmt.Fprintf(os.Stderr, "failed to build Rust minimal stub: %v\n", err)
 		return 1
 	}
 
@@ -200,6 +211,10 @@ func runSetupAndExecute(m *testing.M) int {
 	}
 
 	return m.Run()
+}
+
+func buildStubForArch(arch, profile, outPath string) error {
+	return testutil.BuildRustStub(e2eRepoRoot, arch, profile, outPath)
 }
 
 func compileBinary(pkg, outPath string, extraEnv []string) error {

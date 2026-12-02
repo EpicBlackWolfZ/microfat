@@ -127,10 +127,8 @@ if [[ "${corpus_arch}" == amd64 ]]; then export GOAMD64=v1; else export GOARM64=
   cd -- "${corpus_repo}"
   corpus_go_bounded run -mod=readonly -trimpath -buildvcs=false \
     "./${corpus_generator}" -arch "${corpus_arch}" -output "${corpus_root}"
-  corpus_go_bounded build -mod=readonly -trimpath -buildvcs=false -ldflags='-s -w -buildid=' \
-    -o "${corpus_root}/stub-full" ./cmd/microfat-stub
-  corpus_go_bounded build -mod=readonly -tags minimal -trimpath -buildvcs=false -ldflags='-s -w -buildid=' \
-    -o "${corpus_root}/stub-minimal" ./cmd/microfat-stub
+  bash "${corpus_repo}/scripts/build-rust-stubs.sh" "${corpus_arch}" \
+    "${corpus_root}/stub-full" "${corpus_root}/stub-minimal" "${corpus_revision}"
   corpus_go_bounded build -mod=readonly -trimpath -buildvcs=false -ldflags='-s -w -buildid=' \
     -o "${corpus_root}/microfat" ./cmd/microfat
 )
@@ -139,9 +137,9 @@ for corpus_profile in below at above; do
     corpus_record_variant boundary "${corpus_profile}" "${corpus_level}" "${corpus_root}/boundary-${corpus_profile}"
   done
 done
-for corpus_tool in stub-full stub-minimal microfat; do
-  "${corpus_go}" version -m "${corpus_root}/${corpus_tool}" > "${corpus_root}/${corpus_tool}.buildinfo"
-done
+readelf -n "${corpus_root}/stub-full" > "${corpus_root}/stub-full.buildinfo" 2>/dev/null || true
+readelf -n "${corpus_root}/stub-minimal" > "${corpus_root}/stub-minimal.buildinfo" 2>/dev/null || true
+"${corpus_go}" version -m "${corpus_root}/microfat" > "${corpus_root}/microfat.buildinfo"
 git -C "${corpus_repo}" status --porcelain=v1 --untracked-files=all > "${corpus_root}/source-status-after.txt"
 corpus_final_revision="$(git -C "${corpus_repo}" rev-parse HEAD)"
 if [[ -s "${corpus_root}/source-status-after.txt" || "${corpus_final_revision}" != "${corpus_revision}" ]]; then

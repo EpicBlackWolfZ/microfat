@@ -32,7 +32,7 @@ flowchart TD
         F["microfat prewarm"] --> PrewarmedCache["$XDG_CACHE_HOME/microfat"]
     end
 
-    subgraph RuntimeDispatches ["Runtime Execution (cmd/microfat-stub)"]
+    subgraph RuntimeDispatches ["Runtime Execution (Rust Launcher Stubs)"]
         Fat -->|./fat-executable args...| Dispatch{"Meta-Command or Execution?"}
         Dispatch -->|Standard auto Execution| ExistingCache{"Existing verified cache?"}
         ExistingCache -->|Hit| CachedExec["Execute verified cache descriptor"]
@@ -227,7 +227,7 @@ microfat info bin/myapp
 microfat inspect bin/myapp --json
 ```
 
-JSON output preserves all `Index` fields and adds Format v2/v3 coexistence fields (`container_format`, and for Format v3 `total_block_count`, `unique_block_count`, `deduplicated_block_count`, and `elffilter_version`). The same coexistence fields appear on `verify --json` and `--microfat:info --json`.
+JSON output preserves all `Index` fields and adds coexistence and stub provenance fields (`container_format`, `stub_engine` with values `rust-minimal` | `rust-full` | `go-minimal` | `go-full` | `unknown`, and for Format v3 `total_block_count`, `unique_block_count`, `deduplicated_block_count`, and `elffilter_version`). The same fields appear on `verify --json`, `doctor --json` (reporting the active CLI default stub profile and discovered companion engine), and `--microfat:info --json`.
 
 > [!NOTE]
 > **Format v1 Removed**: Legacy Format v1 JSON manifests were permanently removed in `v0.4.0`. Inspecting, verifying, or launching a Format v1 binary fails closed with an unsupported-version error; re-package using `microfat pack` (Format v2).
@@ -347,7 +347,7 @@ microfat pack --manifest pgo.yaml -o bin/myapp
 | Flag | Shorthand | Type | Default | Description |
 | :--- | :--- | :--- | :--- | :--- |
 | `--stub` | *(none)* | `string` | `""` | Path to launcher stub binary. Takes precedence over automatic discovery; if omitted, evaluates strict precedence: manifest `stub:`, sibling companion stub, then absolute PATH directories matching `--stub-profile`. |
-| `--stub-profile` | *(none)* | `string` | `""` | Launcher stub profile: `full` (default, selects `microfat-stub`) or `minimal` (selects `microfat-stub-minimal`). |
+| `--stub-profile` | *(none)* | `string` | `""` | Launcher stub profile: `minimal` (default, selects `microfat-stub-minimal`) or `full` (selects `microfat-stub`). |
 | `--output` | `-o` | `string` | `""` | Destination output path for the packaged fat executable. |
 | `--name` | *(none)* | `string` | `""` | Valid UTF-8 application name embedded in manifest. |
 | `--os` | *(none)* | `string` | `"linux"` | Target operating system. |
@@ -512,12 +512,12 @@ variants:
 
 `microfat` packages fat binaries using either the standard full launcher stub or the lightweight minimal launcher stub:
 
-- **`full` Profile (`microfat-stub`, default)**: Includes interactive runtime meta-commands (`--microfat:info`, `--microfat:optimize`,
-  `--microfat:trim`, etc.), container resource auto-tuning, zero-allocation binary table decoding, and in-RAM/cache dispatch.
-- **`minimal` Profile (`microfat-stub-minimal`)**: Compiled with `-tags minimal` with meta-command handlers stripped for a reduced footprint.
+- **`minimal` Profile (`microfat-stub-minimal`, default)**: Static-musl `#![no_std]` Rust launcher with meta-command handlers stripped for a minimal footprint.
   Retains container resource auto-tuning, zero-allocation binary table decoding, in-RAM/cache dispatch, and environment controls such as
-  `MICROFAT_FORCE_LEVEL`, `MICROFAT_EXEC_MODE`, and `MICROFAT_GC_PROFILE`, but explicitly rejects interactive meta-commands (`--microfat:*`).
-  Stub size depends on architecture, Go toolchain, and build flags; measure the selected artifact rather than assuming a fixed size limit.
+  `MICROFAT_FORCE_LEVEL`, `MICROFAT_EXEC_MODE`, and `MICROFAT_GC_PROFILE`, while explicitly rejecting interactive meta-commands (`--microfat:*`).
+  Stub size depends on architecture and release profile; measure the selected artifact rather than assuming a fixed size limit.
+- **`full` Profile (`microfat-stub`)**: Opt-in static-musl `#![no_std]` Rust launcher that adds interactive runtime meta-commands (`--microfat:info`, `--microfat:optimize`,
+  `--microfat:trim`, `--microfat:prewarm`, etc.), alongside identical container resource auto-tuning, zero-allocation binary table decoding, and in-RAM/cache dispatch.
 
 **Resolution & Conflict Contract**:
 1. **Explicit `--stub <path>`**: Takes deliberate precedence over profile auto-discovery.
@@ -738,7 +738,7 @@ when applying the work.
 
 ## 3. Runtime Launcher Stub Meta-Commands
 
-Every fat binary built with standard `microfat-stub` supports built-in meta-commands:
+Every fat binary packaged with the `full` launcher stub (`--stub-profile=full`) supports built-in meta-commands:
 
 ```bash
 # 1. Print runtime diagnostic information
@@ -790,8 +790,8 @@ The legacy `cgroup` tuning fields describe a computed plan only for an explicit 
 use each candidate's `effective_environment` to inspect its inherited or injected values.
 
 > [!NOTE]
-> **Minimal Stub Profile (`-tags minimal`)**:
-> To reduce launcher stub size, compile with `go build -tags minimal ./cmd/microfat-stub` (or use `bin/microfat-stub-minimal`). The minimal stub retains container resource auto-tuning, environment controls, zero-allocation binary table decoding, and cache-first auto/sealed memfd dispatch, but rejects interactive meta-commands (`--microfat:*`). Sizes vary with architecture, toolchain, and build flags; the published v0.3.0 Linux amd64 minimal stub is 3,748,000 bytes, compared with 3,977,376 bytes for the full stub.
+> **Minimal Stub Profile (Default)**:
+> Fat binaries packaged without `--stub-profile` default to the static-musl Rust `microfat-stub-minimal` launcher (`task build` produces both `bin/microfat-stub-minimal` and `bin/microfat-stub`). The minimal stub retains container resource auto-tuning, environment controls, zero-allocation binary table decoding, and cache-first auto/sealed memfd dispatch, while rejecting interactive meta-commands (`--microfat:*`) with a hint pointing to `microfat inspect` / `--stub-profile=full`. Use `--stub-profile=full` when in-binary `--microfat:*` commands are needed.
 
 ---
 

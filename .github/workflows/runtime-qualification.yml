@@ -36,6 +36,7 @@ jobs:
         with:
           version: ${{ steps.toolchain.outputs.task }}
           cache: 'false'
+      - uses: ./.github/actions/setup-rust
       - uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
         with:
           cosign-release: ${{ steps.toolchain.outputs.cosign }}

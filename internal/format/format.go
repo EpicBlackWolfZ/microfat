@@ -363,6 +363,7 @@ type BinaryInfo struct {
 	TargetArch             string         `json:"target_arch"`
 	FatBinarySize          int64          `json:"fat_binary_size"`
 	ContainerFormat        string         `json:"container_format,omitempty"`
+	StubEngine             string         `json:"stub_engine,omitempty"`
 	TotalBlockCount        int            `json:"total_block_count,omitempty,omitzero"`
 	UniqueBlockCount       int            `json:"unique_block_count,omitempty,omitzero"`
 	DeduplicatedBlockCount int            `json:"deduplicated_block_count,omitempty,omitzero"`

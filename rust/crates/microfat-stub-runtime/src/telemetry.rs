@@ -77,16 +77,55 @@ pub fn fatal_privilege(detail: &str) -> ! {
     unsafe { libc::_exit(1) }
 }
 
-pub fn emit_json_error(msg_bytes: &[u8]) {
-    let mut out = Vec::with_capacity(128 + msg_bytes.len());
+pub fn errno_description(errno: i32) -> &'static str {
+    match errno {
+        libc::ENOENT => "no such file or directory (ENOENT)",
+        libc::EACCES => "permission denied (EACCES)",
+        libc::EPERM => "operation not permitted (EPERM)",
+        libc::ENOEXEC => "exec format error (ENOEXEC)",
+        libc::ETXTBSY => "text file busy (ETXTBSY)",
+        libc::ENOMEM => "out of memory (ENOMEM)",
+        libc::ENOSYS => "function not implemented (ENOSYS)",
+        libc::EINVAL => "invalid argument (EINVAL)",
+        libc::ENOSPC => "no space left on device (ENOSPC)",
+        libc::EROFS => "read-only file system (EROFS)",
+        libc::EMFILE => "too many open files (EMFILE)",
+        _ => "os error",
+    }
+}
+
+pub fn emit_json_error_stage(stage: &str, msg_bytes: &[u8]) {
+    let mut out = Vec::with_capacity(128 + stage.len() + msg_bytes.len());
     out.extend_from_slice(b"[microfat] {\"event\":\"error\",\"timestamp_unix_nano\":");
     let mut ts_buf = [0u8; 24];
     let ts_dec = format_u64_decimal(realtime_ns() as u64, &mut ts_buf);
     out.extend_from_slice(ts_dec);
-    out.extend_from_slice(b",\"stage\":\"launcher_main\",\"error\":\"");
+    out.extend_from_slice(b",\"stage\":\"");
+    push_json_escaped(&mut out, stage.as_bytes());
+    out.extend_from_slice(b"\",\"error\":\"");
     push_json_escaped(&mut out, msg_bytes);
     out.extend_from_slice(b"\"}\n");
     write_stderr(&out);
+}
+
+pub fn emit_json_error(msg_bytes: &[u8]) {
+    emit_json_error_stage("launcher_main", msg_bytes);
+}
+
+pub fn fatal_stage_errno(stage: &str, prefix: &str, errno: i32) -> ! {
+    let desc = errno_description(errno);
+    let mut combined = Vec::with_capacity(prefix.len() + 2 + desc.len());
+    combined.extend_from_slice(prefix.as_bytes());
+    combined.extend_from_slice(b": ");
+    combined.extend_from_slice(desc.as_bytes());
+    if resolve_diag_mode() == DiagMode::Json {
+        emit_json_error_stage(stage, &combined);
+    }
+    write_stderr(b"[microfat] error: ");
+    write_stderr(&combined);
+    write_stderr(b"\n");
+    // SAFETY: terminates process immediately with exit status 1.
+    unsafe { libc::_exit(1) }
 }
 
 pub fn fatal(msg: &str) -> ! {

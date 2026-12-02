@@ -56,7 +56,7 @@ impl<'a> From<&'a SelectedVariant<'a>> for DispatchVariant<'a> {
 pub fn v3_format_err_msg(err: V3FormatError) -> &'static str {
     match err {
         V3FormatError::TooSmall | V3FormatError::InvalidMagic => {
-            "not a valid microfat fat binary (missing magic trailer)"
+            "not a valid microfat fat binary (missing magic trailer; post-pack ELF rewriting such as strip or objcopy discards appended payloads — obtain or rebuild a complete artifact)"
         }
         V3FormatError::InvalidIndexOffset => "reading binary manifest: index offset beyond trailer",
         V3FormatError::InvalidIndexSize => {
@@ -103,7 +103,7 @@ pub fn v3_format_err_msg(err: V3FormatError) -> &'static str {
 pub fn format_err_msg(err: FormatError) -> &'static str {
     match err {
         FormatError::TooSmall | FormatError::InvalidMagic => {
-            "not a valid microfat fat binary (missing magic trailer)"
+            "not a valid microfat fat binary (missing magic trailer; post-pack ELF rewriting such as strip or objcopy discards appended payloads — obtain or rebuild a complete artifact)"
         }
         FormatError::InvalidIndexOffset => "reading binary manifest: index offset beyond trailer",
         FormatError::InvalidIndexSize => {

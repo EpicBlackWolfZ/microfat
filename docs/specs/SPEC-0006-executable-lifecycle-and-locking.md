@@ -5,13 +5,13 @@
 - **Date**: 2026-11-28
 - **Related ADRs**: [`ADR-0004`](../adr/ADR-0004-sealed-memfd-cache-first-dispatch-and-privilege-refusal.md), [`ADR-0007`](../adr/ADR-0007-executable-lifecycle-operations-and-advisory-locking.md)
 - **Related Issues**: [#365](https://github.com/EpicBlackWolfZ/microfat/issues/365), [#519](https://github.com/EpicBlackWolfZ/microfat/issues/519), [#520](https://github.com/EpicBlackWolfZ/microfat/issues/520), [#527](https://github.com/EpicBlackWolfZ/microfat/issues/527), [#528](https://github.com/EpicBlackWolfZ/microfat/issues/528)
-- **Verified By**: [`internal/lifecycle`](../../internal/lifecycle/transaction_test.go), [`cmd/microfat-stub`](../../cmd/microfat-stub/trim.go), [`tests/e2e/lifecycle_test.go`](../../tests/e2e/lifecycle_test.go), `LAW-LIFECYCLE-01`
+- **Verified By**: [`internal/lifecycle`](../../internal/lifecycle/transaction_test.go), [`rust/crates/microfat-stub-full`](../../rust/crates/microfat-stub-full/src/trim.rs), [`tests/e2e/lifecycle_test.go`](../../tests/e2e/lifecycle_test.go), `LAW-LIFECYCLE-01`
 
 The key words "MUST", "MUST NOT", "REQUIRED", "SHALL", "SHALL NOT", "SHOULD", "SHOULD NOT", "RECOMMENDED", "MAY", and "OPTIONAL" in this document are to be interpreted as described in RFC 2119.
 
 ## Scope & Terminology
 
-This specification defines in-place and out-of-place executable mutation operations (`trim`, `optimize`, `optimize-to`, `specialize`) and cache population (`prewarm`) across [`internal/lifecycle`](../../internal/lifecycle/transaction.go), [`cmd/microfat`](../../cmd/microfat/main.go), and full launcher stubs ([`cmd/microfat-stub`](../../cmd/microfat-stub/optimize.go)).
+This specification defines in-place and out-of-place executable mutation operations (`trim`, `optimize`, `optimize-to`, `specialize`) and cache population (`prewarm`) across [`internal/lifecycle`](../../internal/lifecycle/transaction.go), [`cmd/microfat`](../../cmd/microfat/main.go), and full Rust launcher stubs ([`rust/crates/microfat-stub-full`](../../rust/crates/microfat-stub-full/src/lifecycle.rs)).
 
 ## Normative Requirements
 
@@ -33,7 +33,7 @@ This specification defines in-place and out-of-place executable mutation operati
 | `REQ-0006-01` | Advisory lock acquisition & cleanup | [`internal/lifecycle/transaction_linux.go`](../../internal/lifecycle/transaction_linux.go) | [`internal/lifecycle/transaction_linux_test.go`](../../internal/lifecycle/transaction_linux_test.go) |
 | `REQ-0006-02` | Atomic staging, `fsync` & rollback safety | [`internal/lifecycle/transaction.go`](../../internal/lifecycle/transaction.go) | [`internal/lifecycle/transaction_test.go`](../../internal/lifecycle/transaction_test.go), [`tests/e2e/transformation_path_test.go`](../../tests/e2e/transformation_path_test.go) |
 | `REQ-0006-03` | `IntentCreateOnly` vs `IntentReplaceExisting` mode rules | [`internal/lifecycle/policy.go`](../../internal/lifecycle/policy.go) | [`internal/lifecycle/policy_test.go`](../../internal/lifecycle/policy_test.go), [`internal/lifecycle/sticky_mode_test.go`](../../internal/lifecycle/sticky_mode_test.go) |
-| `REQ-0006-04` | `trim` variant retention & validation | [`cmd/microfat-stub/trim.go`](../../cmd/microfat-stub/trim.go), [`cmd/microfat/main.go`](../../cmd/microfat/main.go) | [`cmd/microfat/trim_path_test.go`](../../cmd/microfat/trim_path_test.go), [`tests/e2e/lifecycle_routing_test.go`](../../tests/e2e/lifecycle_routing_test.go) |
-| `REQ-0006-05` | `optimize` plain native ELF specialization | [`cmd/microfat-stub/optimize.go`](../../cmd/microfat-stub/optimize.go), [`cmd/microfat/main.go`](../../cmd/microfat/main.go) | [`tests/e2e/lifecycle_test.go`](../../tests/e2e/lifecycle_test.go), [`tests/e2e/stub_profile_e2e_test.go`](../../tests/e2e/stub_profile_e2e_test.go) |
+| `REQ-0006-04` | `trim` variant retention & validation | [`rust/crates/microfat-stub-full/src/trim.rs`](../../rust/crates/microfat-stub-full/src/trim.rs), [`cmd/microfat/main.go`](../../cmd/microfat/main.go) | [`cmd/microfat/trim_path_test.go`](../../cmd/microfat/trim_path_test.go), [`tests/e2e/lifecycle_routing_test.go`](../../tests/e2e/lifecycle_routing_test.go) |
+| `REQ-0006-05` | `optimize` plain native ELF specialization | [`rust/crates/microfat-stub-full/src/trim.rs`](../../rust/crates/microfat-stub-full/src/trim.rs), [`cmd/microfat/main.go`](../../cmd/microfat/main.go) | [`tests/e2e/lifecycle_test.go`](../../tests/e2e/lifecycle_test.go), [`tests/e2e/stub_profile_e2e_test.go`](../../tests/e2e/stub_profile_e2e_test.go) |
 | `REQ-0006-06` | `prewarm` cache materialization matrix | [`cmd/microfat/prewarm.go`](../../cmd/microfat/prewarm.go) | [`cmd/microfat/prewarm_test.go`](../../cmd/microfat/prewarm_test.go), [`tests/e2e/prewarm_plan_matrix_test.go`](../../tests/e2e/prewarm_plan_matrix_test.go) |
 | `LAW-LIFECYCLE-01` | Lifecycle ownership & mode policy invariants | [`internal/lifecycle/mode_policy.go`](../../internal/lifecycle/mode_policy.go) | `task verify-lifecycle-policy` |

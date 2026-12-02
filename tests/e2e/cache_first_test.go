@@ -34,8 +34,7 @@ func cacheFirstProfiles(t *testing.T) []cacheFirstProfile {
 	t.Helper()
 	dir := t.TempDir()
 	minimalStub := filepath.Join(dir, "minimal-stub")
-	require.NoError(t, compileBinaryWithFlags(stubPackagePath, minimalStub,
-		[]string{envBaselineAMD64, "GOARM64=" + manifestARM64Base}, "-tags=minimal", "-ldflags=-s -w"))
+	require.NoError(t, buildStubForArch(currentHostArch, launcherMinimalProfile, minimalStub))
 	minimalFat := filepath.Join(dir, "minimal-fat")
 	require.NoError(t, packBinary(cliPath, minimalStub, "cache-first", minimalFat, goldenVariantBins))
 	return []cacheFirstProfile{{name: launcherFullProfile, path: goldenFatBin}, {name: launcherMinimalProfile, path: minimalFat}}
@@ -395,8 +394,7 @@ func TestCacheFirstAutoMultiHopParentToChild(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()
 	minimalStub := filepath.Join(dir, "minimal-stub")
-	require.NoError(t, compileBinaryWithFlags(stubPackagePath, minimalStub,
-		[]string{envBaselineAMD64, "GOARM64=" + manifestARM64Base}, "-tags=minimal", "-ldflags=-s -w"))
+	require.NoError(t, buildStubForArch(currentHostArch, launcherMinimalProfile, minimalStub))
 	minimalFat := filepath.Join(dir, "minimal-fat")
 	require.NoError(t, packBinary(cliPath, minimalStub, "multihop-min", minimalFat, goldenVariantBins))
 

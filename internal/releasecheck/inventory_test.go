@@ -5,6 +5,7 @@ import (
 	"runtime/debug"
 	"testing"
 
+	"github.com/EpicBlackWolfZ/microfat/internal/format"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -164,5 +165,38 @@ func TestExtractArchiveInventory(t *testing.T) {
 		assert.Contains(t, inv.AllDependencies, testPkgSys)
 		assert.Contains(t, inv.AllDependencies, testPkgCobra)
 		assert.Contains(t, inv.AllDependencies, testPkgCompress)
+	})
+
+	t.Run("RustStubProvenanceExtraction", func(t *testing.T) {
+		t.Parallel()
+		facts := &ArchiveFacts{
+			ArchiveName: "microfat_0.5.0_linux_amd64.tar.gz",
+			TargetArch:  ArchAMD64,
+			Executables: map[string]*ExecutableFacts{
+				ReleaseMinStub: {
+					Name: ReleaseMinStub,
+					StubProvenance: &format.StubProvenance{
+						StubImpl:     "rust",
+						Profile:      "minimal",
+						RustcVersion: "1.100.1",
+						TargetTriple: "x86_64-unknown-linux-musl",
+						BaselineTier: "v1",
+						CrateVersion: "0.5.0",
+						Commit:       "deadbeef",
+					},
+				},
+			},
+			EmbeddedVariants: map[string]*VariantFacts{},
+		}
+		inv, err := ExtractArchiveInventory(facts)
+		require.NoError(t, err)
+		minInv, ok := inv.Binaries[ReleaseMinStub]
+		require.True(t, ok)
+		assert.Equal(t, "rustc1.100.1", minInv.GoVersion)
+		assert.Equal(t, "rust/crates/microfat-stub-minimal", minInv.MainPath)
+		assert.Equal(t, "0.5.0", minInv.MainVersion)
+		assert.Equal(t, "rust", minInv.Settings["stub_impl"])
+		assert.Equal(t, "deadbeef", minInv.Settings["vcs.revision"])
+		assert.Empty(t, minInv.Dependencies)
 	})
 }

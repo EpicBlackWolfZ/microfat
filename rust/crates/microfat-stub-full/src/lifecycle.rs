@@ -803,7 +803,7 @@ where
 
     if in_place && snap.nlink > 1 && !opts.break_hardlinks {
         return Err(join_strs(&[
-            "hard link detected: ",
+            "multi-link file detected (hard link): ",
             &lossy(&clean_src),
             " has ",
             &dec_u64(snap.nlink),
@@ -876,7 +876,7 @@ where
         let cur_nlink = cur.st_nlink as u64;
         if cur_nlink > 1 && !opts.break_hardlinks {
             return Err(join_strs(&[
-                "hard link detected: ",
+                "multi-link file detected (hard link): ",
                 &lossy(&resolved_dest),
                 " has ",
                 &dec_u64(cur_nlink),

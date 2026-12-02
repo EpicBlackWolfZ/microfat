@@ -78,6 +78,9 @@ func TestDoctorCmdExecution(t *testing.T) {
 		if report.Toolchain.Version == "" {
 			t.Errorf("expected toolchain version in report")
 		}
+		if report.Toolchain.DefaultStubProfile != "minimal" {
+			t.Errorf("expected default_stub_profile minimal, got %q", report.Toolchain.DefaultStubProfile)
+		}
 	})
 
 	t.Run("strict mode on healthy environment", func(t *testing.T) {
@@ -194,10 +197,12 @@ func TestPrintDoctorReportVariations(t *testing.T) {
 				GOMAXPROCS:       4,
 			},
 			Toolchain: ToolchainReport{
-				Version: "v0.2.0",
-				Commit:  "abcdef1",
-				Date:    "2026-08-27T00:00:00Z",
-				BuiltBy: "test",
+				Version:            "v0.2.0",
+				Commit:             "abcdef1",
+				Date:               "2026-08-27T00:00:00Z",
+				BuiltBy:            "test",
+				DefaultStubProfile: "minimal",
+				StubEngine:         format.StubEngineRustMinimal,
 			},
 			Summary: "Environment is fully ready for high-performance Microfat dispatch!",
 		}
@@ -211,6 +216,12 @@ func TestPrintDoctorReportVariations(t *testing.T) {
 		}
 		if !strings.Contains(out, "Container Resource Limits (cgroup v2)") {
 			t.Errorf("missing cgroup v2 section in output:\n%s", out)
+		}
+		if !strings.Contains(out, "Default Stub:   minimal") {
+			t.Errorf("missing Default Stub in output:\n%s", out)
+		}
+		if !strings.Contains(out, "Stub Engine:    rust-minimal") {
+			t.Errorf("missing Stub Engine in output:\n%s", out)
 		}
 	})
 

@@ -146,7 +146,7 @@ func validateCodecovConfig(cfg codecovConfig) error {
 	if cfg.FlagManagement.DefaultRules.Carryforward {
 		return errors.New("flag_management.default_rules.carryforward must be false")
 	}
-	expectedFlags := []string{"default-profile", "minimal-profile", "unified"}
+	expectedFlags := []string{"default-profile", "rust-stub", "unified"}
 	var seenFlags []string
 	for _, f := range cfg.FlagManagement.IndividualFlags {
 		seenFlags = append(seenFlags, f.Name)
@@ -364,9 +364,7 @@ func validateWorkflowCodecovSteps(job workflowJob) error {
 	for _, expectedArtifact := range []string{
 		"coverage.out",
 		".work/tests/default.out",
-		".work/tests/minimal.out",
 		".work/tests/junit-default.xml",
-		".work/tests/junit-minimal.xml",
 	} {
 		if !strings.Contains(artifactStep.Run, expectedArtifact) {
 			return fmt.Errorf("artifact verification step must check %s", expectedArtifact)
@@ -382,7 +380,7 @@ func validateWorkflowCodecovSteps(job workflowJob) error {
 		}
 	}
 
-	const expectedCount = 5
+	const expectedCount = 3
 	if len(uploadSteps) != expectedCount {
 		return fmt.Errorf("expected exactly %d Codecov upload steps, got %d", expectedCount, len(uploadSteps))
 	}
@@ -390,53 +388,93 @@ func validateWorkflowCodecovSteps(job workflowJob) error {
 	expectedUploads := []expectedUpload{
 		{id: "codecov_unified", files: "coverage.out", flags: "unified", reportType: ""},
 		{id: "codecov_default", files: ".work/tests/default.out", flags: "default-profile", reportType: ""},
-		{id: "codecov_minimal", files: ".work/tests/minimal.out", flags: "minimal-profile", reportType: ""},
 		{id: "codecov_tests_default", files: ".work/tests/junit-default.xml", flags: "default-profile", reportType: "test_results"},
-		{id: "codecov_tests_minimal", files: ".work/tests/junit-minimal.xml", flags: "minimal-profile", reportType: "test_results"},
 	}
 
 	for i, expected := range expectedUploads {
 		step := uploadSteps[i]
-		if step.ID != expected.id {
-			return fmt.Errorf("step %d ID must be %q, got %q", i, expected.id, step.ID)
-		}
-		if !commitPin.MatchString(step.Uses) {
-			return fmt.Errorf("step %s must use 40-char commit SHA pin, got %q", step.ID, step.Uses)
-		}
-		if fmt.Sprint(step.With["token"]) != "${{ secrets.CODECOV_TOKEN }}" {
-			return fmt.Errorf("step %s must wire secrets.CODECOV_TOKEN", step.ID)
-		}
-		if step.With["fail_ci_if_error"] != false {
-			return fmt.Errorf("step %s must set fail_ci_if_error: false", step.ID)
-		}
-		if step.With["disable_search"] != true {
-			return fmt.Errorf("step %s must set disable_search: true for exclusive file selection", step.ID)
-		}
-		if fmt.Sprint(step.With["version"]) != "${{ steps.toolchain.outputs.codecov }}" {
-			return fmt.Errorf("step %s must set version: ${{ steps.toolchain.outputs.codecov }}", step.ID)
-		}
-		if step.ContinueOnError == nil || !*step.ContinueOnError {
-			return fmt.Errorf("step %s must set continue-on-error: true for telemetry error bounding", step.ID)
-		}
-		const maxStepTimeout = 5
-		if step.TimeoutMinutes <= 0 || step.TimeoutMinutes > maxStepTimeout {
-			return fmt.Errorf("step %s timeout-minutes must be between 1 and %d, got %d", step.ID, maxStepTimeout, step.TimeoutMinutes)
-		}
-		if fmt.Sprint(step.With["files"]) != expected.files {
-			return fmt.Errorf("step %s expected files %q, got %q", step.ID, expected.files, step.With["files"])
-		}
-		if fmt.Sprint(step.With["flags"]) != expected.flags {
-			return fmt.Errorf("step %s expected flags %q, got %q", step.ID, expected.flags, step.With["flags"])
-		}
-		if expected.reportType != "" && fmt.Sprint(step.With["report_type"]) != expected.reportType {
-			return fmt.Errorf("step %s expected report_type %q, got %q", step.ID, expected.reportType, step.With["report_type"])
-		}
-		expectedGuard := fmt.Sprintf("hashFiles('%s') != ''", expected.files)
-		if !strings.Contains(step.If, "!cancelled()") || !strings.Contains(step.If, expectedGuard) {
-			return fmt.Errorf("step %s must guard with !cancelled() and %s, got if: %q", step.ID, expectedGuard, step.If)
+		if err := validateSingleCodecovUploadStep(step, expected, commitPin); err != nil {
+			return err
 		}
 	}
 	return nil
+}
+
+func validateSingleCodecovUploadStep(step workflowStep, expected expectedUpload, commitPin *regexp.Regexp) error {
+	if step.ID != expected.id {
+		return fmt.Errorf("step ID must be %q, got %q", expected.id, step.ID)
+	}
+	if !commitPin.MatchString(step.Uses) {
+		return fmt.Errorf("step %s must use 40-char commit SHA pin, got %q", step.ID, step.Uses)
+	}
+	if fmt.Sprint(step.With["token"]) != "${{ secrets.CODECOV_TOKEN }}" {
+		return fmt.Errorf("step %s must wire secrets.CODECOV_TOKEN", step.ID)
+	}
+	if step.With["fail_ci_if_error"] != false {
+		return fmt.Errorf("step %s must set fail_ci_if_error: false", step.ID)
+	}
+	if step.With["disable_search"] != true {
+		return fmt.Errorf("step %s must set disable_search: true for exclusive file selection", step.ID)
+	}
+	if fmt.Sprint(step.With["version"]) != "${{ steps.toolchain.outputs.codecov }}" {
+		return fmt.Errorf("step %s must set version: ${{ steps.toolchain.outputs.codecov }}", step.ID)
+	}
+	if step.ContinueOnError == nil || !*step.ContinueOnError {
+		return fmt.Errorf("step %s must set continue-on-error: true for telemetry error bounding", step.ID)
+	}
+	const maxStepTimeout = 5
+	if step.TimeoutMinutes <= 0 || step.TimeoutMinutes > maxStepTimeout {
+		return fmt.Errorf("step %s timeout-minutes must be between 1 and %d, got %d", step.ID, maxStepTimeout, step.TimeoutMinutes)
+	}
+	if fmt.Sprint(step.With["files"]) != expected.files {
+		return fmt.Errorf("step %s expected files %q, got %q", step.ID, expected.files, step.With["files"])
+	}
+	if fmt.Sprint(step.With["flags"]) != expected.flags {
+		return fmt.Errorf("step %s expected flags %q, got %q", step.ID, expected.flags, step.With["flags"])
+	}
+	if expected.reportType != "" && fmt.Sprint(step.With["report_type"]) != expected.reportType {
+		return fmt.Errorf("step %s expected report_type %q, got %q", step.ID, expected.reportType, step.With["report_type"])
+	}
+	expectedGuard := fmt.Sprintf("hashFiles('%s') != ''", expected.files)
+	if !strings.Contains(step.If, "!cancelled()") || !strings.Contains(step.If, expectedGuard) {
+		return fmt.Errorf("step %s must guard with !cancelled() and %s, got if: %q", step.ID, expectedGuard, step.If)
+	}
+	return nil
+}
+
+func validateRustWorkflowCodecovStep(job workflowJob) error {
+	if !slices.ContainsFunc(job.Steps, func(step workflowStep) bool {
+		return step.ID == "toolchain" && step.Uses == "./.github/actions/toolchain-config" && step.If == ""
+	}) {
+		return errors.New("rust job must read shared tool pins with the toolchain step")
+	}
+	var coverageStep *workflowStep
+	var uploadSteps []workflowStep
+	for i := range job.Steps {
+		step := &job.Steps[i]
+		if strings.Contains(step.Run, "task coverage-rust") {
+			coverageStep = step
+		}
+		if strings.HasPrefix(step.Uses, "codecov/codecov-action") {
+			uploadSteps = append(uploadSteps, *step)
+		}
+	}
+	if coverageStep == nil || !strings.Contains(coverageStep.Run, "task coverage-rust RUST_COVERAGE_THRESHOLD=95") {
+		return errors.New("rust job must run task coverage-rust RUST_COVERAGE_THRESHOLD=95")
+	}
+	if coverageStep.ContinueOnError != nil && *coverageStep.ContinueOnError {
+		return errors.New("rust coverage step must not allow continue-on-error")
+	}
+	if strings.Contains(coverageStep.Run, "|| true") {
+		return errors.New("rust coverage step must not mask errors with || true")
+	}
+	if len(uploadSteps) != 1 {
+		return fmt.Errorf("expected 1 Codecov upload step in rust job, got %d", len(uploadSteps))
+	}
+	commitPin := regexp.MustCompile(`^codecov/codecov-action@[0-9a-f]{40}$`)
+	return validateSingleCodecovUploadStep(uploadSteps[0], expectedUpload{
+		id: "codecov_rust_stub", files: ".work/tests/rust-core.lcov", flags: "rust-stub",
+	}, commitPin)
 }
 
 func TestCodecovWorkflowStepIntegrity(t *testing.T) {
@@ -445,6 +483,9 @@ func TestCodecovWorkflowStepIntegrity(t *testing.T) {
 	testJob, ok := w.Jobs["test"]
 	require.True(t, ok)
 	require.NoError(t, validateWorkflowCodecovSteps(testJob))
+	rustJob, ok := w.Jobs["rust"]
+	require.True(t, ok)
+	require.NoError(t, validateRustWorkflowCodecovStep(rustJob))
 }
 
 func TestCodecovWorkflowNegativeContracts(t *testing.T) {
@@ -490,11 +531,11 @@ func TestCodecovWorkflowNegativeContracts(t *testing.T) {
 		mut := baseJob
 		mut.Steps = nil
 		for _, s := range baseJob.Steps {
-			if s.ID != "codecov_tests_minimal" {
+			if s.ID != "codecov_tests_default" {
 				mut.Steps = append(mut.Steps, s)
 			}
 		}
-		require.ErrorContains(t, validateWorkflowCodecovSteps(mut), "expected exactly 5 Codecov upload steps")
+		require.ErrorContains(t, validateWorkflowCodecovSteps(mut), "expected exactly 3 Codecov upload steps")
 	})
 
 	t.Run("rejects unpinned CLI", func(t *testing.T) {

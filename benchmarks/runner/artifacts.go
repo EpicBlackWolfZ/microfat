@@ -19,6 +19,7 @@ import (
 	"github.com/EpicBlackWolfZ/microfat/benchmarks/process"
 	"github.com/EpicBlackWolfZ/microfat/benchmarks/report"
 	"github.com/EpicBlackWolfZ/microfat/benchmarks/schema"
+	"github.com/EpicBlackWolfZ/microfat/internal/format"
 	"github.com/EpicBlackWolfZ/microfat/internal/microarch"
 )
 
@@ -96,11 +97,7 @@ func buildArtifacts(ctx context.Context, cfg ExperimentConfig, opts RunOptions, 
 		built.Artifacts = append(built.Artifacts, artifact)
 	}
 	stub := filepath.Join(root, "stub")
-	tags := ""
-	if cfg.Profile == minimalProfile {
-		tags = minimalProfile
-	}
-	if err := compile(ctx, headOpts, stub, "./cmd/microfat-stub", generic, tags); err != nil {
+	if err := compileStub(ctx, headOpts, stub, generic, cfg.Profile); err != nil {
 		return nil, err
 	}
 	stubArtifact, err := identify(stub, "stub", headSource)
@@ -170,11 +167,7 @@ func addRevisionArtifacts(ctx context.Context, cfg ExperimentConfig, opts RunOpt
 	}
 	built.Dirty = built.Dirty || dirty
 	stub, packer, fat := filepath.Join(root, "base-stub"), filepath.Join(root, "base-packer"), filepath.Join(root, "base-fat")
-	tags := ""
-	if cfg.Profile == minimalProfile {
-		tags = minimalProfile
-	}
-	if err := compile(ctx, baseOpts, stub, "./cmd/microfat-stub", generic, tags); err != nil {
+	if err := compileStub(ctx, baseOpts, stub, generic, cfg.Profile); err != nil {
 		return err
 	}
 	if err := compile(ctx, baseOpts, packer, "./cmd/microfat", generic, ""); err != nil {
@@ -217,6 +210,62 @@ func repositorySource(ctx context.Context, repository string) (string, bool, err
 	return strings.TrimSpace(string(sha)), len(dirty) > 0, nil
 }
 
+func compileStub(ctx context.Context, opts RunOptions, output, level, profile string) error {
+	legacyStub := filepath.Join(opts.Repository, "cmd", "microfat-stub")
+	rustManifest := filepath.Join(opts.Repository, "rust", "Cargo.toml")
+	_, legacyErr := os.Stat(legacyStub)
+	rustStat, rustErr := os.Stat(rustManifest)
+	if os.IsNotExist(legacyErr) && rustErr == nil && !rustStat.IsDir() {
+		return compileRustStub(ctx, opts, output, profile)
+	}
+	tags := ""
+	if profile == minimalProfile {
+		tags = minimalProfile
+	}
+	return compile(ctx, opts, output, "./cmd/microfat-stub", level, tags)
+}
+
+func compileRustStub(ctx context.Context, opts RunOptions, output, profile string) error {
+	target := "x86_64-unknown-linux-musl"
+	if runtime.GOARCH == "arm64" {
+		target = "aarch64-unknown-linux-musl"
+	}
+	crate := "microfat-stub-full"
+	if profile == minimalProfile {
+		crate = "microfat-stub-minimal"
+	}
+	cargoPath := opts.Cargo
+	if cargoPath == "" {
+		cargoPath = "cargo"
+	}
+	targetDir := filepath.Join(filepath.Dir(output), "cargo-target")
+	args := []string{"build", "--release", "--locked", "--target", target, "--target-dir", targetDir, "-p", crate}
+	env := cleanEnvironment()
+	if rustVer := microfat.ToolPin("RUST_VERSION"); rustVer != "" {
+		env = append(env, "RUSTUP_TOOLCHAIN="+rustVer)
+	}
+	rustDir := filepath.Join(opts.Repository, "rust")
+	if _, stderr, err := process.Run(ctx, process.Spec{Path: cargoPath, Args: args, Dir: rustDir, Env: env}); err != nil {
+		return fmt.Errorf("building %s: %w: %s", crate, err, stderr)
+	}
+	builtPath := filepath.Join(targetDir, target, "release", crate)
+	data, err := os.ReadFile(builtPath) // #nosec G304 -- built in controlled temp target-dir
+	if err != nil {
+		return fmt.Errorf("reading %s: %w", builtPath, err)
+	}
+	const execPerm = 0o755
+	outDir, outFile := filepath.Split(filepath.Clean(output))
+	if outDir == "" {
+		outDir = "."
+	}
+	outRoot, err := os.OpenRoot(outDir)
+	if err != nil {
+		return err
+	}
+	writeErr := outRoot.WriteFile(outFile, data, execPerm)
+	return errors.Join(writeErr, outRoot.Close())
+}
+
 func compile(ctx context.Context, opts RunOptions, output, pkg, level, tags string) error {
 	args := []string{"build", "-trimpath", "-buildvcs=true", "-ldflags=-s -w -X " + levelSymbol + "=" + level, "-o", output}
 	if tags != "" {
@@ -250,6 +299,14 @@ func identify(path, id, source string) (schema.Artifact, error) {
 		for _, setting := range info.Settings {
 			artifact.Settings[setting.Key] = setting.Value
 		}
+	} else if prov, err := format.ReadStubProvenanceFromReader(bytes.NewReader(data)); err == nil && prov != nil {
+		artifact.GoVersion = "rustc" + prov.RustcVersion
+		artifact.Settings["stub_impl"] = prov.StubImpl
+		artifact.Settings["profile"] = prov.Profile
+		artifact.Settings["target_triple"] = prov.TargetTriple
+		artifact.Settings["baseline_tier"] = prov.BaselineTier
+		artifact.Settings["crate_version"] = prov.CrateVersion
+		artifact.Settings["commit"] = prov.Commit
 	}
 	return artifact, nil
 }
@@ -274,7 +331,10 @@ func readArtifact(path string) ([]byte, error) {
 
 func cleanEnvironment() []string {
 	var result []string
-	for _, name := range []string{"PATH", "HOME", "TMPDIR", "GOCACHE", "GOPATH", "GOPROXY", "GOSUMDB"} {
+	for _, name := range []string{
+		"PATH", "HOME", "TMPDIR", "GOCACHE", "GOPATH", "GOPROXY", "GOSUMDB",
+		"RUSTUP_HOME", "CARGO_HOME", "RUSTUP_TOOLCHAIN",
+	} {
 		if value, ok := os.LookupEnv(name); ok {
 			result = append(result, name+"="+value)
 		}

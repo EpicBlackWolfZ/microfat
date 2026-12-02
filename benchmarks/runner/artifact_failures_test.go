@@ -74,20 +74,44 @@ func TestArtifactBuildRejectsWrongGoVersion(t *testing.T) {
 	}
 }
 
+func fixtureCargo(t *testing.T, binary, action string) string {
+	t.Helper()
+	path := filepath.Join(t.TempDir(), "cargo")
+	script := "#!/bin/sh\n" +
+		"target='' target_dir='' pkg=''\n" +
+		"while [ \"$#\" -gt 0 ]; do\n" +
+		"  case \"$1\" in --target) shift; target=$1;; --target-dir) shift; target_dir=$1;; -p) shift; pkg=$1;; esac\n" +
+		"  shift\n" +
+		"done\n" +
+		"out=\"$target_dir/$target/release/$pkg\"\n" +
+		"mkdir -p \"$(dirname \"$out\")\"\n" +
+		action + "\n" +
+		"cp '" + binary + "' \"$out\"\n"
+	require.NoError(t, testfixture.WriteExecutable(path, []byte(script)))
+	return path
+}
+
 func TestArtifactBuildFailures(t *testing.T) {
 	t.Parallel()
 	repository, err := filepath.Abs("../..")
 	require.NoError(t, err)
-	for name, behavior := range map[string]string{
-		"native compile": "*/native-*) exit 8;;",
-		"native missing": "*/native-*) exit 0;;",
-		"stub compile":   "*/stub) exit 8;;",
-		"stub missing":   "*/stub) exit 0;;",
-		"invalid stub":   "*/stub) echo invalid > \"$output\"; exit 0;;",
+	selfBin, err := os.Executable()
+	require.NoError(t, err)
+	for name, behavior := range map[string]struct{ goBehavior, cargoBehavior string }{
+		"native compile": {goBehavior: "*/native-*) exit 8;;"},
+		"native missing": {goBehavior: "*/native-*) exit 0;;"},
+		"stub compile":   {cargoBehavior: "exit 8"},
+		"stub missing":   {cargoBehavior: "exit 0"},
+		"invalid stub":   {cargoBehavior: "echo invalid > \"$out\"; exit 0"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			cfg := DefaultExperimentConfig()
-			_, err := buildArtifacts(context.Background(), cfg, RunOptions{Repository: repository, Go: fixtureCompiler(t, behavior)}, t.TempDir())
+			opts := RunOptions{
+				Repository: repository,
+				Go:         fixtureCompiler(t, behavior.goBehavior),
+				Cargo:      fixtureCargo(t, selfBin, behavior.cargoBehavior),
+			}
+			_, err := buildArtifacts(context.Background(), cfg, opts, t.TempDir())
 			require.Error(t, err)
 		})
 	}
@@ -98,13 +122,17 @@ func TestArtifactBuildFailures(t *testing.T) {
 	_, err = buildArtifacts(context.Background(), DefaultExperimentConfig(), RunOptions{Repository: t.TempDir(), Go: "go"}, t.TempDir())
 	require.Error(t, err)
 	require.Error(t, identifyTools(RunOptions{Fortio: missingExperimentPath, Helper: missingExperimentPath}, &builtArtifacts{}))
-	for name, behavior := range map[string]string{
-		"base stub":      "*/base-stub) exit 8;;",
-		"base packer":    "*/base-packer) exit 8;;",
-		"base packaging": "*/base-packer) cp /bin/false \"$output\"; exit 0;;",
+	for name, behavior := range map[string]struct{ goBehavior, cargoBehavior string }{
+		"base stub":      {cargoBehavior: "exit 8"},
+		"base packer":    {goBehavior: "*/base-packer) exit 8;;"},
+		"base packaging": {goBehavior: "*/base-packer) cp /bin/false \"$output\"; exit 0;;"},
 	} {
 		t.Run(name, func(t *testing.T) {
-			opts := RunOptions{BaseRepository: repository, Go: fixtureCompiler(t, behavior)}
+			opts := RunOptions{
+				BaseRepository: repository,
+				Go:             fixtureCompiler(t, behavior.goBehavior),
+				Cargo:          fixtureCargo(t, selfBin, behavior.cargoBehavior),
+			}
 			require.Error(t, addRevisionArtifacts(context.Background(), DefaultExperimentConfig(), opts, t.TempDir(), "v1",
 				map[string]string{"v1": missingExperimentPath}, &builtArtifacts{}))
 		})

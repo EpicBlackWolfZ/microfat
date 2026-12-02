@@ -483,6 +483,7 @@ pub fn print_info(
         out.extend_from_slice(b",\n  \"container_format\": \"");
         out.extend_from_slice(diag.container_format.as_bytes());
         out.push(b'"');
+        out.extend_from_slice(b",\n  \"stub_engine\": \"rust-full\"");
         if diag.total_block_count > 0 {
             out.extend_from_slice(b",\n  \"total_block_count\": ");
             push_u64(&mut out, diag.total_block_count as u64);
@@ -730,7 +731,7 @@ pub fn print_info(
     push_u64(&mut out, u64::from(index.format_version()));
     out.extend_from_slice(b" (");
     out.extend_from_slice(diag.container_format.as_bytes());
-    out.extend_from_slice(b")\nTarget Platform:   ");
+    out.extend_from_slice(b")\nStub Engine:       rust-full\nTarget Platform:   ");
     out.extend_from_slice(index.target_os());
     out.push(b'/');
     out.extend_from_slice(index.target_arch());
@@ -801,6 +802,16 @@ pub fn print_info(
     out.extend_from_slice(b" (cgroup v");
     push_u64(&mut out, cg_version.max(0) as u64);
     out.extend_from_slice(b")\n");
+    for c in &candidates {
+        out.extend_from_slice(b"Candidate [");
+        out.extend_from_slice(c.exec_mode.as_bytes());
+        out.extend_from_slice(b"] (retained: ");
+        push_u64(&mut out, c.retained_bytes.max(0) as u64);
+        out.extend_from_slice(b" B):\n");
+        push_effective_env_text(&mut out, "GOMEMLIMIT", &c.env_gomemlimit);
+        push_effective_env_text(&mut out, "GOMAXPROCS", &c.env_gomaxprocs);
+        push_effective_env_text(&mut out, "GOGC", &c.env_gogc);
+    }
 
     out.extend_from_slice(b"\nEmbedded Variants (");
     push_u64(&mut out, index.variant_count() as u64);
@@ -840,6 +851,20 @@ pub fn print_info(
     }
     out.push(b'\n');
     write_stdout(&out);
+}
+
+fn push_effective_env_text(out: &mut Vec<u8>, name: &str, state: &EnvValueState) {
+    out.extend_from_slice(b"  Effective ");
+    out.extend_from_slice(name.as_bytes());
+    if state.present {
+        out.extend_from_slice(b": \"");
+        push_json_escaped(out, &state.value);
+        out.extend_from_slice(b"\" (");
+        out.extend_from_slice(state.source.as_bytes());
+        out.extend_from_slice(b")\n");
+    } else {
+        out.extend_from_slice(b": unset (Go runtime default)\n");
+    }
 }
 
 #[cfg(test)]

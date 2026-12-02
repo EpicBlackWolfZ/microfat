@@ -4,6 +4,8 @@ import (
 	"debug/buildinfo"
 	"fmt"
 	"maps"
+
+	"github.com/EpicBlackWolfZ/microfat/internal/format"
 )
 
 // ModuleDep represents a linked Go dependency module and any replacement.
@@ -74,7 +76,30 @@ func extractBinaryInventory(identifier, binName, tier string, bi *buildinfo.Buil
 	return binInv
 }
 
-// ExtractArchiveInventory extracts linked module and toolchain inventory directly from binary buildinfo.
+func extractRustStubInventory(exeName string, prov *format.StubProvenance) *BinaryInventory {
+	settings := map[string]string{
+		"stub_impl":     prov.StubImpl,
+		"profile":       prov.Profile,
+		"target_triple": prov.TargetTriple,
+		"baseline_tier": prov.BaselineTier,
+		"rustc_version": prov.RustcVersion,
+	}
+	if prov.Commit != "" && prov.Commit != "unknown" {
+		settings["vcs.revision"] = prov.Commit
+	}
+	return &BinaryInventory{
+		Identifier:   exeName,
+		BinaryName:   exeName,
+		MainPath:     "rust/crates/microfat-stub-" + prov.Profile,
+		MainModule:   "github.com/EpicBlackWolfZ/microfat",
+		MainVersion:  prov.CrateVersion,
+		GoVersion:    "rustc" + prov.RustcVersion,
+		Settings:     settings,
+		Dependencies: make(map[string]ModuleDep),
+	}
+}
+
+// ExtractArchiveInventory extracts linked module and toolchain inventory directly from binary buildinfo or Rust provenance.
 func ExtractArchiveInventory(facts *ArchiveFacts) (*ArchiveInventory, error) {
 	if facts == nil {
 		return nil, fmt.Errorf("archive facts cannot be nil")
@@ -89,10 +114,18 @@ func ExtractArchiveInventory(facts *ArchiveFacts) (*ArchiveInventory, error) {
 
 	// 1. Process root executables
 	for exeName, exe := range facts.Executables {
-		if exe == nil || exe.BuildInfo == nil {
+		if exe == nil {
 			return nil, fmt.Errorf("missing buildinfo for root executable %s", exeName)
 		}
-		binInv := extractBinaryInventory(exeName, exeName, "", exe.BuildInfo)
+		var binInv *BinaryInventory
+		switch {
+		case exe.BuildInfo != nil:
+			binInv = extractBinaryInventory(exeName, exeName, "", exe.BuildInfo)
+		case exeName != ReleaseInstaller && exe.StubProvenance != nil && exe.StubProvenance.StubImpl == "rust":
+			binInv = extractRustStubInventory(exeName, exe.StubProvenance)
+		default:
+			return nil, fmt.Errorf("missing buildinfo for root executable %s", exeName)
+		}
 		inv.Binaries[exeName] = binInv
 		maps.Copy(inv.AllDependencies, binInv.Dependencies)
 	}

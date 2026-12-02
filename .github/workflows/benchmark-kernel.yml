@@ -60,6 +60,9 @@ jobs:
         uses: ./.github/actions/setup-task
         with:
           version: ${{ steps.toolchain.outputs.task }}
+      - name: Install pinned Rust toolchain
+        if: matrix.mode != 'v1-tcg'
+        uses: ./.github/actions/setup-rust
 
       - name: Test native enforcement
         if: matrix.mode != 'v1-tcg'

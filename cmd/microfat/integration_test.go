@@ -5,11 +5,13 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 
 	"github.com/EpicBlackWolfZ/microfat"
 	"github.com/EpicBlackWolfZ/microfat/internal/microarch"
+	"github.com/EpicBlackWolfZ/microfat/internal/testutil"
 
 	"github.com/stretchr/testify/require"
 )
@@ -18,12 +20,9 @@ import (
 func TestEndToEndFatBinaryWorkflow(t *testing.T) {
 	tempDir := t.TempDir()
 
-	// 1. Build real microfat-stub
+	// 1. Build real Rust microfat-stub
 	stubPath := filepath.Join(tempDir, "microfat-stub")
-	buildStubCmd := exec.Command("go", "build", "-buildvcs=false", "-o", stubPath, "../microfat-stub")
-	buildStubCmd.Env = append(os.Environ(), "GOTOOLCHAIN=local", "GOAMD64=v1")
-	out, err := buildStubCmd.CombinedOutput()
-	require.NoErrorf(t, err, "failed to build microfat-stub: %v (output: %s)", err, out)
+	require.NoError(t, testutil.BuildRustStub(testutil.RepoRoot(t), runtime.GOARCH, "full", stubPath), "building Rust microfat-stub")
 
 	// 2. Create and compile 3 distinct Go variant binaries
 	createAndBuildVariant := func(level, greeting string) string {
@@ -113,7 +112,7 @@ func main() {
 
 	// 8. Execute fat binary in standard transient mode (memfd_create)
 	execCmd := exec.Command(fatBinPath)
-	out, err = execCmd.CombinedOutput()
+	out, err := execCmd.CombinedOutput()
 	require.NoErrorf(t, err, "executing fat binary failed: %v (output: %s)", err, out)
 
 	hostLevel := microarch.CurrentLevel()
@@ -251,14 +250,9 @@ func main() {
 func TestEndToEndPGOPackWorkflow(t *testing.T) {
 	tempDir := t.TempDir()
 
-	// 1. Build real microfat-stub
+	// 1. Build real Rust microfat-stub
 	stubPath := filepath.Join(tempDir, "microfat-stub")
-	buildStubCmd := exec.Command("go", "build", "-buildvcs=false", "-o", stubPath, "../microfat-stub")
-	buildStubCmd.Env = append(os.Environ(), "GOTOOLCHAIN=local", "GOAMD64=v1")
-	out, err := buildStubCmd.CombinedOutput()
-	if err != nil {
-		t.Fatalf("failed to build microfat-stub: %v (output: %s)", err, out)
-	}
+	require.NoError(t, testutil.BuildRustStub(testutil.RepoRoot(t), runtime.GOARCH, "full", stubPath), "building Rust microfat-stub")
 
 	// 2. Build microfat CLI binary
 	cliPath := filepath.Join(tempDir, "microfat-cli")

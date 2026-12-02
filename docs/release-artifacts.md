@@ -135,15 +135,14 @@ Extracting `microfat_<version>_linux_<arch>.tar.gz` provides:
    - Self-dispatches the highest supported microarchitecture variant for your machine (e.g. `v4` on AVX-512 systems, `v3` on AVX2 systems, falling back to `v1`).
    - Used for `microfat detect`, `microfat pack`, `microfat inspect`, `microfat verify`, and `microfat trim`.
 
-2. **`microfat-stub` (Standard Launcher Stub)**:
-   - The default launcher stitched to the head of fat executables created by `microfat pack`.
-   - Includes full runtime features: CPU feature detection, Linux cgroup v1/v2 soft-runtime auto-tuning (`GOMEMLIMIT`, `GOMAXPROCS`), and cache-first auto dispatch. It verifies an existing cache descriptor, uses sealed memfd on a miss, and can materialize verified cache after a cold memfd failure. See the [dispatch contract](architecture.md#7-cache-first-auto-dispatch--descriptor-bound-execution).
+2. **`microfat-stub-minimal` (Default Minimal Launcher Stub)**:
+   - The default `#![no_std]` static-musl Rust launcher stitched to packaged fat executables (`--stub-profile=minimal`).
+   - Removes interactive meta-command handlers (`--microfat:*`) for a minimal ELF footprint (~150 KiB) while retaining container resource auto-tuning, environment controls (`MICROFAT_FORCE_LEVEL`, `MICROFAT_EXEC_MODE`, `MICROFAT_GC_PROFILE`), and cache-first/sealed `memfd` dispatch.
+   - See the [dispatch contract](architecture.md#7-cache-first-auto-dispatch--descriptor-bound-execution).
 
-3. **`microfat-stub-minimal` (Minimal Launcher Stub)**:
-   - A lightweight stub compiled with `-tags=minimal`.
-   - Removes interactive meta-command handlers (`--microfat:*`) for a reduced ELF footprint while retaining container resource auto-tuning and environment controls, including `MICROFAT_FORCE_LEVEL`, `MICROFAT_EXEC_MODE`, and `MICROFAT_GC_PROFILE`.
-   - Size varies with architecture, toolchain, and build flags. The published v0.4.1 Linux amd64 minimal stub is 2,900,128 bytes; its full counterpart is 3,920,032 bytes.
-   - Recommended for extreme cold-start sensitivity or deeply constrained serverless/embedded Linux containers.
+3. **`microfat-stub` (Full Launcher Stub)**:
+   - An opt-in `#![no_std]` static-musl Rust launcher selected via `--stub-profile=full` (or `--stub /path/to/microfat-stub`).
+   - Retains all runtime dispatch, cgroup auto-tuning, and Format v2 + v3 verification guarantees while adding interactive `--microfat:*` meta-commands (`--microfat:info`, `--microfat:prewarm`, `--microfat:trim`, `--microfat:optimize`, `--microfat:optimize-to`, `--microfat:specialize`).
 
 ---
 
@@ -186,7 +185,7 @@ microfat pack -v v1=bin/app_v1 -v v3=bin/app_v3 -o dist/app
 5. **Explanatory Error**: Halts execution with clear instructions listing all resolution tiers.
 
 > [!IMPORTANT]
-> **Minimal Stub Selection**: `microfat-stub-minimal` is never silently selected by default full-profile discovery. To package with the minimal stub, specify `--stub-profile minimal` (or `stub_profile: minimal` in the manifest), or pass `--stub /path/to/microfat-stub-minimal` explicitly.
+> **Launcher Profile Selection**: Starting in `v0.5.0`, `microfat-stub-minimal` is selected by default when `--stub` and `--stub-profile` are omitted. To package with the full meta-command launcher, specify `--stub-profile full` (or `stub_profile: full` in the manifest), or pass `--stub /path/to/microfat-stub` explicitly. `microfat-stub` is never silently selected when `--stub-profile minimal` is requested.
 > **Security Boundaries**: Implicit repository-relative paths (`bin/microfat-stub`, `../bin/microfat-stub`) are prohibited to prevent arbitrary stub injection.
 
 ### Preserve packed bytes during packaging and installation

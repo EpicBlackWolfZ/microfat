@@ -121,6 +121,7 @@ type RunOptions struct {
 	HeadRepository string
 	BaseRepository string
 	Go             string
+	Cargo          string
 	Fortio         string
 	Helper         string
 	OutputDir      string
@@ -136,6 +137,9 @@ func (o *RunOptions) resolve() error {
 	}
 	if o.Go == "" {
 		o.Go = "go"
+	}
+	if o.Cargo == "" {
+		o.Cargo = "cargo"
 	}
 	if o.LogWriter == nil {
 		o.LogWriter = os.Stderr

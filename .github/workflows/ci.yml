@@ -216,6 +216,11 @@ jobs:
         with:
           version: ${{ steps.toolchain.outputs.task }}
 
+      - name: Install pinned Rust toolchain
+        uses: ./.github/actions/setup-rust
+        with:
+          targets: x86_64-unknown-linux-musl aarch64-unknown-linux-musl
+
       - name: Run Unit Tests with Race Detection & Coverage
         env:
           MICROFAT_SBOM_TESTS: required
@@ -227,7 +232,7 @@ jobs:
 
       - name: Verify Coverage & Test Artifacts
         run: |
-          for f in coverage.out .work/tests/default.out .work/tests/minimal.out .work/tests/junit-default.xml .work/tests/junit-minimal.xml; do
+          for f in coverage.out .work/tests/default.out .work/tests/junit-default.xml; do
             if [ ! -s "$f" ]; then
               echo "Expected artifact $f is missing or empty" >&2
               exit 1
@@ -257,7 +262,7 @@ jobs:
               pkg=$(echo "$line" | awk '{print $1}')
               pct=$(echo "$line" | awk '{print $NF}')
               if [ "$pkg" = "total:" ]; then
-                echo "| **Total (Default/Minimal Source Union)** | **$pct** |"
+                echo "| **Total (Default Profile)** | **$pct** |"
               else
                 echo "| \`$pkg\` | $pct |"
               fi
@@ -292,20 +297,6 @@ jobs:
           version: ${{ steps.toolchain.outputs.codecov }}
           fail_ci_if_error: false
 
-      - name: Upload Minimal Profile Coverage to Codecov
-        id: codecov_minimal
-        if: ${{ !cancelled() && hashFiles('.work/tests/minimal.out') != '' }}
-        continue-on-error: true
-        timeout-minutes: 3
-        uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5 # v7.1.1
-        with:
-          token: ${{ secrets.CODECOV_TOKEN }}
-          files: .work/tests/minimal.out
-          flags: minimal-profile
-          disable_search: true
-          version: ${{ steps.toolchain.outputs.codecov }}
-          fail_ci_if_error: false
-
       - name: Upload Default Test Analytics to Codecov
         id: codecov_tests_default
         if: ${{ !cancelled() && hashFiles('.work/tests/junit-default.xml') != '' }}
@@ -321,21 +312,6 @@ jobs:
           version: ${{ steps.toolchain.outputs.codecov }}
           fail_ci_if_error: false
 
-      - name: Upload Minimal Test Analytics to Codecov
-        id: codecov_tests_minimal
-        if: ${{ !cancelled() && hashFiles('.work/tests/junit-minimal.xml') != '' }}
-        continue-on-error: true
-        timeout-minutes: 3
-        uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5 # v7.1.1
-        with:
-          token: ${{ secrets.CODECOV_TOKEN }}
-          report_type: test_results
-          files: .work/tests/junit-minimal.xml
-          flags: minimal-profile
-          disable_search: true
-          version: ${{ steps.toolchain.outputs.codecov }}
-          fail_ci_if_error: false
-
       - name: Report Codecov Upload Status
         if: always()
         run: |
@@ -346,9 +322,7 @@ jobs:
             echo "| :--- | :--- | :--- |"
             echo "| Unified Coverage (\`coverage.out\`) | ${{ steps.codecov_unified.conclusion || 'skipped' }} | ${{ steps.codecov_unified.outcome || 'skipped' }} |"
             echo "| Default Profile (\`default.out\`) | ${{ steps.codecov_default.conclusion || 'skipped' }} | ${{ steps.codecov_default.outcome || 'skipped' }} |"
-            echo "| Minimal Profile (\`minimal.out\`) | ${{ steps.codecov_minimal.conclusion || 'skipped' }} | ${{ steps.codecov_minimal.outcome || 'skipped' }} |"
             echo "| Default Tests (\`junit-default.xml\`) | ${{ steps.codecov_tests_default.conclusion || 'skipped' }} | ${{ steps.codecov_tests_default.outcome || 'skipped' }} |"
-            echo "| Minimal Tests (\`junit-minimal.xml\`) | ${{ steps.codecov_tests_minimal.conclusion || 'skipped' }} | ${{ steps.codecov_tests_minimal.outcome || 'skipped' }} |"
           } >> "${GITHUB_STEP_SUMMARY}"
 
   formal:
@@ -467,6 +441,20 @@ jobs:
         timeout-minutes: 10
         run: task coverage-rust RUST_COVERAGE_THRESHOLD=95
 
+      - name: Upload Rust Stub Coverage to Codecov
+        id: codecov_rust_stub
+        if: ${{ !cancelled() && hashFiles('.work/tests/rust-core.lcov') != '' }}
+        continue-on-error: true
+        timeout-minutes: 3
+        uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5 # v7.1.1
+        with:
+          token: ${{ secrets.CODECOV_TOKEN }}
+          files: .work/tests/rust-core.lcov
+          flags: rust-stub
+          disable_search: true
+          version: ${{ steps.toolchain.outputs.codecov }}
+          fail_ci_if_error: false
+
       - name: Cross-compile static musl release stubs (amd64 & arm64)
         id: rust-cross-build
         timeout-minutes: 10
@@ -519,6 +507,9 @@ jobs:
         uses: ./.github/actions/setup-task
         with:
           version: ${{ steps.toolchain.outputs.task }}
+
+      - name: Install pinned Rust toolchain
+        uses: ./.github/actions/setup-rust
 
       - name: Run Developer Workflow Regression Tests
         run: |
@@ -641,6 +632,11 @@ jobs:
         with:
           version: ${{ steps.toolchain.outputs.task }}
 
+      - name: Install pinned Rust toolchain
+        uses: ./.github/actions/setup-rust
+        with:
+          targets: x86_64-unknown-linux-musl aarch64-unknown-linux-musl
+
       - name: Compile Standard Binaries
         run: |
           tooling_path=$(bash scripts/tooling-path.sh)
@@ -760,6 +756,7 @@ jobs:
       - uses: ./.github/actions/setup-task
         with:
           version: ${{ steps.toolchain.outputs.task }}
+      - uses: ./.github/actions/setup-rust
       - name: Build baseline native helper
         run: |
           task build
@@ -821,6 +818,7 @@ jobs:
       - uses: ./.github/actions/setup-task
         with:
           version: ${{ steps.toolchain.outputs.task }}
+      - uses: ./.github/actions/setup-rust
       - name: Require real mounts, chroots, procfs controls and deployment changes
         run: task qualify-mounts MOUNT_TESTS=required MOUNT_BACKEND=sudo
       - name: Preserve native mount evidence even on failure
@@ -859,6 +857,7 @@ jobs:
       - uses: ./.github/actions/setup-task
         with:
           version: ${{ steps.toolchain.outputs.task }}
+      - uses: ./.github/actions/setup-rust
       - name: Qualify native E2E fixtures, epochs, cache descriptors and telemetry
         env:
           MATRIX_ARCH: ${{ matrix.arch }}
@@ -938,6 +937,9 @@ jobs:
       - uses: ./.github/actions/setup-task
         with:
           version: ${{ steps.toolchain.outputs.task }}
+      - uses: ./.github/actions/setup-rust
+        with:
+          targets: x86_64-unknown-linux-musl aarch64-unknown-linux-musl
       - name: Extract authenticated static emulator without installing handlers
         run: bash scripts/acquire-qemu.sh .work/qemu-tool
       - name: Require isolated F-only controls and launcher matrix
@@ -978,6 +980,9 @@ jobs:
       - uses: ./.github/actions/setup-task
         with:
           version: ${{ steps.toolchain.outputs.task }}
+      - uses: ./.github/actions/setup-rust
+        with:
+          targets: x86_64-unknown-linux-musl aarch64-unknown-linux-musl
       - name: Install user-mode CPU emulator
         run: |
           sudo apt-get update

@@ -22,12 +22,23 @@ resolve_variant_with_wait() {
     return 1
 }
 
+SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)"
+RELEASE_COMMIT="${1:-$(git rev-parse HEAD 2>/dev/null || echo unknown)}"
+
+echo "==> Building static musl Rust launcher stubs for amd64 and arm64..."
+STUB_AMD64="dist/microfat-stub-amd64_linux_amd64_v1/microfat-stub"
+STUB_MIN_AMD64="dist/microfat-stub-minimal-amd64_linux_amd64_v1/microfat-stub-minimal"
+STUB_ARM64="dist/microfat-stub-arm64_linux_arm64_v8.0/microfat-stub"
+STUB_MIN_ARM64="dist/microfat-stub-minimal-arm64_linux_arm64_v8.0/microfat-stub-minimal"
+
+bash "${SCRIPT_DIR}/build-rust-stubs.sh" amd64 "${STUB_AMD64}" "${STUB_MIN_AMD64}" "${RELEASE_COMMIT}"
+bash "${SCRIPT_DIR}/build-rust-stubs.sh" arm64 "${STUB_ARM64}" "${STUB_MIN_ARM64}" "${RELEASE_COMMIT}"
+
 # 1. AMD64 Fat Binary Assembly
 V1=$(resolve_variant_with_wait "dist/microfat-amd64_linux_amd64_v1/microfat" "dist/microfat-amd64_linux_amd64/microfat")
 V2=$(resolve_variant_with_wait "dist/microfat-amd64_linux_amd64_v2/microfat" "dist/microfat-amd64_linux_amd64/microfat")
 V3=$(resolve_variant_with_wait "dist/microfat-amd64_linux_amd64_v3/microfat" "dist/microfat-amd64_linux_amd64/microfat")
 V4=$(resolve_variant_with_wait "dist/microfat-amd64_linux_amd64_v4/microfat" "dist/microfat-amd64_linux_amd64/microfat")
-STUB_AMD64=$(resolve_variant_with_wait "dist/microfat-stub-amd64_linux_amd64_v1/microfat-stub" "dist/microfat-stub-amd64_linux_amd64/microfat-stub")
 OUT_AMD64="dist/microfat_linux_amd64_fat"
 
 if [[ -n "${V1}" && -n "${V2}" && -n "${V3}" && -n "${V4}" && -n "${STUB_AMD64}" ]]; then
@@ -52,7 +63,6 @@ fi
 ARM_V80=$(resolve_variant_with_wait "dist/microfat-arm64-v8.0_linux_arm64_v8.0/microfat" "dist/microfat-arm64-v8.0_linux_arm64/microfat")
 ARM_V82=$(resolve_variant_with_wait "dist/microfat-arm64-v8.2_linux_arm64_v8.2/microfat" "dist/microfat-arm64-v8.2_linux_arm64/microfat")
 ARM_V90=$(resolve_variant_with_wait "dist/microfat-arm64-v9.0_linux_arm64_v9.0/microfat" "dist/microfat-arm64-v9.0_linux_arm64/microfat")
-STUB_ARM64=$(resolve_variant_with_wait "dist/microfat-stub-arm64_linux_arm64_v8.0/microfat-stub" "dist/microfat-stub-arm64_linux_arm64/microfat-stub")
 OUT_ARM64="dist/microfat_linux_arm64_fat"
 
 if [[ -n "${ARM_V80}" && -n "${ARM_V82}" && -n "${ARM_V90}" && -n "${STUB_ARM64}" ]]; then

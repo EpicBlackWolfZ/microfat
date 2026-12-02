@@ -105,12 +105,12 @@ func buildQemuProducts(t *testing.T, output, emulator string) qemuProducts {
 	for _, item := range []struct{ pkg, out, flags string }{
 		{"./testdata/mount_reporter", p.reporter, qemuStripped},
 		{"./testdata/descriptor_probe", p.probe, qemuStripped},
-		{stubPackagePath, p.full, qemuStripped},
-		{stubPackagePath, p.minimal, "-tags=minimal"},
 	} {
 		require.NoError(t, compileBinaryWithFlags(item.pkg, item.out,
 			[]string{envStatic, "GOOS=linux", "GOARCH=arm64", stubEnvARM64}, item.flags))
 	}
+	require.NoError(t, buildStubForArch(archARM64, launcherFullProfile, p.full))
+	require.NoError(t, buildStubForArch(archARM64, launcherMinimalProfile, p.minimal))
 	require.NoError(t, compileBinary("./testdata/descriptor_probe", p.nativeProbe,
 		[]string{envStatic, "GOARCH=amd64", envBaselineAMD64}))
 	p.digest = mountDigest(t, p.reporter)

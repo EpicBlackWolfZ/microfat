@@ -274,6 +274,19 @@ func prepare(base, candidate, output string) (artifacts, error) {
 		_, err := command(dir, cleanEnv(levelEnv), "go", append(args, "-o", target, pkg)...)
 		return err
 	}
+	buildStub := func(dir, target, profile string) error {
+		if _, statErr := os.Stat(filepath.Join(dir, "cmd", "microfat-stub")); os.IsNotExist(statErr) {
+			fullOut, minOut := target+"-full.tmp", target+"-min.tmp"
+			if profile == "minimal" {
+				minOut = target
+			} else {
+				fullOut = target
+			}
+			_, err := command(dir, cleanEnv(), "bash", filepath.Join(dir, "scripts/build-rust-stubs.sh"), runtime.GOARCH, fullOut, minOut)
+			return err
+		}
+		return build(dir, target, "./cmd/microfat-stub", profile)
+	}
 	if err := build(candidate, item.Native, "./tests/e2e/testdata/telemetry/fixture", ""); err != nil {
 		return item, err
 	}
@@ -295,7 +308,7 @@ func prepare(base, candidate, output string) (artifacts, error) {
 		var stubIDs []identity
 		for _, arm := range []struct{ name, dir string }{{baseline, base}, {candidateArm, candidate}} {
 			stub := filepath.Join(output, profile+"-"+arm.name+"-stub")
-			if err := build(arm.dir, stub, "./cmd/microfat-stub", profile); err != nil {
+			if err := buildStub(arm.dir, stub, profile); err != nil {
 				return item, err
 			}
 			stubID, err := identify(stub)

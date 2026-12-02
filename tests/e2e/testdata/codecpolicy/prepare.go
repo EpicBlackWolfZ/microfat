@@ -231,18 +231,24 @@ func prepare(dir, output, root string, study studyConfig) (prepared, error) {
 	wanted := groups()
 	// Rebuild all current tools outside timing; reproducible byte equality binds manifest provenance to source.
 	for _, stub := range []string{fullStub, minimalStub, "microfat"} {
-		name, pkg := "stub-"+stub, "./cmd/microfat-stub"
-		if stub == "microfat" {
-			name, pkg = "microfat", "./cmd/microfat"
-		}
+		name := "stub-" + stub
 		target := filepath.Join(output, "rebuilt-"+name)
-		args := []string{"build", "-mod=readonly", "-trimpath", "-buildvcs=false", "-ldflags=-s -w -buildid="}
-		if stub == minimalStub {
-			args = append(args, "-tags=minimal")
-		}
-		args = append(args, "-o", target, pkg)
-		if _, err := command(study, root, "go", args...); err != nil {
-			return items, err
+		if stub == "microfat" {
+			name = "microfat"
+			target = filepath.Join(output, "rebuilt-"+name)
+			args := []string{"build", "-mod=readonly", "-trimpath", "-buildvcs=false", "-ldflags=-s -w -buildid=", "-o", target, "./cmd/microfat"}
+			if _, err := command(study, root, "go", args...); err != nil {
+				return items, err
+			}
+		} else {
+			fullOut := filepath.Join(output, "rebuilt-stub-"+fullStub)
+			minOut := filepath.Join(output, "rebuilt-stub-"+minimalStub)
+			if stub == fullStub {
+				if _, err := command(study, root, "bash", filepath.Join(root, "scripts/build-rust-stubs.sh"),
+					runtime.GOARCH, fullOut, minOut, items.Corpus.Revision); err != nil {
+					return items, err
+				}
+			}
 		}
 		original, err := identify(filepath.Join(dir, name))
 		if err != nil {

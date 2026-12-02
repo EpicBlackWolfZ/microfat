@@ -34,14 +34,13 @@ func TestPrivilegedLauncherRejection(t *testing.T) {
 	t.Cleanup(func() { os.RemoveAll(dir) })
 	require.NoError(t, os.Chmod(dir, defaultFilePerm))
 	minimal := filepath.Join(dir, "minimal-stub")
-	output, err := exec.CommandContext(ctx, "go", "build", "-tags=minimal", "-o", minimal, stubPackagePath).CombinedOutput()
-	require.NoError(t, err, string(output))
+	require.NoError(t, buildStubForArch(currentHostArch, "minimal", minimal))
 	level := "v1"
 	if currentHostArch == archARM64 {
 		level = "v8.0"
 	}
 	minimalFat := filepath.Join(dir, "minimal-fat")
-	output, err = exec.CommandContext(ctx, cliPath, "pack", "--stub", minimal, "--arch", currentHostArch,
+	output, err := exec.CommandContext(ctx, cliPath, "pack", "--stub", minimal, "--arch", currentHostArch,
 		"-v", level+"="+goldenVariantBins[level], "-o", minimalFat).CombinedOutput()
 	require.NoError(t, err, string(output))
 	for _, profile := range []struct{ name, path string }{{"full", goldenFatBin}, {"minimal", minimalFat}} {

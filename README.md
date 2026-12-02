@@ -106,7 +106,9 @@ The [v0.4.0 record](docs/releases/v0.4.0.md#release-acceptance),
 #### Via Go Toolchain
 ```bash
 go install github.com/EpicBlackWolfZ/microfat/cmd/microfat@latest
-go install github.com/EpicBlackWolfZ/microfat/cmd/microfat-stub@latest
+# Companion launcher stubs (`microfat-stub-minimal` default, `microfat-stub` full) are built in Rust;
+# install a release archive / Homebrew package or run `task build` from a source checkout so `microfat`
+# finds `microfat-stub-minimal` / `microfat-stub` beside it or on $PATH.
 ```
 
 ### 2. Detect Host CPU Capabilities & Environment Readiness

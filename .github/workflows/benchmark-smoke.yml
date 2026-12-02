@@ -35,6 +35,8 @@ jobs:
         with:
           version: ${{ steps.toolchain.outputs.task }}
           cache: 'false'
+      - name: Install pinned Rust toolchain
+        uses: ./.github/actions/setup-rust
 
       - run: task benchmark-tools
       - name: Run paired smoke with trusted baseline policy

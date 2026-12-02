@@ -58,6 +58,11 @@ func (f *runtimeFake) execute(_ context.Context, spec process.Spec) (releaseaudi
 	}
 	result := releaseaudit.Result{}
 	switch spec.Path {
+	case "bash":
+		require.Contains(f.t, spec.Args[0], "build-rust-stubs.sh")
+		require.GreaterOrEqual(f.t, len(spec.Args), 4)
+		require.NoError(f.t, os.WriteFile(spec.Args[2], []byte("fake "+filepath.Base(spec.Args[2])+" rust-full"), privateMode))
+		require.NoError(f.t, os.WriteFile(spec.Args[3], []byte("fake "+filepath.Base(spec.Args[3])+" rust-minimal"), privateMode))
 	case "go":
 		if spec.Args[0] == "version" {
 			result.Stdout = "go version go" + microfat.GoVersion() + " linux/" + f.c.summary.Architecture

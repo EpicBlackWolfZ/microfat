@@ -80,8 +80,6 @@ apply. They are separate from the 18 explicit Revive exceptions above.
 | [ValidateExperiment](benchmarks/schema/validation.go) | Keep fail-fast schema, identity, timestamp and environment validation in explicit order before scenario traversal. |
 | [validateAnalysis](benchmarks/schema/validation.go) | Keep finite-value, sample-count and percentile boundary checks explicit; no generic reflection validator. |
 | [validateScenario](benchmarks/schema/validation.go) | Keep observation identity, temporal ordering and metric validation adjacent; invalid observations must not reach analysis. |
-| [buildAutoTunedEnviron](cmd/microfat-stub/exec_linux.go) | Keep user environment precedence, dry-run handling and dispatch metadata explicit without another launcher dependency. |
-| [executeViaCache](cmd/microfat-stub/exec_linux.go) | Keep directory and executable descriptor ownership, materialization and execution cleanup in the same scope. |
 | [newPackCmd](cmd/microfat/main.go) | Reuse existing build options and flag binding; keep manifest and direct-variant validation paths explicit. |
 | [newPrewarmCmd](cmd/microfat/main.go) | Share JSON rendering; keep verify-only nonmutation and prewarm materialization paths explicit. |
 | [newTrimCmd](cmd/microfat/main.go) | Keep input descriptor and temporary-output ownership, sync, chmod, close and atomic rename in one CLI operation. |

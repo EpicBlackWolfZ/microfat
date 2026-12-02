@@ -18,6 +18,7 @@ import (
 	"github.com/EpicBlackWolfZ/microfat/internal/codec"
 	"github.com/EpicBlackWolfZ/microfat/internal/format"
 	"github.com/EpicBlackWolfZ/microfat/internal/microarch"
+	"github.com/EpicBlackWolfZ/microfat/internal/testutil"
 	"github.com/klauspost/compress/zstd"
 	"github.com/pierrec/lz4/v4"
 	"github.com/stretchr/testify/assert"
@@ -60,8 +61,9 @@ func TestVariantCompressionMixedCodecExecutionMatrix(t *testing.T) {
 	dir := t.TempDir()
 	cli := filepath.Join(dir, testBinaryMicrofat)
 	mixedCodecBuild(t, cli, ".", "")
-	mixedCodecBuild(t, filepath.Join(dir, releaseFullStub), "../microfat-stub", "")
-	mixedCodecBuild(t, filepath.Join(dir, releaseMinStub), "../microfat-stub", "minimal")
+	repoRoot := testutil.RepoRoot(t)
+	require.NoError(t, testutil.BuildRustStub(repoRoot, runtime.GOARCH, "full", filepath.Join(dir, releaseFullStub)))
+	require.NoError(t, testutil.BuildRustStub(repoRoot, runtime.GOARCH, "minimal", filepath.Join(dir, releaseMinStub)))
 
 	source := filepath.Join(dir, "payload.go")
 	require.NoError(t, os.WriteFile(source, []byte(`package main

@@ -159,6 +159,7 @@ func TestRustStubFullInfoAndRuntimeParity(t *testing.T) {
 		autoInfo := unmarshalBinaryInfoJSON(t, autoOut)
 		require.Equal(t, "v3", autoInfo.ContainerFormat)
 		require.Equal(t, "auto", autoInfo.ExecMode)
+		require.Equal(t, format.StubEngineRustFull, autoInfo.StubEngine)
 		require.NotNil(t, autoInfo.Runtime)
 		require.Equal(t, "enabled", autoInfo.Runtime.Autotune)
 		require.Len(t, autoInfo.Runtime.Candidates, 2)

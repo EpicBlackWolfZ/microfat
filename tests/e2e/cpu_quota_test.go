@@ -63,8 +63,8 @@ func cpuQuotaProducts(t *testing.T) (string, string, map[string]string) {
 	require.NoError(t, compileBinary(cpuQuotaFixture, reporter, baselineEnv))
 	require.NoError(t, compileBinaryWithFlags(cpuQuotaFixture, autoload, baselineEnv, "-tags=cpuquota_autoload"))
 	full, minimal := filepath.Join(dir, "microfat-stub"), filepath.Join(dir, "microfat-stub-minimal")
-	require.NoError(t, compileBinaryWithFlags(stubPackagePath, full, baselineEnv, "-tags="))
-	require.NoError(t, compileBinaryWithFlags(stubPackagePath, minimal, baselineEnv, "-tags=minimal"))
+	require.NoError(t, buildStubForArch(currentHostArch, launcherFullProfile, full))
+	require.NoError(t, buildStubForArch(currentHostArch, launcherMinimalProfile, minimal))
 	fat := make(map[string]string)
 	for profile, stub := range map[string]string{launcherFullProfile: full, launcherMinimalProfile: minimal} {
 		fat[profile] = filepath.Join(dir, "quota-"+profile+".fat")

@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"strings"
 
+	"github.com/EpicBlackWolfZ/microfat/internal/format"
 	"github.com/EpicBlackWolfZ/microfat/internal/inputfile"
 	"github.com/EpicBlackWolfZ/microfat/internal/install"
 )
@@ -40,19 +41,28 @@ type ResolveStubOptions struct {
 // StubCompanionName returns the expected binary filename for the specified stub profile.
 func StubCompanionName(profile string) (string, error) {
 	switch profile {
-	case "", StubProfileFull:
-		return StubBinaryFull, nil
-	case StubProfileMinimal:
+	case "", StubProfileMinimal:
 		return StubBinaryMinimal, nil
+	case StubProfileFull:
+		return StubBinaryFull, nil
 	default:
-		return "", fmt.Errorf("%w: %q (expected %q or %q)", ErrInvalidStubProfile, profile, StubProfileFull, StubProfileMinimal)
+		return "", fmt.Errorf("%w: %q (expected %q or %q)", ErrInvalidStubProfile, profile, StubProfileMinimal, StubProfileFull)
 	}
 }
 
 // DetectStubProfile determines the launcher stub profile of a given stub file path
-// based on filename conventions and embedded Go buildinfo tags.
+// based on Rust ELF PT_NOTE provenance, filename conventions, and legacy Go buildinfo tags.
 // Returns StubProfileMinimal, StubProfileFull, or "" if indeterminate.
 func DetectStubProfile(stubPath string) string {
+	if prov, err := format.ReadStubProvenance(stubPath); err == nil && prov != nil {
+		switch prov.Engine() {
+		case format.StubEngineRustMinimal:
+			return StubProfileMinimal
+		case format.StubEngineRustFull:
+			return StubProfileFull
+		}
+	}
+
 	base := filepath.Base(stubPath)
 	if base == StubBinaryMinimal || strings.HasSuffix(base, "-minimal") || strings.Contains(base, "stub-minimal") {
 		return StubProfileMinimal
@@ -67,8 +77,8 @@ func DetectStubProfile(stubPath string) string {
 		if bi, err := readBuildInfoFunc(f); err == nil && bi != nil {
 			for _, s := range bi.Settings {
 				if s.Key == "-tags" {
-					for _, tag := range strings.Split(s.Value, ",") {
-						if strings.TrimSpace(tag) == "minimal" {
+					for tag := range strings.SplitSeq(s.Value, ",") {
+						if strings.TrimSpace(tag) == StubProfileMinimal {
 							return StubProfileMinimal
 						}
 					}
@@ -329,7 +339,7 @@ func ResolveStubWithOptions(opts ResolveStubOptions) (string, error) {
 	}
 
 	// 3. Determine effective profile for companion stub discovery
-	effectiveProfile := StubProfileFull
+	effectiveProfile := StubProfileMinimal
 	if opts.ManifestProfile != "" {
 		effectiveProfile = opts.ManifestProfile
 	}
@@ -345,7 +355,7 @@ func ResolveStubWithOptions(opts ResolveStubOptions) (string, error) {
 	return discoverCompanionStub(companionName, opts.TargetArch, effectiveProfile)
 }
 
-// ResolveStubPath resolves the path to the microfat launcher stub binary using full profile defaults.
+// ResolveStubPath resolves the path to the microfat launcher stub binary using minimal profile defaults.
 func ResolveStubPath(cliStub, manifestStub, manifestDir string) (string, error) {
 	return ResolveStubWithOptions(ResolveStubOptions{
 		CLIStub:      cliStub,

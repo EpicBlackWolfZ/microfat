@@ -25,7 +25,11 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-const testReadme = "README.md"
+const (
+	testReadme        = "README.md"
+	arm64BaselineTier = "v8.0"
+	stubImplRust      = "rust"
+)
 
 type tarEntry struct {
 	Name     string
@@ -137,7 +141,7 @@ func createValidFatBinaryWithCodec(t *testing.T, arch string, tiers []string, di
 	t.Helper()
 	baselineTier := "v1"
 	if arch == releasecheck.ArchARM64 {
-		baselineTier = "v8.0"
+		baselineTier = arm64BaselineTier
 	}
 	stubBytes := getCompiledTestBinary(t, arch, baselineTier)
 
@@ -232,7 +236,7 @@ func createStandardValidEntries(t *testing.T, arch string, contract *releasechec
 	fatData := createValidFatBinary(t, arch, tiers)
 	baselineTier := "v1"
 	if arch == releasecheck.ArchARM64 {
-		baselineTier = "v8.0"
+		baselineTier = arm64BaselineTier
 	}
 	stubData := getCompiledTestBinary(t, arch, baselineTier)
 
@@ -983,6 +987,73 @@ func TestValidateISABuildSettings_DirectUnitTests(t *testing.T) {
 		})
 		require.Error(t, err)
 		assert.Contains(t, err.Error(), "not a valid arm64 ELF binary")
+	})
+
+	t.Run("RustStubProvenance_ValidAndErrors", func(t *testing.T) {
+		validStub := &releasecheck.ExecutableFacts{
+			ELFHeader: &elf.FileHeader{Machine: elf.EM_X86_64},
+			StubProvenance: &format.StubProvenance{
+				StubImpl:     stubImplRust,
+				Profile:      "minimal",
+				TargetTriple: "x86_64-unknown-linux-musl",
+				BaselineTier: "v1",
+			},
+		}
+		require.NoError(t, releasecheck.ValidateRootExecutableISA(releasecheck.ArchAMD64, releasecheck.ReleaseMinStub, validStub))
+
+		armFull := &releasecheck.ExecutableFacts{
+			ELFHeader: &elf.FileHeader{Machine: elf.EM_AARCH64},
+			StubProvenance: &format.StubProvenance{
+				StubImpl:     stubImplRust,
+				Profile:      "full",
+				TargetTriple: "aarch64-unknown-linux-musl",
+				BaselineTier: arm64BaselineTier,
+			},
+		}
+		require.NoError(t, releasecheck.ValidateRootExecutableISA(releasecheck.ArchARM64, releasecheck.ReleaseFullStub, armFull))
+
+		badOSABI := &releasecheck.ExecutableFacts{
+			ELFHeader:      &elf.FileHeader{Machine: elf.EM_X86_64, OSABI: elf.ELFOSABI_FREEBSD},
+			StubProvenance: validStub.StubProvenance,
+		}
+		require.ErrorContains(t, releasecheck.ValidateRootExecutableISA(releasecheck.ArchAMD64, releasecheck.ReleaseMinStub, badOSABI),
+			"incompatible with Linux")
+
+		badImpl := &releasecheck.ExecutableFacts{
+			ELFHeader:      &elf.FileHeader{Machine: elf.EM_X86_64},
+			StubProvenance: &format.StubProvenance{StubImpl: "c", Profile: "minimal"},
+		}
+		require.ErrorContains(t, releasecheck.ValidateRootExecutableISA(releasecheck.ArchAMD64, releasecheck.ReleaseMinStub, badImpl),
+			"unexpected stub implementation")
+
+		badTriple := &releasecheck.ExecutableFacts{
+			ELFHeader: &elf.FileHeader{Machine: elf.EM_X86_64},
+			StubProvenance: &format.StubProvenance{
+				StubImpl: stubImplRust, Profile: "minimal", TargetTriple: "aarch64-unknown-linux-musl", BaselineTier: "v1",
+			},
+		}
+		require.ErrorContains(t, releasecheck.ValidateRootExecutableISA(releasecheck.ArchAMD64, releasecheck.ReleaseMinStub, badTriple),
+			"target triple mismatch")
+
+		badTier := &releasecheck.ExecutableFacts{
+			ELFHeader: &elf.FileHeader{Machine: elf.EM_X86_64},
+			StubProvenance: &format.StubProvenance{
+				StubImpl: stubImplRust, Profile: "minimal", TargetTriple: "x86_64-unknown-linux-musl", BaselineTier: "v3",
+			},
+		}
+		require.ErrorContains(t, releasecheck.ValidateRootExecutableISA(releasecheck.ArchAMD64, releasecheck.ReleaseMinStub, badTier),
+			"baseline tier mismatch")
+
+		require.ErrorContains(t, releasecheck.ValidateRootExecutableISA(releasecheck.ArchAMD64, releasecheck.ReleaseFullStub, validStub),
+			"profile mismatch: expected full")
+		badFullProfile := &releasecheck.ExecutableFacts{
+			ELFHeader: &elf.FileHeader{Machine: elf.EM_AARCH64},
+			StubProvenance: &format.StubProvenance{
+				StubImpl: stubImplRust, Profile: "full", TargetTriple: "aarch64-unknown-linux-musl", BaselineTier: arm64BaselineTier,
+			},
+		}
+		require.ErrorContains(t, releasecheck.ValidateRootExecutableISA(releasecheck.ArchARM64, releasecheck.ReleaseMinStub, badFullProfile),
+			"profile mismatch: expected minimal")
 	})
 
 	t.Run("EmbeddedVariant_EdgeCases", func(t *testing.T) {

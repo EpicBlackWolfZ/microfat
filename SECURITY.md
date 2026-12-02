@@ -68,8 +68,8 @@ their tested scope, not proof that a program is free of vulnerabilities.
 - **Mandatory Kernel Memory Sealing (`memfd_create`)**:
   - In-memory execution creates an anonymous RAM descriptor with close-on-exec and sealing support.
     Executable memfd flags and a bounded compatibility retry account for kernel policy; see
-    [the implementation](cmd/microfat-stub/exec_linux.go) and
-    [kernel-policy regression tests](cmd/microfat-stub/memfd_policy_linux_test.go).
+    [the Rust memfd implementation](rust/crates/microfat-stub-runtime/src/memfd.rs) and
+    [Rust stub parity E2E tests](tests/e2e/rust_stub_parity_test.go).
   - Once variant payloads are extracted and validated against their embedded SHA-256 digests, the descriptor is sealed using `F_ADD_SEALS` with `F_SEAL_WRITE | F_SEAL_SHRINK | F_SEAL_GROW | F_SEAL_SEAL`.
   - `F_SEAL_WRITE` prevents any modification of the decompressed ELF binary in memory.
   - `F_SEAL_SHRINK` and `F_SEAL_GROW` prevent resizing or truncation of the executable memory region.
@@ -189,12 +189,12 @@ listed boundaries; they are not a claim of protection against the out-of-scope a
 
 | Boundary | Implementation | Representative regression coverage |
 | :--- | :--- | :--- |
-| Refuse elevated launch before application side effects; permit same-ID root absent elevation signals | [privilege probes](cmd/microfat-stub/privilege_linux.go) | [probe ordering/failures](cmd/microfat-stub/privilege_linux_test.go), [real launch cases](tests/e2e/privilege_test.go) |
-| Use the actual running launcher image across deployment unlink/replacement | [launcher entry](cmd/microfat-stub/main.go) | [paused-image replacement and metadata commands](tests/e2e/running_image_test.go) |
+| Refuse elevated launch before application side effects; permit same-ID root absent elevation signals | [privilege probes](rust/crates/microfat-stub-runtime/src/privilege.rs) | [core protocol predicates](rust/crates/microfat-stub-core/src/protocols.rs), [real launch cases](tests/e2e/privilege_test.go) |
+| Use the actual running launcher image across deployment unlink/replacement | [launcher entry](rust/crates/microfat-stub-runtime/src/launcher.rs) | [paused-image replacement and metadata commands](tests/e2e/running_image_test.go) |
 | Bounded trailer/index parsing and payload integrity | [format validation](internal/format/format.go), [bounded decoding](internal/codec/codec.go) | [malformed legacy JSON](tests/e2e/legacy_json_test.go), [corruption](tests/e2e/corruption_test.go), [format fuzzing](internal/format/format_fuzz_test.go) |
 | Nonblocking regular-file inputs before parsing/building | [input descriptor validation](internal/inputfile/input.go) | [FIFO CLI rejection](tests/e2e/input_safety_test.go), [input unit tests](internal/inputfile/input_test.go) |
-| Mandatory sealed memfd and explicit-mode failure | [execution](cmd/microfat-stub/exec_linux.go) | [sealing/fallback fault tests](cmd/microfat-stub/chaos_test.go), [executable memfd policy](cmd/microfat-stub/memfd_policy_linux_test.go) |
-| Cache-first auto lookup, mandatory hit checks and bounded fallback order | [dispatch](cmd/microfat-stub/exec_linux.go) | [dispatch fault tests](cmd/microfat-stub/cache_first_linux_test.go), [full/minimal launch cases](tests/e2e/cache_first_test.go) |
+| Mandatory sealed memfd and explicit-mode failure | [memfd execution](rust/crates/microfat-stub-runtime/src/memfd.rs) | [Rust launcher dispatch](rust/crates/microfat-stub-runtime/src/launcher.rs), [memfd/cache E2E tests](tests/e2e/memfd_cache_test.go) |
+| Cache-first auto lookup, mandatory hit checks and bounded fallback order | [cache and launcher dispatch](rust/crates/microfat-stub-runtime/src/cache.rs) | [core protocol verification](rust/crates/microfat-stub-core/src/protocols.rs), [full/minimal launch cases](tests/e2e/cache_first_test.go) |
 | Validated cache directory/entry descriptors; read-only verification | [cache descriptor operations](internal/format/cache_unix.go), [cache management](internal/cache/cache_unix.go) | [cache security](tests/e2e/cache_security_test.go), [FIFO entries](tests/e2e/cache_fifo_test.go), [read-only checks](tests/e2e/cache_readonly_test.go) |
 | Consistency-checked executable location hints | [origin resolution](internal/builder/origin.go), [runtimeinfo resolver](runtimeinfo/executable.go) | [origin regressions](internal/builder/origin_test.go), [stub discovery](internal/builder/stub_test.go), [runtimeinfo resolver tests](runtimeinfo/executable_test.go) |
 | Authenticate verifier/helper and product archive before execution/extraction | [bootstrap](scripts/install.sh), [acquisition](internal/installrelease/client.go) | [bootstrap tampering](cmd/microfat-install/bootstrap_test.go), [real signature rejection](tests/e2e/release_signature_test.go) |
@@ -213,7 +213,7 @@ particular host. The linked constants and checks are authoritative when versions
 | One uncompressed variant | 1,073,741,824 bytes (1 GiB) | `MaxPayloadSize` in [format.go](internal/format/format.go); decoder output is also capped |
 | Shared dictionary | 1,048,576 bytes (1 MiB) | `MaxDictionarySize` in [format.go](internal/format/format.go) |
 | Build manifest | 1,048,576 bytes (1 MiB) | `maxManifestBytes` in [manifest.go](internal/builder/manifest.go) |
-| Secure-execution auxiliary vector read | 4,096 bytes | `maxAuxvBytes` in [privilege_linux.go](cmd/microfat-stub/privilege_linux.go) |
+| Secure-execution auxiliary vector read | 4,096 bytes | `read_cstr_bounded` in [privilege.rs](rust/crates/microfat-stub-runtime/src/privilege.rs) |
 
 Range checks reject negative/overflowing or overlapping offsets and inconsistent declared sizes.
 These per-input bounds do not cap total process RSS, the sum of variants, concurrent launchers or

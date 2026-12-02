@@ -58,7 +58,7 @@ func managedLayoutFixture(t *testing.T, cli, minimal string) (bin, store, old st
 
 func TestManagedGenerationPausedUpgrade(t *testing.T) {
 	minimal := filepath.Join(t.TempDir(), "minimal")
-	require.NoError(t, compileBinaryWithFlags(stubPackagePath, minimal, []string{envBaselineAMD64, "GOARM64=v8.0"}, "-tags=minimal"))
+	require.NoError(t, buildStubForArch(currentHostArch, launcherMinimalProfile, minimal))
 	level := "v1"
 	if currentHostArch == archARM64 {
 		level = manifestARM64Base

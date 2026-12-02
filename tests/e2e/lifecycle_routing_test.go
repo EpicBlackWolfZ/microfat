@@ -23,19 +23,13 @@ func TestLauncherLifecycleOptionRouting(t *testing.T) {
 	stubEnv := []string{envBaselineAMD64, "GOARM64=" + manifestARM64Base}
 	require.NoError(t, compileBinary("./testdata/whitespace_reporter", payload, stubEnv))
 
-	profiles := []struct {
-		name string
-		tags string
-	}{
-		{name: launcherFullProfile, tags: "-tags="},
-		{name: launcherMinimalProfile, tags: "-tags=minimal"},
-	}
+	profiles := []string{launcherFullProfile, launcherMinimalProfile}
 	for _, profile := range profiles {
-		t.Run(profile.name, func(t *testing.T) {
+		t.Run(profile, func(t *testing.T) {
 			t.Parallel()
 			profileDir := t.TempDir()
 			stub := filepath.Join(profileDir, "stub")
-			require.NoError(t, compileBinaryWithFlags(stubPackagePath, stub, stubEnv, profile.tags, "-ldflags=-s -w"))
+			require.NoError(t, buildStubForArch(currentHostArch, profile, stub))
 			fat := filepath.Join(profileDir, "argv.fat")
 			require.NoError(t, packBinary(cliPath, stub, "lifecycle-routing", fat,
 				map[string]string{baselineHostLevel(): payload}))
@@ -44,7 +38,7 @@ func TestLauncherLifecycleOptionRouting(t *testing.T) {
 				t.Parallel()
 				testLifecyclePayloadArguments(t, fat)
 			})
-			if profile.name == launcherFullProfile {
+			if profile == launcherFullProfile {
 				t.Run("NonTransformingCommands", func(t *testing.T) {
 					t.Parallel()
 					testLifecycleNonTransformingCommands(t, fat)

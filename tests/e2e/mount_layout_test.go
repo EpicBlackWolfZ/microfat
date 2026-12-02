@@ -283,11 +283,12 @@ func buildMountProducts(t *testing.T, dir string) mountProducts {
 		{"./testdata/mount_runner", p.controller, "-ldflags=-s -w"},
 		{"./testdata/mount_reporter", p.reporter, "-ldflags=-s -w"},
 		{"./testdata/mount_reporter", p.replacement, "-ldflags=-s -w -X main.identity=replacement"},
-		{cliPackagePath, p.cli, "-ldflags=-s -w"}, {stubPackagePath, p.full, "-ldflags=-s -w"},
-		{stubPackagePath, p.minimal, "-tags=minimal"},
+		{cliPackagePath, p.cli, "-ldflags=-s -w"},
 	} {
 		require.NoError(t, compileBinaryWithFlags(item.pkg, item.out, env, item.flags))
 	}
+	require.NoError(t, buildStubForArch(currentHostArch, launcherFullProfile, p.full))
+	require.NoError(t, buildStubForArch(currentHostArch, launcherMinimalProfile, p.minimal))
 	p.digest = mountDigest(t, p.reporter)
 	return p
 }
