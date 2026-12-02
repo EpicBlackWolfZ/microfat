@@ -604,14 +604,22 @@ tasks:
       {{.TASK_ENV}}
       "$GO" mod verify
   snapshot:
-    desc: Build a local GoReleaser snapshot without publication or signing
+    desc: Build a local GoReleaser snapshot (with SBOMs when cdx-convert is installed) without publication or signing
     preconditions:
     - sh: command -v goreleaser >/dev/null
       msg: Install GoReleaser before snapshot packaging
     cmds:
     - |-
       {{.TASK_ENV}}
-      goreleaser release --snapshot --clean --skip=publish,sign,announce,validate,sbom
+      skip_steps='publish,sign,announce,validate'
+      if ! command -v cdx-convert >/dev/null; then
+        if [ "${MICROFAT_SBOM_TESTS:-}" = "required" ]; then
+          echo 'Install pinned cdx-convert with scripts/install-cdxgen.sh; MICROFAT_SBOM_TESTS=required forbids skipping SBOMs' >&2
+          exit 1
+        fi
+        skip_steps="${skip_steps},sbom"
+      fi
+      goreleaser release --snapshot --clean --skip="$skip_steps"
   demo:
     desc: Build and package the AMD64 example
     cmds:

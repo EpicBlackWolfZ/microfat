@@ -11,6 +11,8 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
+	"strings"
 	"testing"
 	"time"
 
@@ -19,6 +21,7 @@ import (
 	"github.com/EpicBlackWolfZ/microfat/internal/format"
 	"github.com/EpicBlackWolfZ/microfat/internal/releasecheck"
 	"github.com/EpicBlackWolfZ/microfat/internal/sbom"
+	"github.com/EpicBlackWolfZ/microfat/internal/testutil"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -208,4 +211,130 @@ func TestRejectUnpinnedConvertersAndInvalidInputs(t *testing.T) {
 	require.Error(t, err)
 	_, err = convertDocument(t.Context(), []byte("invalid"), Convert)
 	require.Error(t, err)
+}
+
+func TestGenerateRustStubCargoSBOMRoundTrip(t *testing.T) {
+	t.Parallel()
+	requireConverter(t)
+
+	arch := runtime.GOARCH
+	repoRoot := testutil.RepoRoot(t)
+	fullStubPath := filepath.Join(t.TempDir(), releasecheck.ReleaseFullStub)
+	minStubPath := filepath.Join(t.TempDir(), releasecheck.ReleaseMinStub)
+	require.NoError(t, testutil.BuildRustStub(repoRoot, arch, "full", fullStubPath))
+	require.NoError(t, testutil.BuildRustStub(repoRoot, arch, "minimal", minStubPath))
+	fullBytes, err := os.ReadFile(fullStubPath)
+	require.NoError(t, err)
+	minBytes, err := os.ReadFile(minStubPath)
+	require.NoError(t, err)
+
+	dir := t.TempDir()
+	app, dep := filepath.Join(dir, "app"), filepath.Join(dir, "dependency")
+	require.NoError(t, os.MkdirAll(app, 0o700))
+	require.NoError(t, os.MkdirAll(dep, 0o700))
+	require.NoError(t, os.WriteFile(filepath.Join(dep, "go.mod"),
+		[]byte("module example.com/dependency\n\ngo "+microfat.GoVersion()+"\n"), 0o600))
+	depSrc := []byte("package dependency\nfunc Value() string { return \"rust\" }\n")
+	require.NoError(t, os.WriteFile(filepath.Join(dep, "dep.go"), depSrc, 0o600))
+	require.NoError(t, os.WriteFile(filepath.Join(app, "main.go"),
+		[]byte("package main\nimport \"example.com/dependency\"\nfunc main(){ println(dependency.Value()) }\n"), 0o600))
+
+	contract, err := releasecheck.NewReleaseContract("0.5.0")
+	require.NoError(t, err)
+	var fat bytes.Buffer
+	fat.Write(fullBytes)
+	index := &format.Index{Version: format.FormatVersion2, TargetOS: fixtureOSLinux, TargetArch: arch}
+	for _, tier := range contract.ExpectedTiers[arch] {
+		mod := "module example.com/app\n\ngo " + microfat.GoVersion() + "\n\nrequire example.com/dependency " + fixtureModuleVersion +
+			"\nreplace example.com/dependency => ../dependency\n"
+		require.NoError(t, os.WriteFile(filepath.Join(app, "go.mod"), []byte(mod), 0o600))
+		binPath := filepath.Join(dir, "payload-"+tier)
+		cmd := exec.CommandContext(t.Context(), "go", "build", "-trimpath", "-ldflags=-s -w", "-o", binPath, ".")
+		cmd.Dir = app
+		if arch == releasecheck.ArchARM64 {
+			cmd.Env = append(os.Environ(), "GOOS=linux", "GOARCH="+releasecheck.ArchARM64, "CGO_ENABLED=0", "GOARM64="+tier)
+		} else {
+			cmd.Env = append(os.Environ(), "GOOS=linux", "GOARCH="+releasecheck.ArchAMD64, "CGO_ENABLED=0", "GOAMD64="+tier)
+		}
+		out, buildErr := cmd.CombinedOutput()
+		require.NoError(t, buildErr, "%s", out)
+		payload, readErr := os.ReadFile(binPath)
+		require.NoError(t, readErr)
+		hash := sha256.Sum256(payload)
+		index.Variants = append(index.Variants, format.VariantEntry{
+			Level: tier, Offset: int64(fat.Len()),
+			CompressedSize: int64(len(payload)), UncompressedSize: int64(len(payload)),
+			Compression: "none", SHA256: hex.EncodeToString(hash[:]),
+		})
+		fat.Write(payload)
+	}
+	_, err = format.WriteIndexAndTrailer(&fat, index, int64(fat.Len()))
+	require.NoError(t, err)
+
+	archive := filepath.Join(dir, contract.ExpectedArchives[arch])
+	writeArchiveFixture(t, archive, map[string][]byte{
+		releasecheck.ReleaseProjectName: fat.Bytes(),
+		releasecheck.ReleaseFullStub:    fullBytes,
+		releasecheck.ReleaseMinStub:     minBytes,
+		"LICENSE":                       []byte("Fixture project license\n"),
+	})
+
+	meta := Metadata{Version: "0.5.0", Commit: "fixture", Created: time.Unix(1735689600, 0).UTC()}
+	for _, kind := range []string{FormatCycloneDX, FormatSPDX} {
+		t.Run(kind, func(t *testing.T) {
+			data, genErr := Generate(t.Context(), archive, kind, meta, Convert)
+			require.NoError(t, genErr)
+			var catalog *sbom.Catalog
+			if kind == FormatSPDX {
+				graph, spdxErr := sbom.ReadSPDX(data)
+				require.NoError(t, spdxErr)
+				catalog, spdxErr = graph.Catalog()
+				require.NoError(t, spdxErr)
+			} else {
+				catalog, genErr = sbom.ReadCycloneDX(data)
+				require.NoError(t, genErr)
+			}
+			cratePURLs := map[string]bool{}
+			for _, component := range catalog.Components {
+				props, propErr := sbom.Properties(component)
+				require.NoError(t, propErr)
+				if props["microfat:ecosystem"] == "cargo" {
+					cratePURLs[component.PackageURL] = true
+				}
+			}
+			expectedCrates := parseLockedCargoCrates(t, filepath.Join(repoRoot, "rust", "Cargo.lock"))
+			require.NotEmpty(t, expectedCrates)
+			for pkgName, pkgVer := range expectedCrates {
+				assert.True(t, cratePURLs["pkg:cargo/"+pkgName+"@"+pkgVer], "missing Cargo PURL %s@%s", pkgName, pkgVer)
+			}
+		})
+	}
+}
+
+func parseLockedCargoCrates(t *testing.T, lockPath string) map[string]string {
+	t.Helper()
+	raw, err := os.ReadFile(lockPath)
+	require.NoError(t, err)
+	crates := map[string]string{}
+	var curName, curVer string
+	flush := func() {
+		if curName != "" && curVer != "" && !strings.HasPrefix(curName, "microfat-stub-") {
+			crates[curName] = curVer
+		}
+		curName, curVer = "", ""
+	}
+	for line := range strings.SplitSeq(string(raw), "\n") {
+		trimmed := strings.TrimSpace(line)
+		if trimmed == "[[package]]" {
+			flush()
+			continue
+		}
+		if rest, ok := strings.CutPrefix(trimmed, `name = "`); ok {
+			curName = strings.TrimSuffix(rest, `"`)
+		} else if rest, ok := strings.CutPrefix(trimmed, `version = "`); ok {
+			curVer = strings.TrimSuffix(rest, `"`)
+		}
+	}
+	flush()
+	return crates
 }

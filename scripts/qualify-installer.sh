@@ -87,15 +87,47 @@ for version in "${versions[@]}"; do
             # A trusted fixture helper is also a valid baseline Go ELF payload.
             tier=v1
             if [[ ${arch} == arm64 ]]; then tier=v8.0; fi
-            stub_args=(--stub "${bin}/microfat-stub")
-            if [[ ${profile} == minimal ]]; then stub_args=(--stub "${bin}/microfat-stub-minimal"); fi
-            if [[ -n ${candidate} && ${version} == "${candidate}" ]]; then stub_args=(--stub-profile "${profile}"); fi
-            PATH=/nonexistent HOME="${fixture_home}" XDG_CACHE_HOME="${private}/cache" MICROFAT_EXEC_MODE="${mode}" \
-                "${bin}/microfat" pack --arch "${arch}" --name installer-qualification "${stub_args[@]}" \
-                -v "${tier}=${helper}" -o "${private}/packed-${mode}-${profile}"
-            PATH=/nonexistent HOME="${fixture_home}" XDG_CACHE_HOME="${private}/cache" MICROFAT_EXEC_MODE="${mode}" \
-                "${private}/packed-${mode}-${profile}" --helper-version
+            if [[ -n ${candidate} && ${version} == "${candidate}" ]]; then
+                for fmt in 2 3; do
+                    packed_fmt="${private}/packed-${mode}-${profile}-v${fmt}"
+                    PATH=/nonexistent HOME="${fixture_home}" XDG_CACHE_HOME="${private}/cache" MICROFAT_EXEC_MODE="${mode}" \
+                        "${bin}/microfat" pack --format-version "${fmt}" --arch "${arch}" --name installer-qualification \
+                        --stub-profile "${profile}" -v "${tier}=${helper}" -o "${packed_fmt}"
+                    PATH=/nonexistent HOME="${fixture_home}" XDG_CACHE_HOME="${private}/cache" MICROFAT_EXEC_MODE="${mode}" \
+                        "${bin}/microfat" verify --json "${packed_fmt}" > "${output}/${version}-${mode}-${profile}-v${fmt}-verify.json"
+                    PATH=/nonexistent HOME="${fixture_home}" XDG_CACHE_HOME="${private}/cache" MICROFAT_EXEC_MODE="${mode}" \
+                        "${packed_fmt}" --helper-version
+                done
+            else
+                stub_args=(--stub "${bin}/microfat-stub")
+                if [[ ${profile} == minimal ]]; then stub_args=(--stub "${bin}/microfat-stub-minimal"); fi
+                PATH=/nonexistent HOME="${fixture_home}" XDG_CACHE_HOME="${private}/cache" MICROFAT_EXEC_MODE="${mode}" \
+                    "${bin}/microfat" pack --arch "${arch}" --name installer-qualification "${stub_args[@]}" \
+                    -v "${tier}=${helper}" -o "${private}/packed-${mode}-${profile}"
+                PATH=/nonexistent HOME="${fixture_home}" XDG_CACHE_HOME="${private}/cache" MICROFAT_EXEC_MODE="${mode}" \
+                    "${private}/packed-${mode}-${profile}" --helper-version
+            fi
         done
+        if [[ -n ${candidate} && ${version} == "${candidate}" ]]; then
+            tier=v1
+            if [[ ${arch} == arm64 ]]; then tier=v8.0; fi
+            packed_default="${private}/packed-${mode}-default-v3"
+            PATH=/nonexistent HOME="${fixture_home}" XDG_CACHE_HOME="${private}/cache" MICROFAT_EXEC_MODE="${mode}" \
+                "${bin}/microfat" pack --format-version 3 --arch "${arch}" --name installer-qualification \
+                -v "${tier}=${helper}" -o "${packed_default}"
+            PATH=/nonexistent HOME="${fixture_home}" XDG_CACHE_HOME="${private}/cache" MICROFAT_EXEC_MODE="${mode}" \
+                "${bin}/microfat" inspect --buildinfo --json "${packed_default}" > "${output}/${version}-${mode}-default-v3-buildinfo.json"
+            PATH=/nonexistent HOME="${fixture_home}" XDG_CACHE_HOME="${private}/cache" MICROFAT_EXEC_MODE="${mode}" \
+                "${packed_default}" --helper-version
+            help_status=0
+            help_output=$(PATH=/nonexistent HOME="${fixture_home}" XDG_CACHE_HOME="${private}/cache" \
+                MICROFAT_EXEC_MODE="${mode}" "${packed_default}" --microfat:help 2>&1) || help_status=$?
+            (( help_status != 0 )) || { printf 'Expected default minimal stub to reject --microfat:help.\n' >&2; exit 1; }
+            [[ ${help_output} == *'disabled in minimal launcher stub profile'* ]] || {
+                printf 'Unexpected minimal stub help refusal: %s\n' "${help_output}" >&2
+                exit 1
+            }
+        fi
     done
     if [[ -n ${candidate} && ${version} == "${candidate}" ]]; then
         # Execute the updater inside externally authenticated candidate bytes.

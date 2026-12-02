@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+	"time"
 
 	"github.com/EpicBlackWolfZ/microfat/internal/releasesbom"
 	"github.com/stretchr/testify/assert"
@@ -90,4 +91,38 @@ func TestRunAtomicOutputAndFailures(t *testing.T) {
 
 func generateMissingArchive(ctx context.Context) ([]byte, error) {
 	return generate(ctx, "missing", releasesbom.FormatSPDX)
+}
+
+func TestResolveCreatedTime(t *testing.T) {
+	t.Run("unset falls back to current UTC time", func(t *testing.T) {
+		orig, had := os.LookupEnv("SOURCE_DATE_EPOCH")
+		require.NoError(t, os.Unsetenv("SOURCE_DATE_EPOCH"))
+		t.Cleanup(func() {
+			if had {
+				_ = os.Setenv("SOURCE_DATE_EPOCH", orig)
+			}
+		})
+		before := time.Now().UTC().Add(-time.Second)
+		got, err := resolveCreatedTime()
+		require.NoError(t, err)
+		assert.False(t, got.Before(before))
+		assert.Equal(t, time.UTC, got.Location())
+	})
+
+	t.Run("valid signed integer epoch", func(t *testing.T) {
+		t.Setenv("SOURCE_DATE_EPOCH", "1735689600")
+		got, err := resolveCreatedTime()
+		require.NoError(t, err)
+		assert.Equal(t, time.Unix(1735689600, 0).UTC(), got)
+	})
+
+	t.Run("empty or invalid epoch fails", func(t *testing.T) {
+		for _, val := range []string{"", "   ", "not-an-int"} {
+			t.Setenv("SOURCE_DATE_EPOCH", val)
+			_, err := resolveCreatedTime()
+			require.ErrorContains(t, err, "invalid SOURCE_DATE_EPOCH")
+			_, genErr := generateMissingArchive(t.Context())
+			require.ErrorContains(t, genErr, "invalid SOURCE_DATE_EPOCH")
+		}
+	})
 }

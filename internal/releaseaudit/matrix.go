@@ -13,10 +13,14 @@ import (
 	"strconv"
 
 	"github.com/EpicBlackWolfZ/microfat/internal/microarch"
+	"github.com/EpicBlackWolfZ/microfat/internal/releasecheck"
 )
 
-const matrixSize = 8
-const executableMode = 0o700
+const (
+	executableMode = 0o700
+	formatVersion2 = 2
+	formatVersion3 = 3
+)
 const payloadSource = `package main
 import ("encoding/json"; "os"; "runtime")
 var variant string
@@ -50,12 +54,16 @@ type packedIndex struct {
 	} `json:"variants"`
 }
 
-func matrixCases() []matrixCase {
+func matrixCases(version string) []matrixCase {
+	versions := []int{formatVersion2}
+	if releasecheck.UsesFormatV3(version) {
+		versions = append(versions, formatVersion3)
+	}
 	var result []matrixCase
-	for _, version := range []int{2} {
+	for _, v := range versions {
 		for _, profile := range []string{"full", "minimal"} {
 			for _, codec := range []string{"none", "lz4", "zstd"} {
-				item := matrixCase{Version: version, Profile: profile, Codec: codec}
+				item := matrixCase{Version: v, Profile: profile, Codec: codec}
 				result = append(result, item)
 				if codec == "zstd" {
 					item.Dictionary = true
@@ -84,8 +92,9 @@ func matrix(options Options, runner Runner, products string, progress io.Writer)
 	if err != nil {
 		return err
 	}
+	cases := matrixCases(options.Version)
 	var results []caseResult
-	for _, item := range matrixCases() {
+	for _, item := range cases {
 		result, err := exerciseCase(options, runner, products, detected, variants, item)
 		if err != nil {
 			return fmt.Errorf("%s: %w", item.name(), err)
@@ -98,7 +107,7 @@ func matrix(options Options, runner Runner, products string, progress io.Writer)
 			return err
 		}
 	}
-	if len(results) != matrixSize {
+	if len(results) != len(cases) {
 		return errors.New("incomplete native matrix")
 	}
 	return nil
@@ -236,7 +245,11 @@ func packImage(options Options, runner Runner, products string, variants []varia
 	}
 	arguments := []string{filepath.Join(products, cliName), "pack", "--arch", options.Arch, "--format-version", strconv.Itoa(item.Version),
 		"--compression", item.Codec, "-o", packed}
-	if item.Version != 2 || item.Profile != "full" || item.Codec != "none" {
+	defaultProfile := "full"
+	if releasecheck.UsesRustStubs(options.Version) {
+		defaultProfile = "minimal"
+	}
+	if item.Version != formatVersion2 || item.Profile != defaultProfile || item.Codec != "none" {
 		arguments = append(arguments, "--stub", stub)
 	}
 	if item.Dictionary {

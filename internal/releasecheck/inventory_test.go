@@ -11,9 +11,11 @@ import (
 )
 
 const (
-	testPkgSys      = "golang.org/x/sys"
-	testPkgCobra    = "github.com/spf13/cobra"
-	testPkgCompress = "github.com/klauspost/compress"
+	testPkgSys       = "golang.org/x/sys"
+	testPkgCobra     = "github.com/spf13/cobra"
+	testPkgCompress  = "github.com/klauspost/compress"
+	testInventoryTar = "test.tar.gz"
+	testRustcVer     = "1.100.1"
 )
 
 func TestExtractArchiveInventory(t *testing.T) {
@@ -183,6 +185,10 @@ func TestExtractArchiveInventory(t *testing.T) {
 						BaselineTier: "v1",
 						CrateVersion: "0.5.0",
 						Commit:       "deadbeef",
+						Dependencies: map[string]string{
+							"libc":      "0.2.191",
+							"zrip-core": "0.14.5",
+						},
 					},
 				},
 			},
@@ -198,6 +204,41 @@ func TestExtractArchiveInventory(t *testing.T) {
 		assert.Equal(t, "rust", minInv.Settings["stub_impl"])
 		assert.Equal(t, "deadbeef", minInv.Settings["vcs.revision"])
 		assert.Empty(t, minInv.Dependencies)
+		assert.Equal(t, map[string]CrateDep{
+			"libc":      {Name: "libc", Version: "0.2.191"},
+			"zrip-core": {Name: "zrip-core", Version: "0.14.5"},
+		}, minInv.CrateDependencies)
+		assert.Equal(t, minInv.CrateDependencies, inv.AllCrateDependencies)
+		require.NoError(t, ValidatePinnedToolchains(inv, "1.27.1", "1.100.1"))
+		require.ErrorContains(t, ValidatePinnedToolchains(inv, "1.27.1", "1.99.0"), "RUST_VERSION")
+	})
+
+	t.Run("ValidatePinnedToolchains", func(t *testing.T) {
+		t.Parallel()
+		require.ErrorContains(t, ValidatePinnedToolchains(nil, "1.27.1", testRustcVer), "nil")
+		nilEntry := &ArchiveInventory{
+			ArchiveName: testInventoryTar,
+			Binaries:    map[string]*BinaryInventory{"microfat": nil},
+		}
+		require.ErrorContains(t, ValidatePinnedToolchains(nilEntry, "1.27.1", testRustcVer), "is nil")
+
+		mixed := &ArchiveInventory{
+			ArchiveName: "microfat_0.5.0_linux_amd64.tar.gz",
+			Binaries: map[string]*BinaryInventory{
+				ReleaseMinStub: {
+					Identifier: ReleaseMinStub,
+					GoVersion:  "rustc" + testRustcVer,
+					Settings:   map[string]string{"stub_impl": "rust", "rustc_version": testRustcVer},
+				},
+				"variant:v1": {
+					Identifier: "variant:v1",
+					GoVersion:  "go1.27.1",
+					Settings:   map[string]string{},
+				},
+			},
+		}
+		require.NoError(t, ValidatePinnedToolchains(mixed, "1.27.1", testRustcVer))
+		require.ErrorContains(t, ValidatePinnedToolchains(mixed, "1.27.9", testRustcVer), "pinned Go 1.27.9")
 	})
 
 	t.Run("NilRootExecutableAndInstallerProvenanceRejected", func(t *testing.T) {

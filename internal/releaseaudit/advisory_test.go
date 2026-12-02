@@ -20,6 +20,7 @@ import (
 	"github.com/EpicBlackWolfZ/microfat/internal/codec"
 	"github.com/EpicBlackWolfZ/microfat/internal/pack"
 	"github.com/EpicBlackWolfZ/microfat/internal/releasecheck"
+	"github.com/EpicBlackWolfZ/microfat/internal/testutil"
 	"github.com/stretchr/testify/require"
 )
 
@@ -61,6 +62,15 @@ func TestPrepareAdvisoryAuthenticatesAndStagesBothArchitectures(t *testing.T) {
 			require.Zero(t, info.Mode().Perm()&executeBits, "%s is for inspection only", path)
 		}
 	}
+	manifestBytes, err := os.ReadFile(filepath.Join(options.Output, advisoryManifestFile))
+	require.NoError(t, err)
+	var manifest AdvisoryManifest
+	require.NoError(t, json.Unmarshal(manifestBytes, &manifest))
+	require.Equal(t, options.Version, manifest.Version)
+	require.NotEmpty(t, manifest.GoBinaries)
+	require.Empty(t, manifest.RustBinaries)
+	require.Empty(t, manifest.RustLockfile)
+
 	evidenceBytes, err := os.ReadFile(filepath.Join(options.Output, "verification.json"))
 	require.NoError(t, err)
 	var evidence struct {
@@ -75,6 +85,100 @@ func TestPrepareAdvisoryAuthenticatesAndStagesBothArchitectures(t *testing.T) {
 	testAdvisoryStagingFailures(t, options, contract)
 }
 
+func TestPrepareAdvisoryEmitsRustManifestAndLockfile(t *testing.T) {
+	t.Parallel()
+	if runtime.GOOS != "linux" || (runtime.GOARCH != releasecheck.ArchAMD64 && runtime.GOARCH != releasecheck.ArchARM64) {
+		t.Skip("release audit requires a supported native Linux host")
+	}
+	options := optionsFor(t)
+	options.Version = "0.5.0"
+	contract, err := releasecheck.NewReleaseContract(options.Version)
+	require.NoError(t, err)
+	expected := buildRustAdvisoryFixture(t, options, contract)
+	writeAdvisoryChecksums(t, options, contract)
+
+	verify := func(_ context.Context, _ process.Spec) (Result, error) {
+		return Result{}, nil
+	}
+	require.NoError(t, PrepareAdvisory(t.Context(), options, []string{"SAMPLE=ok"}, verify))
+	manifestBytes, err := os.ReadFile(filepath.Join(options.Output, advisoryManifestFile))
+	require.NoError(t, err)
+	var manifest AdvisoryManifest
+	require.NoError(t, json.Unmarshal(manifestBytes, &manifest))
+	require.Equal(t, "0.5.0", manifest.Version)
+	require.Equal(t, advisoryRustLockFile, manifest.RustLockfile)
+	require.Len(t, manifest.RustBinaries, 6)
+	require.Len(t, manifest.GoBinaries, len(expected[releasecheck.ArchAMD64])+len(expected[releasecheck.ArchARM64])-6)
+	lockData, err := os.ReadFile(filepath.Join(options.Output, advisoryRustLockFile))
+	require.NoError(t, err)
+	require.Contains(t, string(lockData), `name = "microfat-published-stubs"`)
+	require.Contains(t, string(lockData), `name = "libc"`)
+	require.Contains(t, string(lockData), `name = "zrip-core"`)
+
+	require.Error(t, writeAdvisoryRustLockfile(filepath.Join(options.Output, advisoryManifestFile), &manifest))
+	manifest.RustBinaries = append(manifest.RustBinaries, AdvisoryRustBinary{
+		Arch: releasecheck.ArchAMD64, Name: "microfat-a", Crates: map[string]string{"z-crate": "1.0.0", "a-crate": "2.0.0"},
+	}, AdvisoryRustBinary{
+		Arch: releasecheck.ArchAMD64, Name: "microfat-b", Crates: map[string]string{"a-crate": "1.0.0"},
+	})
+	sortAdvisoryManifest(&manifest)
+	require.NoError(t, writeAdvisoryRustLockfile(options.Output, &manifest))
+}
+
+func buildRustAdvisoryFixture(
+	t *testing.T,
+	options Options,
+	contract *releasecheck.ReleaseContract,
+) map[string]map[string]string {
+	t.Helper()
+	root := t.TempDir()
+	repoRoot := testutil.RepoRoot(t)
+	write(t, filepath.Join(root, "go.mod"), "module github.com/EpicBlackWolfZ/microfat/cmd/microfat-install\n")
+	write(t, filepath.Join(root, "main.go"), "package main\nfunc main() {}\n")
+	expected := make(map[string]map[string]string)
+	for _, arch := range []string{releasecheck.ArchAMD64, releasecheck.ArchARM64} {
+		fullStubPath := filepath.Join(root, arch+"-full-stub")
+		minStubPath := filepath.Join(root, arch+"-min-stub")
+		require.NoError(t, testutil.BuildRustStub(repoRoot, arch, "full", fullStubPath))
+		require.NoError(t, testutil.BuildRustStub(repoRoot, arch, "minimal", minStubPath))
+
+		tiers := contract.ExpectedTiers[arch]
+		opts := pack.DefaultOptions()
+		opts.TargetArch = arch
+		opts.Compression = codec.AlgorithmNone
+		opts.AppName = releasecheck.ReleaseProjectName
+		opts.StubPath = fullStubPath
+		opts.OutputPath = filepath.Join(root, arch+"-fat")
+		files := map[string]string{
+			releasecheck.ReleaseProjectName: opts.OutputPath,
+			releasecheck.ReleaseFullStub:    fullStubPath,
+			releasecheck.ReleaseMinStub:     minStubPath,
+		}
+		var baselineBinary string
+		for i, tier := range tiers {
+			binary := buildAdvisoryBinary(t, root, arch, tier)
+			if i == 0 {
+				baselineBinary = binary
+			}
+			opts.Variants[tier] = binary
+			files[releasecheck.ReleaseProjectName+"-payload-"+tier] = binary
+		}
+		_, err := pack.Pack(opts)
+		require.NoError(t, err)
+		writeAdvisoryArchive(t, filepath.Join(options.Dist, contract.ExpectedArchives[arch]), contract.RequiredExecutables, files)
+		helper, err := os.ReadFile(baselineBinary)
+		require.NoError(t, err)
+		require.NoError(t, os.WriteFile(filepath.Join(options.Dist, contract.ExpectedHelpers[arch]), helper, fileMode))
+		files[releasecheck.ReleaseInstaller] = baselineBinary
+		expected[arch] = make(map[string]string)
+		for name, path := range files {
+			expected[arch][name], err = Digest(path)
+			require.NoError(t, err)
+		}
+	}
+	return expected
+}
+
 func testAdvisoryStagingFailures(t *testing.T, options Options, contract *releasecheck.ReleaseContract) {
 	t.Helper()
 	arch := releasecheck.ArchAMD64
@@ -84,20 +188,27 @@ func testAdvisoryStagingFailures(t *testing.T, options Options, contract *releas
 	t.Run("invalid helper", func(t *testing.T) {
 		invalid := options
 		invalid.Dist = t.TempDir()
-		require.ErrorIs(t, copyAdvisoryBinaries(invalid, contract, archive, arch), os.ErrNotExist)
+		require.ErrorIs(t, copyAdvisoryBinaries(invalid, contract, archive, arch, &AdvisoryManifest{}), os.ErrNotExist)
 	})
 	t.Run("existing architecture staging directory", func(t *testing.T) {
 		existing := options
 		existing.Output = t.TempDir()
 		require.NoError(t, os.Mkdir(filepath.Join(existing.Output, arch), directoryMode))
-		require.ErrorIs(t, copyAdvisoryBinaries(existing, contract, archive, arch), os.ErrExist)
+		require.ErrorIs(t, copyAdvisoryBinaries(existing, contract, archive, arch, &AdvisoryManifest{}), os.ErrExist)
 	})
 	t.Run("unavailable extracted executable", func(t *testing.T) {
 		incomplete := *archive
 		incomplete.ExtractedDir = t.TempDir()
 		output := options
 		output.Output = t.TempDir()
-		require.ErrorIs(t, copyAdvisoryBinaries(output, contract, &incomplete, arch), os.ErrNotExist)
+		require.ErrorIs(t, copyAdvisoryBinaries(output, contract, &incomplete, arch, &AdvisoryManifest{}), os.ErrNotExist)
+	})
+	t.Run("missing archive inventory", func(t *testing.T) {
+		missingInv := *archive
+		missingInv.Executables = map[string]*releasecheck.ExecutableFacts{releasecheck.ReleaseProjectName: nil}
+		output := options
+		output.Output = t.TempDir()
+		require.ErrorContains(t, copyAdvisoryBinaries(output, contract, &missingInv, arch, &AdvisoryManifest{}), "missing buildinfo")
 	})
 }
 

@@ -25,6 +25,28 @@ func TestSchemaPolicy(t *testing.T) {
 	}
 }
 
+func TestUsesRustStubsAndFormatV3(t *testing.T) {
+	t.Parallel()
+	for _, test := range []struct {
+		version string
+		want    bool
+	}{
+		{"v0.4.1", false},
+		{"0.4.2-SNAPSHOT-abc", false},
+		{"v0.5.0", true},
+		{"0.5.0-SNAPSHOT-1234", true},
+		{"1.0.0", true},
+		{"", true},
+		{"unknown", true},
+	} {
+		t.Run(test.version, func(t *testing.T) {
+			t.Parallel()
+			assert.Equal(t, test.want, UsesRustStubs(test.version))
+			assert.Equal(t, test.want, UsesFormatV3(test.version))
+		})
+	}
+}
+
 func TestModernReleaseRejectsLegacySchemas(t *testing.T) {
 	t.Parallel()
 	facts := &ArchiveFacts{ArchiveName: "microfat_0.2.5_linux_amd64.tar.gz"}

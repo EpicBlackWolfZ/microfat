@@ -11,6 +11,7 @@ import (
 	"time"
 
 	cdx "github.com/CycloneDX/cyclonedx-go"
+	"github.com/EpicBlackWolfZ/microfat/internal/format"
 	"github.com/EpicBlackWolfZ/microfat/internal/releasecheck"
 	"github.com/EpicBlackWolfZ/microfat/internal/sbom"
 	"github.com/stretchr/testify/assert"
@@ -226,4 +227,143 @@ func TestModernValidationRequiresIndependentFacts(t *testing.T) {
 	require.NoError(t, err)
 	require.ErrorContains(t, releasecheck.ValidateModernCycloneDXBytes(data, nil, inv), "independent")
 	require.ErrorContains(t, releasecheck.ValidateModernCycloneDXBytes(data, facts, nil), "independent")
+}
+
+func rustInventoryFixture(t *testing.T, arch string) (*releasecheck.ArchiveFacts, *releasecheck.ArchiveInventory, Metadata) {
+	t.Helper()
+	dir := t.TempDir()
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "LICENSE"), []byte("Fixture license text\n"), 0o600))
+	triple := "x86_64-unknown-linux-musl"
+	baseline := "v1"
+	if arch == releasecheck.ArchARM64 {
+		triple = "aarch64-unknown-linux-musl"
+		baseline = "v8.0"
+	}
+	facts := &releasecheck.ArchiveFacts{
+		ArchiveName:      "microfat_0.5.0_linux_" + arch + ".tar.gz",
+		ArchiveSHA256:    strings.Repeat("a", 64),
+		TargetArch:       arch,
+		ExtractedDir:     dir,
+		Executables:      map[string]*releasecheck.ExecutableFacts{},
+		EmbeddedVariants: map[string]*releasecheck.VariantFacts{},
+	}
+	for _, name := range []string{releasecheck.ReleaseProjectName, releasecheck.ReleaseFullStub, releasecheck.ReleaseMinStub} {
+		profile := "full"
+		if name == releasecheck.ReleaseMinStub {
+			profile = "minimal"
+		}
+		facts.Executables[name] = &releasecheck.ExecutableFacts{
+			Name:   name,
+			SHA256: strings.Repeat("b", 64),
+			StubProvenance: &format.StubProvenance{
+				StubImpl:     "rust",
+				Profile:      profile,
+				RustcVersion: "1.100.1",
+				TargetTriple: triple,
+				BaselineTier: baseline,
+				CrateVersion: "0.1.0",
+				Commit:       strings.Repeat("f", 40),
+				Dependencies: map[string]string{"libc": "0.2.191", "zrip-core": "0.14.5"},
+			},
+		}
+	}
+	contract, err := releasecheck.NewReleaseContract("0.5.0")
+	require.NoError(t, err)
+	for _, tier := range contract.ExpectedTiers[arch] {
+		facts.EmbeddedVariants[tier] = &releasecheck.VariantFacts{
+			Level:  tier,
+			SHA256: strings.Repeat("c", 64),
+			BuildInfo: &debug.BuildInfo{
+				GoVersion: "go1.27.1",
+				Path:      "example.com/application/cmd/app",
+				Main:      debug.Module{Path: "example.com/application", Version: fixtureModuleVersion},
+				Settings:  []debug.BuildSetting{{Key: "vcs.revision", Value: strings.Repeat("f", 40)}, {Key: "GOARCH", Value: arch}},
+				Deps:      []*debug.Module{{Path: "example.com/dependency", Version: fixtureModuleVersion, Sum: "h1:original"}},
+			},
+		}
+	}
+	inventory, err := releasecheck.ExtractArchiveInventory(facts)
+	require.NoError(t, err)
+	return facts, inventory, Metadata{Version: "0.5.0", Commit: strings.Repeat("e", 40),
+		Created: time.Date(2026, time.September, 21, 12, 0, 0, 0, time.UTC)}
+}
+
+func TestCycloneDXRustCrateInventory(t *testing.T) {
+	t.Parallel()
+	facts, inv, meta := rustInventoryFixture(t, releasecheck.ArchAMD64)
+	data, err := CycloneDX(facts, inv, meta)
+	require.NoError(t, err)
+	require.NoError(t, releasecheck.ValidateModernCycloneDXBytes(data, facts, inv))
+
+	catalog, err := sbom.ReadCycloneDX(data)
+	require.NoError(t, err)
+	purls := map[string]bool{}
+	for _, c := range catalog.Components {
+		if c.Type == cdx.ComponentTypeLibrary {
+			purls[c.PackageURL] = true
+		}
+	}
+	assert.True(t, purls["pkg:cargo/libc@0.2.191"])
+	assert.True(t, purls["pkg:cargo/zrip-core@0.14.5"])
+	assert.True(t, purls["pkg:golang/example.com/dependency@"+fixtureModuleVersion])
+
+	findCrateIndex := func(bom *cdx.BOM) int {
+		for idx, c := range *bom.Components {
+			if strings.HasPrefix(c.PackageURL, "pkg:cargo/") {
+				return idx
+			}
+		}
+		t.Fatal("missing crate component")
+		return -1
+	}
+
+	for name, mutate := range map[string]func(*cdx.BOM){
+		"duplicate_crate_coordinate": func(b *cdx.BOM) {
+			dup := (*b.Components)[findCrateIndex(b)]
+			dup.BOMRef = "urn:duplicate:crate"
+			*b.Components = append(*b.Components, dup)
+		},
+		"invalid_empty_crate_name": func(b *cdx.BOM) {
+			idx := findCrateIndex(b)
+			props := *(*b.Components)[idx].Properties
+			for i := range props {
+				if props[i].Name == "microfat:crate:name" {
+					props[i].Value = ""
+				}
+			}
+		},
+		"unused_crate": func(b *cdx.BOM) {
+			extra := crateComponent(releasecheck.CrateDep{Name: "unused-crate", Version: "0.9.9"})
+			*b.Components = append(*b.Components, extra)
+		},
+		"crate_version_mismatch": func(b *cdx.BOM) {
+			idx := findCrateIndex(b)
+			(*b.Components)[idx].Version = "9.9.9"
+		},
+		"crate_purl_mismatch": func(b *cdx.BOM) {
+			idx := findCrateIndex(b)
+			(*b.Components)[idx].PackageURL = "pkg:cargo/wrong@0.2.191"
+		},
+		"unexpected_crate_dependency": func(b *cdx.BOM) {
+			extra := crateComponent(releasecheck.CrateDep{Name: "extra-crate", Version: "1.0.0"})
+			*b.Components = append(*b.Components, extra)
+			for i := range *b.Dependencies {
+				if (*b.Dependencies)[i].Ref == "binary-microfat-stub" {
+					deps := *(*b.Dependencies)[i].Dependencies
+					deps[0] = extra.BOMRef
+					return
+				}
+			}
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			var bom cdx.BOM
+			require.NoError(t, json.Unmarshal(data, &bom))
+			mutate(&bom)
+			changed, err := json.Marshal(bom)
+			require.NoError(t, err)
+			require.Error(t, releasecheck.ValidateModernCycloneDXBytes(changed, facts, inv))
+		})
+	}
 }

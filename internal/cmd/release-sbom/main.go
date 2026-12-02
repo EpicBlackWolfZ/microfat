@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"syscall"
 	"time"
@@ -113,13 +114,33 @@ func writeAtomic(path string, data []byte) error {
 
 type generator func(context.Context, string, string) ([]byte, error)
 
+func resolveCreatedTime() (time.Time, error) {
+	raw, ok := os.LookupEnv("SOURCE_DATE_EPOCH")
+	if !ok {
+		return time.Now().UTC(), nil
+	}
+	trimmed := strings.TrimSpace(raw)
+	if trimmed == "" {
+		return time.Time{}, fmt.Errorf("invalid SOURCE_DATE_EPOCH %q: must be a signed integer unix timestamp", raw)
+	}
+	sec, err := strconv.ParseInt(trimmed, 10, 64)
+	if err != nil {
+		return time.Time{}, fmt.Errorf("invalid SOURCE_DATE_EPOCH %q: %w", raw, err)
+	}
+	return time.Unix(sec, 0).UTC(), nil
+}
+
 func generate(ctx context.Context, archive, format string) ([]byte, error) {
+	created, err := resolveCreatedTime()
+	if err != nil {
+		return nil, err
+	}
 	commit := version.Commit
 	if commit == "none" {
 		commit = ""
 	}
 	return releasesbom.Generate(ctx, archive, format,
-		releasesbom.Metadata{Version: version.Version, Commit: commit, Created: time.Now()}, releasesbom.Convert)
+		releasesbom.Metadata{Version: version.Version, Commit: commit, Created: created}, releasesbom.Convert)
 }
 
 func run(ctx context.Context, args []string, stderr io.Writer, generate generator) int {

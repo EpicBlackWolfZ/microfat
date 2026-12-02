@@ -54,7 +54,7 @@ func validateModernCatalog(c *sbom.Catalog, facts *ArchiveFacts, inv *ArchiveInv
 	if err != nil {
 		return err
 	}
-	binaries, modules, err := indexModernComponents(c)
+	binaries, modules, crates, err := indexModernComponents(c)
 	if err != nil {
 		return err
 	}
@@ -62,6 +62,7 @@ func validateModernCatalog(c *sbom.Catalog, facts *ArchiveFacts, inv *ArchiveInv
 		return fmt.Errorf("modern SBOM binary inventory count mismatch")
 	}
 	usedModules := map[string]bool{}
+	usedCrates := map[string]bool{}
 	for id, bin := range inv.Binaries {
 		component, ok := binaries[id]
 		if !ok || bin == nil {
@@ -70,12 +71,15 @@ func validateModernCatalog(c *sbom.Catalog, facts *ArchiveFacts, inv *ArchiveInv
 		if err := checkModernBinary(component, bin, facts, version); err != nil {
 			return err
 		}
-		if err := checkModernDependencies(c, component, bin, modules, usedModules); err != nil {
+		if err := checkModernDependencies(c, component, bin, modules, usedModules, crates, usedCrates); err != nil {
 			return err
 		}
 	}
 	if len(usedModules) != len(modules) {
 		return fmt.Errorf("modern SBOM contains modules not linked by any binary")
+	}
+	if len(usedCrates) != len(crates) {
+		return fmt.Errorf("modern SBOM contains crates not linked by any binary")
 	}
 	if err := checkModernContainment(c, binaries, facts); err != nil {
 		return err
@@ -157,23 +161,39 @@ func checkNativeHelperLicenses(c *sbom.Catalog) error {
 	return nil
 }
 
-func indexModernComponents(c *sbom.Catalog) (map[string]cdx.Component, map[string]cdx.Component, error) {
-	bins, mods := map[string]cdx.Component{}, map[string]cdx.Component{}
+func isModernCrateComponent(properties map[string]string) bool {
+	return properties["microfat:ecosystem"] == "cargo" || properties["microfat:crate:name"] != ""
+}
+
+func indexModernComponents(c *sbom.Catalog) (
+	map[string]cdx.Component, map[string]cdx.Component, map[string]cdx.Component, error,
+) {
+	bins, mods, crates := map[string]cdx.Component{}, map[string]cdx.Component{}, map[string]cdx.Component{}
 	coordinates := map[ModuleDep]bool{}
+	crateCoords := map[CrateDep]bool{}
 	for ref, component := range c.Components {
 		if ref == c.Root {
 			continue
 		}
 		properties, err := sbom.Properties(component)
 		if err != nil {
-			return nil, nil, err
+			return nil, nil, nil, err
 		}
 		if component.Type == cdx.ComponentTypeLibrary {
+			if isModernCrateComponent(properties) {
+				coord := CrateDep{Name: properties["microfat:crate:name"], Version: properties["microfat:crate:version"]}
+				if coord.Name == "" || crateCoords[coord] {
+					return nil, nil, nil, fmt.Errorf("duplicate or invalid crate coordinate %s", coord.Name)
+				}
+				crateCoords[coord] = true
+				crates[ref] = component
+				continue
+			}
 			coordinate := ModuleDep{Path: properties["microfat:module:path"], Version: properties["microfat:module:version"],
 				Sum: properties["microfat:module:sum"], ReplacePath: properties["microfat:module:replace_path"],
 				ReplaceVer: properties["microfat:module:replace_version"], ReplaceSum: properties["microfat:module:replace_sum"]}
 			if coordinates[coordinate] {
-				return nil, nil, fmt.Errorf("duplicate module coordinate %s", coordinate.Path)
+				return nil, nil, nil, fmt.Errorf("duplicate module coordinate %s", coordinate.Path)
 			}
 			coordinates[coordinate] = true
 			mods[ref] = component
@@ -181,14 +201,14 @@ func indexModernComponents(c *sbom.Catalog) (map[string]cdx.Component, map[strin
 		}
 		id := properties["microfat:binary_id"]
 		if id == "" || component.Type != cdx.ComponentTypeApplication {
-			return nil, nil, fmt.Errorf("unattributed component %s", ref)
+			return nil, nil, nil, fmt.Errorf("unattributed component %s", ref)
 		}
 		if _, exists := bins[id]; exists {
-			return nil, nil, fmt.Errorf("duplicate binary identity %s", id)
+			return nil, nil, nil, fmt.Errorf("duplicate binary identity %s", id)
 		}
 		bins[id] = component
 	}
-	return bins, mods, nil
+	return bins, mods, crates, nil
 }
 
 func checkModernBinary(component cdx.Component, bin *BinaryInventory, facts *ArchiveFacts, version string) error {
@@ -242,14 +262,38 @@ func expectedModernBinary(bin *BinaryInventory, facts *ArchiveFacts) (string, st
 	return bin.BinaryName, executable.SHA256, nil
 }
 
-func checkModernDependencies(c *sbom.Catalog, component cdx.Component, bin *BinaryInventory,
-	modules map[string]cdx.Component, used map[string]bool) error {
+func checkModernDependencies(
+	c *sbom.Catalog,
+	component cdx.Component,
+	bin *BinaryInventory,
+	modules map[string]cdx.Component,
+	usedModules map[string]bool,
+	crates map[string]cdx.Component,
+	usedCrates map[string]bool,
+) error {
 	refs, exists := c.Depends[component.BOMRef]
-	if !exists || len(refs) != len(bin.Dependencies) {
+	if !exists || len(refs) != len(bin.Dependencies)+len(bin.CrateDependencies) {
 		return fmt.Errorf("binary %s dependency count mismatch", bin.Identifier)
 	}
-	seen := map[string]bool{}
+	seenMods := map[string]bool{}
+	seenCrates := map[string]bool{}
 	for _, ref := range refs {
+		if crateComp, isCrate := crates[ref]; isCrate {
+			properties, err := sbom.Properties(crateComp)
+			if err != nil {
+				return err
+			}
+			crateName := properties["microfat:crate:name"]
+			dep, ok := bin.CrateDependencies[crateName]
+			if !ok || seenCrates[crateName] {
+				return fmt.Errorf("binary %s has an unexpected or duplicate crate dependency %s", bin.Identifier, crateName)
+			}
+			seenCrates[crateName], usedCrates[ref] = true, true
+			if err := checkModernCrate(crateComp, dep); err != nil {
+				return err
+			}
+			continue
+		}
 		module, ok := modules[ref]
 		if !ok {
 			return fmt.Errorf("binary %s links a non-module component", bin.Identifier)
@@ -260,15 +304,34 @@ func checkModernDependencies(c *sbom.Catalog, component cdx.Component, bin *Bina
 		}
 		path := properties["microfat:module:path"]
 		dep, ok := bin.Dependencies[path]
-		if !ok || seen[path] {
+		if !ok || seenMods[path] {
 			return fmt.Errorf("binary %s has an unexpected or duplicate dependency %s", bin.Identifier, path)
 		}
-		seen[path], used[ref] = true, true
+		seenMods[path], usedModules[ref] = true, true
 		if err := checkModernModule(module, dep); err != nil {
 			return err
 		}
 	}
 	return nil
+}
+
+func checkModernCrate(component cdx.Component, dep CrateDep) error {
+	if component.Name != dep.Name || component.Version != dep.Version {
+		return fmt.Errorf("linked crate %s version differs", dep.Name)
+	}
+	expectedPURL := ""
+	if dep.Name != "" && dep.Version != "" {
+		expectedPURL = "pkg:cargo/" + url.PathEscape(dep.Name) + "@" + url.PathEscape(dep.Version)
+	}
+	if component.PackageURL != expectedPURL {
+		return fmt.Errorf("crate %s package URL differs", dep.Name)
+	}
+	return checkModernProperties(component, map[string]string{
+		"microfat:component_type": "library",
+		"microfat:ecosystem":      "cargo",
+		"microfat:crate:name":     dep.Name,
+		"microfat:crate:version":  dep.Version,
+	})
 }
 
 func checkModernModule(component cdx.Component, dep ModuleDep) error {

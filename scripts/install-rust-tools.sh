@@ -12,7 +12,15 @@ source "$(dirname -- "${BASH_SOURCE[0]}")/../.config/tool-versions.env"
 : "${CARGO_DENY_LINUX_AMD64:?missing cargo-deny amd64 pin}"
 : "${CARGO_DENY_LINUX_ARM64:?missing cargo-deny arm64 pin}"
 
-tools_dest="${1:?usage: install-rust-tools.sh DESTINATION_DIRECTORY}"
+tools_dest="${1:?usage: install-rust-tools.sh DESTINATION_DIRECTORY [all|cargo-audit]}"
+only_tool="${2:-all}"
+case "${only_tool}" in
+    all|cargo-audit) ;;
+    *)
+        printf 'Unsupported tool selector %q (expected all or cargo-audit)\n' "${only_tool}" >&2
+        exit 2
+        ;;
+esac
 case "$(uname -sm)" in
     'Linux x86_64')
         arch_triple='x86_64-unknown-linux-musl'
@@ -38,6 +46,24 @@ tmp_dir="$(mktemp -d)"
 trap 'rm -rf -- "${tmp_dir}"' EXIT
 mkdir -p -- "${tools_dest}"
 
+install_audit() {
+    audit_tag="${audit_pin%@*}"
+    audit_sha="${audit_pin#*@}"
+    audit_dir="cargo-audit-${audit_triple}-${audit_tag}"
+    curl --fail --silent --show-error --location --proto '=https' --proto-redir '=https' --tlsv1.3 --max-time 180 \
+        "https://github.com/rustsec/rustsec/releases/download/cargo-audit/${audit_tag}/${audit_dir}.tgz" \
+        -o "${tmp_dir}/audit.tgz"
+    printf '%s  %s\n' "${audit_sha}" "${tmp_dir}/audit.tgz" | sha256sum --check --status
+    tar -xzf "${tmp_dir}/audit.tgz" -C "${tmp_dir}" "${audit_dir}/cargo-audit"
+    install -m 0755 "${tmp_dir}/${audit_dir}/cargo-audit" "${tools_dest}/cargo-audit"
+    "${tools_dest}/cargo-audit" audit --version
+}
+
+if [ "${only_tool}" = "cargo-audit" ]; then
+    install_audit
+    exit 0
+fi
+
 cov_tag="${cov_pin%@*}"
 cov_sha="${cov_pin#*@}"
 curl --fail --silent --show-error --location --proto '=https' --proto-redir '=https' --tlsv1.3 --max-time 180 \
@@ -47,15 +73,7 @@ printf '%s  %s\n' "${cov_sha}" "${tmp_dir}/cov.tar.gz" | sha256sum --check --sta
 tar -xzf "${tmp_dir}/cov.tar.gz" -C "${tmp_dir}"
 install -m 0755 "${tmp_dir}/cargo-llvm-cov" "${tools_dest}/cargo-llvm-cov"
 
-audit_tag="${audit_pin%@*}"
-audit_sha="${audit_pin#*@}"
-audit_dir="cargo-audit-${audit_triple}-${audit_tag}"
-curl --fail --silent --show-error --location --proto '=https' --proto-redir '=https' --tlsv1.3 --max-time 180 \
-    "https://github.com/rustsec/rustsec/releases/download/cargo-audit/${audit_tag}/${audit_dir}.tgz" \
-    -o "${tmp_dir}/audit.tgz"
-printf '%s  %s\n' "${audit_sha}" "${tmp_dir}/audit.tgz" | sha256sum --check --status
-tar -xzf "${tmp_dir}/audit.tgz" -C "${tmp_dir}" "${audit_dir}/cargo-audit"
-install -m 0755 "${tmp_dir}/${audit_dir}/cargo-audit" "${tools_dest}/cargo-audit"
+install_audit
 
 deny_tag="${deny_pin%@*}"
 deny_ver="${deny_tag#v}"
@@ -69,5 +87,4 @@ tar -xzf "${tmp_dir}/deny.tar.gz" -C "${tmp_dir}" "${deny_dir}/cargo-deny"
 install -m 0755 "${tmp_dir}/${deny_dir}/cargo-deny" "${tools_dest}/cargo-deny"
 
 "${tools_dest}/cargo-llvm-cov" llvm-cov --version
-"${tools_dest}/cargo-audit" audit --version
 "${tools_dest}/cargo-deny" --version
