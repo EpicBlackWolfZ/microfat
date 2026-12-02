@@ -144,3 +144,49 @@ func TestArtifactBuildFailures(t *testing.T) {
 	cancel()
 	require.NoError(t, executeSchedule(ctx, DefaultExperimentConfig(), RunOptions{}, t.TempDir(), t.TempDir(), &builtArtifacts{}, exp, nil))
 }
+
+func TestRustTargetTriple(t *testing.T) {
+	t.Parallel()
+	require.Equal(t, "x86_64-unknown-linux-musl", rustTargetTriple("amd64"))
+	require.Equal(t, "aarch64-unknown-linux-musl", rustTargetTriple("arm64"))
+}
+
+func TestCompileStubLegacyAndRustEdges(t *testing.T) {
+	selfBin, err := os.Executable()
+	require.NoError(t, err)
+
+	legacyRepo := t.TempDir()
+	require.NoError(t, os.MkdirAll(filepath.Join(legacyRepo, "cmd", "microfat-stub"), 0o755))
+	legacyOut := filepath.Join(t.TempDir(), "legacy-stub")
+	err = compileStub(context.Background(), RunOptions{
+		Repository: legacyRepo,
+		Go:         fixtureCompiler(t, ""),
+	}, legacyOut, "v1", minimalProfile)
+	require.NoError(t, err)
+
+	cargoDir := t.TempDir()
+	fakeCargo := fixtureCargo(t, selfBin, "")
+	require.NoError(t, os.Rename(fakeCargo, filepath.Join(cargoDir, "cargo")))
+	t.Setenv("PATH", cargoDir+string(os.PathListSeparator)+os.Getenv("PATH"))
+
+	rustRepo := t.TempDir()
+	require.NoError(t, os.MkdirAll(filepath.Join(rustRepo, "rust"), 0o755))
+	require.NoError(t, os.WriteFile(filepath.Join(rustRepo, "rust", "Cargo.toml"), []byte("[workspace]\n"), 0o600))
+
+	rustOut := filepath.Join(t.TempDir(), "rust-stub")
+	require.NoError(t, compileStub(context.Background(), RunOptions{
+		Repository: rustRepo,
+	}, rustOut, "v1", "full"))
+
+	lockedDir := filepath.Join(t.TempDir(), "locked")
+	require.NoError(t, os.MkdirAll(lockedDir, 0o755))
+	lockedCargoDir := t.TempDir()
+	lockedCargo := fixtureCargo(t, selfBin, "chmod 0111 \""+lockedDir+"\"")
+	require.NoError(t, os.Rename(lockedCargo, filepath.Join(lockedCargoDir, "cargo")))
+	t.Cleanup(func() { _ = os.Chmod(lockedDir, 0o755) })
+	t.Setenv("PATH", lockedCargoDir+string(os.PathListSeparator)+os.Getenv("PATH"))
+	err = compileRustStub(context.Background(), RunOptions{
+		Repository: rustRepo,
+	}, filepath.Join(lockedDir, "rust-stub"), minimalProfile)
+	require.Error(t, err)
+}

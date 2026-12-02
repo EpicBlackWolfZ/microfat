@@ -161,16 +161,30 @@ type ToolchainReport struct {
 }
 
 func detectDefaultStubEngine() string {
-	if path, err := builder.ResolveStubWithOptions(builder.ResolveStubOptions{
-		CLIProfile: builder.StubProfileMinimal,
-		TargetArch: runtime.GOARCH,
-	}); err == nil && path != "" {
-		if engine := format.DetectStubEngine(path); engine != "" && engine != format.StubEngineUnknown {
+	return detectDefaultStubEngineWith(
+		func() (string, error) {
+			return builder.ResolveStubWithOptions(builder.ResolveStubOptions{
+				CLIProfile: builder.StubProfileMinimal,
+				TargetArch: runtime.GOARCH,
+			})
+		},
+		os.Executable,
+		format.DetectStubEngine,
+	)
+}
+
+func detectDefaultStubEngineWith(
+	resolveStub func() (string, error),
+	executable func() (string, error),
+	detectEngine func(string) string,
+) string {
+	if path, err := resolveStub(); err == nil && path != "" {
+		if engine := detectEngine(path); engine != "" && engine != format.StubEngineUnknown {
 			return engine
 		}
 	}
-	if exe, err := os.Executable(); err == nil && exe != "" {
-		if engine := format.DetectStubEngine(exe); engine != "" && engine != format.StubEngineUnknown {
+	if exe, err := executable(); err == nil && exe != "" {
+		if engine := detectEngine(exe); engine != "" && engine != format.StubEngineUnknown {
 			return engine
 		}
 	}

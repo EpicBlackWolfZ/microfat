@@ -199,4 +199,32 @@ func TestExtractArchiveInventory(t *testing.T) {
 		assert.Equal(t, "deadbeef", minInv.Settings["vcs.revision"])
 		assert.Empty(t, minInv.Dependencies)
 	})
+
+	t.Run("NilRootExecutableAndInstallerProvenanceRejected", func(t *testing.T) {
+		t.Parallel()
+		nilFacts := &ArchiveFacts{
+			ArchiveName:      "test.tar.gz",
+			TargetArch:       ArchAMD64,
+			Executables:      map[string]*ExecutableFacts{ReleaseProjectName: nil},
+			EmbeddedVariants: map[string]*VariantFacts{},
+		}
+		inv, err := ExtractArchiveInventory(nilFacts)
+		require.ErrorContains(t, err, "missing buildinfo for root executable microfat")
+		assert.Nil(t, inv)
+
+		installerFacts := &ArchiveFacts{
+			ArchiveName: "test.tar.gz",
+			TargetArch:  ArchAMD64,
+			Executables: map[string]*ExecutableFacts{
+				ReleaseInstaller: {
+					Name:           ReleaseInstaller,
+					StubProvenance: &format.StubProvenance{StubImpl: "rust", Profile: "minimal"},
+				},
+			},
+			EmbeddedVariants: map[string]*VariantFacts{},
+		}
+		inv, err = ExtractArchiveInventory(installerFacts)
+		require.ErrorContains(t, err, "missing buildinfo for root executable microfat-install")
+		assert.Nil(t, inv)
+	})
 }

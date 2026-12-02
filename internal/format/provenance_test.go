@@ -2,10 +2,12 @@ package format
 
 import (
 	"bytes"
+	"debug/buildinfo"
 	"debug/elf"
 	"encoding/binary"
 	"os"
 	"path/filepath"
+	"runtime/debug"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -154,5 +156,72 @@ func TestReadStubProvenanceAndEngine(t *testing.T) {
 		prov, err = ReadStubProvenanceFromReader(bytes.NewReader(badNoteELF))
 		require.NoError(t, err)
 		assert.Nil(t, prov)
+
+		// Missing file returns error from ReadStubProvenance.
+		prov, err = ReadStubProvenance(filepath.Join(t.TempDir(), "missing"))
+		require.Error(t, err)
+		assert.Nil(t, prov)
+
+		// Valid nameSize + oversized descSize rejects descPadded cleanly (line 182).
+		var badDescNote [24]byte
+		binary.LittleEndian.PutUint32(badDescNote[0:4], 9)
+		binary.LittleEndian.PutUint32(badDescNote[4:8], 0xfffffff0)
+		binary.LittleEndian.PutUint32(badDescNote[8:12], MicrofatStubNoteType)
+		copy(badDescNote[12:21], "MICROFAT\x00")
+		badDescELF := buildSyntheticNoteELF(elf.EM_X86_64, badDescNote[:])
+		prov, err = ReadStubProvenanceFromReader(bytes.NewReader(badDescELF))
+		require.NoError(t, err)
+		assert.Nil(t, prov)
+
+		// Non-PT_NOTE segment (skipped) + PT_NOTE extending past EOF (short read skipped).
+		truncatedELF := buildSyntheticNoteELF(elf.EM_X86_64, []byte("short"), []byte("tiny"))
+		binary.LittleEndian.PutUint32(truncatedELF[64:68], uint32(elf.PT_LOAD))
+		binary.LittleEndian.PutUint64(truncatedELF[120+32:120+40], 99999)
+		prov, err = ReadStubProvenanceFromReader(bytes.NewReader(truncatedELF))
+		require.NoError(t, err)
+		assert.Nil(t, prov)
+
+		// Real Go test binary has buildinfo without legacy Go stub path/tags.
+		exe, exeErr := os.Executable()
+		require.NoError(t, exeErr)
+		assert.Equal(t, StubEngineUnknown, DetectStubEngine(exe))
 	})
+}
+
+func TestDetectGoBuildInfoEngine(t *testing.T) {
+	t.Parallel()
+	cases := []struct {
+		name string
+		bi   *buildinfo.BuildInfo
+		want string
+	}{
+		{name: "nil", bi: nil, want: StubEngineUnknown},
+		{
+			name: "go_minimal_tag",
+			bi: &buildinfo.BuildInfo{
+				Path:     "github.com/EpicBlackWolfZ/microfat/cmd/microfat-stub",
+				Settings: []debug.BuildSetting{{Key: "-tags", Value: "netgo,minimal"}},
+			},
+			want: StubEngineGoMinimal,
+		},
+		{
+			name: "go_full_path",
+			bi: &buildinfo.BuildInfo{
+				Path:     "github.com/EpicBlackWolfZ/microfat/cmd/microfat-stub",
+				Settings: []debug.BuildSetting{{Key: "-trimpath", Value: "true"}},
+			},
+			want: StubEngineGoFull,
+		},
+		{
+			name: "regular_cli",
+			bi:   &buildinfo.BuildInfo{Path: "github.com/EpicBlackWolfZ/microfat/cmd/microfat"},
+			want: StubEngineUnknown,
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			assert.Equal(t, tc.want, detectGoBuildInfoEngine(tc.bi))
+		})
+	}
 }

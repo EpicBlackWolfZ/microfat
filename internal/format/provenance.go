@@ -133,18 +133,26 @@ func DetectStubEngineFromReader(r io.ReaderAt) string {
 		}
 	}
 	if bi, err := buildinfo.Read(r); err == nil && bi != nil {
-		for _, setting := range bi.Settings {
-			if setting.Key == "-tags" {
-				for tag := range strings.SplitSeq(setting.Value, ",") {
-					if strings.TrimSpace(tag) == stubProfileMin {
-						return StubEngineGoMinimal
-					}
+		return detectGoBuildInfoEngine(bi)
+	}
+	return StubEngineUnknown
+}
+
+func detectGoBuildInfoEngine(bi *buildinfo.BuildInfo) string {
+	if bi == nil {
+		return StubEngineUnknown
+	}
+	for _, setting := range bi.Settings {
+		if setting.Key == "-tags" {
+			for tag := range strings.SplitSeq(setting.Value, ",") {
+				if strings.TrimSpace(tag) == stubProfileMin {
+					return StubEngineGoMinimal
 				}
 			}
 		}
-		if strings.HasSuffix(bi.Path, legacyGoStubPkgSuffix) {
-			return StubEngineGoFull
-		}
+	}
+	if strings.HasSuffix(bi.Path, legacyGoStubPkgSuffix) {
+		return StubEngineGoFull
 	}
 	return StubEngineUnknown
 }

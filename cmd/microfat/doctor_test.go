@@ -1224,3 +1224,56 @@ func TestDoctorNoExecCacheMountDetection(t *testing.T) {
 		t.Fatalf("unexpected JSON cache report: %+v", parsed.Cache)
 	}
 }
+
+func TestDetectDefaultStubEngineWith(t *testing.T) {
+	t.Parallel()
+
+	cases := []struct {
+		name        string
+		resolveStub func() (string, error)
+		executable  func() (string, error)
+		detect      func(string) string
+		want        string
+	}{
+		{
+			name:        "resolved_stub_wins",
+			resolveStub: func() (string, error) { return "/tmp/stub-min", nil },
+			executable:  func() (string, error) { return "/tmp/exe", nil },
+			detect:      func(string) string { return format.StubEngineRustMinimal },
+			want:        format.StubEngineRustMinimal,
+		},
+		{
+			name:        "fallback_to_executable",
+			resolveStub: func() (string, error) { return "", errors.New("missing") },
+			executable:  func() (string, error) { return "/tmp/exe", nil },
+			detect:      func(string) string { return format.StubEngineRustFull },
+			want:        format.StubEngineRustFull,
+		},
+		{
+			name:        "unknown_everywhere",
+			resolveStub: func() (string, error) { return "/tmp/stub", nil },
+			executable:  func() (string, error) { return "/tmp/exe", nil },
+			detect:      func(string) string { return format.StubEngineUnknown },
+			want:        "",
+		},
+		{
+			name:        "both_resolvers_fail",
+			resolveStub: func() (string, error) { return "", errors.New("stub missing") },
+			executable:  func() (string, error) { return "", errors.New("exe missing") },
+			detect:      func(string) string { return format.StubEngineRustMinimal },
+			want:        "",
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			got := detectDefaultStubEngineWith(tc.resolveStub, tc.executable, tc.detect)
+			if got != tc.want {
+				t.Fatalf("detectDefaultStubEngineWith() = %q, want %q", got, tc.want)
+			}
+		})
+	}
+
+	_ = detectDefaultStubEngine()
+}

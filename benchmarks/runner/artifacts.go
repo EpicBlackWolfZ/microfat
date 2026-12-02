@@ -225,11 +225,15 @@ func compileStub(ctx context.Context, opts RunOptions, output, level, profile st
 	return compile(ctx, opts, output, "./cmd/microfat-stub", level, tags)
 }
 
-func compileRustStub(ctx context.Context, opts RunOptions, output, profile string) error {
-	target := "x86_64-unknown-linux-musl"
-	if runtime.GOARCH == "arm64" {
-		target = "aarch64-unknown-linux-musl"
+func rustTargetTriple(goarch string) string {
+	if goarch == "arm64" {
+		return "aarch64-unknown-linux-musl"
 	}
+	return "x86_64-unknown-linux-musl"
+}
+
+func compileRustStub(ctx context.Context, opts RunOptions, output, profile string) error {
+	target := rustTargetTriple(runtime.GOARCH)
 	crate := "microfat-stub-full"
 	if profile == minimalProfile {
 		crate = "microfat-stub-minimal"
@@ -254,10 +258,8 @@ func compileRustStub(ctx context.Context, opts RunOptions, output, profile strin
 		return fmt.Errorf("reading %s: %w", builtPath, err)
 	}
 	const execPerm = 0o755
-	outDir, outFile := filepath.Split(filepath.Clean(output))
-	if outDir == "" {
-		outDir = "."
-	}
+	cleanOut := filepath.Clean(output)
+	outDir, outFile := filepath.Dir(cleanOut), filepath.Base(cleanOut)
 	outRoot, err := os.OpenRoot(outDir)
 	if err != nil {
 		return err

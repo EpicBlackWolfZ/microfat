@@ -4,6 +4,8 @@ import (
 	"bytes"
 	"context"
 	"crypto/sha256"
+	"debug/elf"
+	"encoding/binary"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -272,13 +274,16 @@ func TestAutoOnlyToleratesKnownMissingPrerequisites(t *testing.T) {
 
 func TestRequestAndAcquisitionFailures(t *testing.T) {
 	t.Parallel()
-	for _, failure := range []string{"products-directory", "reporter", "helper", "bundle",
+	for _, failure := range []string{"products-directory", "rust-stubs", "reporter", "helper", "bundle",
 		"invalid-bundle", "source-revision", "dirty-candidate"} {
 		t.Run(failure, func(t *testing.T) {
-			c, _ := fakeController(t, runtime.GOARCH)
+			c, f := fakeController(t, runtime.GOARCH)
 			switch failure {
 			case "products-directory":
 				require.NoError(t, os.Mkdir(filepath.Join(c.options.Output, "products"), privateMode))
+				require.Error(t, c.acquire())
+			case "rust-stubs":
+				f.failed = "bash"
 				require.Error(t, c.acquire())
 			case "source-revision", "dirty-candidate":
 				c.options.Input, c.options.Source = Candidate, testSource
@@ -384,4 +389,77 @@ func TestEvidenceWriteFailurePreservesExistingRecord(t *testing.T) {
 	entries, err := filepath.Glob(filepath.Join(filepath.Dir(root), ".runtime-evidence-*"))
 	require.NoError(t, err)
 	require.Empty(t, entries, "failed rename must clean temporary files")
+}
+
+func TestRecordBuildSettingsRustStubProvenance(t *testing.T) {
+	t.Parallel()
+	const (
+		ehdrSize        = 64
+		phdrSize        = 56
+		noteAlign       = 4
+		noteFileMode    = 0o755
+		phTypeOffset    = 0
+		phFlagsOffset   = 4
+		phOffsetOffset  = 8
+		phFileSzOffset  = 32
+		phMemSzOffset   = 40
+		phAlignOffset   = 48
+		elfMachineOff   = 18
+		elfVersionOff   = 20
+		elfPhoffOff     = 32
+		elfEhsizeOff    = 52
+		elfPhentsizeOff = 54
+		elfPhnumOff     = 56
+		elfTypeOff      = 16
+	)
+
+	var note bytes.Buffer
+	name := append([]byte(format.MicrofatNoteOwner), 0)
+	desc := []byte("stub_impl=rust\nprofile=minimal\nrustc_version=1.100.1\ntarget_triple=x86_64-unknown-linux-musl\n" +
+		"baseline_tier=v1\ncrate_version=0.5.0\ncommit=abc1234\n")
+	require.NoError(t, binary.Write(&note, binary.LittleEndian, uint32(len(name))))
+	require.NoError(t, binary.Write(&note, binary.LittleEndian, uint32(len(desc))))
+	require.NoError(t, binary.Write(&note, binary.LittleEndian, format.MicrofatStubNoteType))
+	note.Write(name)
+	for note.Len()%noteAlign != 0 {
+		note.WriteByte(0)
+	}
+	note.Write(desc)
+	for note.Len()%noteAlign != 0 {
+		note.WriteByte(0)
+	}
+
+	hdrs := ehdrSize + phdrSize
+	elfBytes := make([]byte, hdrs+note.Len())
+	copy(elfBytes[:len(elf.ELFMAG)], elf.ELFMAG)
+	elfBytes[elf.EI_CLASS] = byte(elf.ELFCLASS64)
+	elfBytes[elf.EI_DATA] = byte(elf.ELFDATA2LSB)
+	elfBytes[elf.EI_VERSION] = byte(elf.EV_CURRENT)
+	binary.LittleEndian.PutUint16(elfBytes[elfTypeOff:elfTypeOff+2], uint16(elf.ET_EXEC))
+	binary.LittleEndian.PutUint16(elfBytes[elfMachineOff:elfMachineOff+2], uint16(elf.EM_X86_64))
+	binary.LittleEndian.PutUint32(elfBytes[elfVersionOff:elfVersionOff+4], uint32(elf.EV_CURRENT))
+	binary.LittleEndian.PutUint64(elfBytes[elfPhoffOff:elfPhoffOff+8], ehdrSize)
+	binary.LittleEndian.PutUint16(elfBytes[elfEhsizeOff:elfEhsizeOff+2], ehdrSize)
+	binary.LittleEndian.PutUint16(elfBytes[elfPhentsizeOff:elfPhentsizeOff+2], phdrSize)
+	binary.LittleEndian.PutUint16(elfBytes[elfPhnumOff:elfPhnumOff+2], 1)
+
+	ph := elfBytes[ehdrSize:hdrs]
+	binary.LittleEndian.PutUint32(ph[phTypeOffset:phTypeOffset+4], uint32(elf.PT_NOTE))
+	binary.LittleEndian.PutUint32(ph[phFlagsOffset:phFlagsOffset+4], uint32(elf.PF_R))
+	binary.LittleEndian.PutUint64(ph[phOffsetOffset:phOffsetOffset+8], uint64(hdrs))
+	binary.LittleEndian.PutUint64(ph[phFileSzOffset:phFileSzOffset+8], uint64(note.Len()))
+	binary.LittleEndian.PutUint64(ph[phMemSzOffset:phMemSzOffset+8], uint64(note.Len()))
+	binary.LittleEndian.PutUint64(ph[phAlignOffset:phAlignOffset+8], noteAlign)
+	copy(elfBytes[hdrs:], note.Bytes())
+
+	stubPath := filepath.Join(t.TempDir(), minimalStub)
+	require.NoError(t, os.WriteFile(stubPath, elfBytes, noteFileMode))
+
+	c, f := fakeController(t, amd64)
+	c.summary.BuildSettings = nil
+	require.NoError(t, c.recordBuildSettings(minimalStub, stubPath))
+	require.Empty(t, f.calls)
+	require.Contains(t, c.summary.BuildSettings[minimalStub], "stub_impl=rust")
+	require.Contains(t, c.summary.BuildSettings[minimalStub], "profile=minimal")
+	require.Contains(t, c.summary.BuildSettings[minimalStub], "rustc_version=1.100.1")
 }
