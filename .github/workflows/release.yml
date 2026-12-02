@@ -113,6 +113,11 @@ jobs:
         timeout-minutes: 5
         run: task lint-docs
 
+      - name: Verify Go and Rust dependency license policy
+        id: license-gate
+        timeout-minutes: 5
+        run: task lint-licenses
+
       - name: Select native runtime release policy
         id: runtime-policy
         env:
@@ -271,6 +276,7 @@ jobs:
     permissions:
       contents: write
       id-token: write
+      attestations: write
     steps:
       - name: Checkout Code
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -327,6 +333,30 @@ jobs:
             --bundle dist/checksums.txt.sig \
             dist/checksums.txt
 
+      - name: Emit Signed SLSA v1.0 Provenance Attestation
+        id: slsa-attest
+        uses: actions/attest@508db95dd578ae2727ebd6217d5ba78e4fbda05d # v4.2.1
+        with:
+          subject-checksums: dist/checksums.txt
+          create-storage-record: false
+
+      - name: Stage, Verify & Upload SLSA v1.0 Provenance Bundle
+        id: slsa-verify
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_REPO: ${{ github.repository }}
+          RELEASE_TAG: ${{ github.ref_name }}
+          BUNDLE_PATH: ${{ steps.slsa-attest.outputs.bundle-path }}
+        run: |
+          test -s "$BUNDLE_PATH"
+          cp "$BUNDLE_PATH" dist/slsa-provenance.sigstore.json
+          go run ./internal/cmd/release-audit verify-slsa \
+            --dist dist \
+            --version "${RELEASE_TAG#v}" \
+            --source "$GITHUB_SHA"
+          gh release upload "$RELEASE_TAG" dist/slsa-provenance.sigstore.json \
+            --repo "$RELEASE_REPO" --clobber
+
       - name: Acquire exact signed draft for read-only qualification
         env:
           GH_TOKEN: ${{ github.token }}
@@ -336,7 +366,7 @@ jobs:
           release_id=$(gh release view "$RELEASE_TAG" --repo EpicBlackWolfZ/microfat --json databaseId --jq .databaseId)
           gh api "repos/EpicBlackWolfZ/microfat/releases/$release_id" > .work/signed-candidate/release.json
           gh release download "$RELEASE_TAG" --repo EpicBlackWolfZ/microfat --dir .work/signed-candidate \
-            --pattern 'microfat_*' --pattern 'microfat-install_*' --pattern 'checksums.txt*'
+            --pattern 'microfat_*' --pattern 'microfat-install_*' --pattern 'checksums.txt*' --pattern 'slsa-provenance.sigstore.json'
       - name: Transfer signed draft without granting publishing access
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:

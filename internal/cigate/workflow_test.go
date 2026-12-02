@@ -40,6 +40,8 @@ func TestWorkflowsReadGoVersionFromCheckedOutModule(t *testing.T) {
 
 const (
 	permissionRead        = "read"
+	permissionWrite       = "write"
+	permissionContents    = "contents"
 	nonPushCodeCondition  = "github.event_name != 'push' && needs.lint.outputs.run-code-checks == 'true'"
 	prTitleTimeoutMinutes = 5
 	ciTestCondition       = "!cancelled() && needs.lint.result == 'success' && " +
@@ -252,7 +254,8 @@ func TestReusableStagesCannotSilentlySkip(t *testing.T) {
 func TestCIExecutionBoundaries(t *testing.T) {
 	t.Parallel()
 	pin := regexp.MustCompile(`^[^@]+@[0-9a-f]{40}$`)
-	for _, name := range []string{"ci.yml", "pr-title.yml", "benchmark-smoke.yml", "benchmark-kernel.yml", "codeql.yml", "formal-lab.yml"} {
+	for _, name := range []string{"ci.yml", "pr-title.yml", "benchmark-smoke.yml", "benchmark-kernel.yml",
+		"codeql.yml", "formal-lab.yml", "scorecard.yml"} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 			w := readWorkflow(t, name)

@@ -16,7 +16,10 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-const runCommand = "run"
+const (
+	runCommand = "run"
+	flagDist   = "--dist"
+)
 
 type brokenWriter struct{}
 
@@ -27,9 +30,10 @@ func TestCommandModes(t *testing.T) {
 	ctx := context.Background()
 	for _, args := range [][]string{nil, {"unknown"}, {"validate-tag"}, {"validate-tag", "bad"}, {"metadata"},
 		{"metadata", "bad", "missing", "missing"},
-		{runCommand, "--unknown"}, {runCommand}, {runCommand, "--dist", "dist", "--output", "out", "extra"},
-		{runCommand, "--dist", "dist", "--output", "out", "--version", "bad"},
-		{"prepare-advisory"}, {"prepare-advisory", "--arch", "amd64"}} {
+		{runCommand, "--unknown"}, {runCommand}, {runCommand, flagDist, "dist", "--output", "out", "extra"},
+		{runCommand, flagDist, "dist", "--output", "out", "--version", "bad"},
+		{"prepare-advisory"}, {"prepare-advisory", "--arch", "amd64"},
+		{"verify-slsa"}, {"verify-slsa", "--unknown"}, {"verify-slsa", flagDist, "dist", "extra"}} {
 		require.Error(t, run(ctx, args, io.Discard, nil))
 	}
 	require.NoError(t, run(ctx, []string{"validate-tag", "v0.2.5"}, io.Discard, nil))
@@ -47,7 +51,7 @@ func TestCommandModes(t *testing.T) {
 	require.NoError(t, run(ctx, args, &output, nil))
 	require.Contains(t, output.String(), "version=0.2.4\n")
 	require.Error(t, run(ctx, args, brokenWriter{}, nil))
-	args = []string{runCommand, "--dist", directory, "--output", filepath.Join(directory, "out"), "--version", "0.2.4",
+	args = []string{runCommand, flagDist, directory, "--output", filepath.Join(directory, "out"), "--version", "0.2.4",
 		"--source", strings.Repeat("a", 40), "--arch", runtime.GOARCH}
 	called := false
 	require.ErrorContains(t, run(ctx, args, io.Discard, func(context.Context, process.Spec) (releaseaudit.Result, error) {
@@ -55,6 +59,10 @@ func TestCommandModes(t *testing.T) {
 		return releaseaudit.Result{}, errors.New("authentication rejected")
 	}), "authentication rejected")
 	require.True(t, called)
+
+	slsaErr := run(ctx, []string{"verify-slsa", flagDist, directory, "--version", "0.5.0", "--source", strings.Repeat("a", 40)},
+		io.Discard, nil)
+	require.Error(t, slsaErr)
 }
 
 func TestPrepareAdvisoryRejectsUnauthenticatedRelease(t *testing.T) {

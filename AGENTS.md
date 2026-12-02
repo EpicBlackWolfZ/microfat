@@ -96,10 +96,12 @@ task check-leaks   # Probe Go 1.27 goroutine leak endpoint during running benchm
 task test-dx       # Run regression tests for developer workflows (port safety, formatting, TTY detection)
 task pprof         # Open interactive pprof web UI (PROFILE=heap|cpu|goroutine|allocs|mutex|block|goroutineleak)
 task coverage      # Generate coverage profile and enforce 95% threshold gate
-task lint          # Run all linters (Go via golangci-lint, Bash via shellcheck, and docs via doc-gate)
+task lint          # Run all linters (Go via golangci-lint, Bash via shellcheck, licenses, and docs via doc-gate)
 task lint-go       # Run golangci-lint across all packages
 task lint-shell    # Run ShellCheck across all tracked Bash scripts
 task lint-docs     # Validate Markdown links, ADRs, SPECs, verification ledger, and code-to-doc drift
+task lint-licenses # Verify Go module and Rust cargo-deny dependency license policies
+task verify-reproducible # Verify Concurrent vs Serialized bit-for-bit reproducible release snapshot builds
 task verify-formal # Run all mandatory formal verifiers (Gobra, Z3, Lean 4, Kani, Verus)
 task lint-rust     # Check Rust formatting and clippy (native + aarch64-musl) with -D warnings
 task test-rust     # Run verified Rust core unit and Lean conformance tests

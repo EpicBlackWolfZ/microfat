@@ -140,6 +140,12 @@ jobs:
         if: steps.changes.outputs.run-code-checks == 'true'
         run: task test-runtimeinfo-examples
 
+      - name: Verify Go and Rust dependency license policy
+        id: license-gate
+        if: steps.changes.outputs.run-code-checks == 'true'
+        timeout-minutes: 5
+        run: task lint-licenses
+
       - name: Validate workflow and configuration contracts
         if: steps.changes.outputs.run-code-checks == 'true'
         run: |
@@ -661,6 +667,12 @@ jobs:
           export PATH="$tooling_path"
           MICROFAT_RELEASE_TESTS=required MICROFAT_RELEASE_DIST=$(pwd)/dist go test -v ./cmd/microfat -run '^TestGoReleaserSnapshotArtifacts$' -count=1
 
+      - name: Capture concurrent snapshot checksums & clear Rust cache
+        run: |
+          mkdir -p .work/repro
+          cp dist/checksums.txt .work/repro/concurrent-checksums.txt
+          rm -rf rust/target
+
       - name: Release Artifact Quality & Serialized Snapshot Verification
         uses: goreleaser/goreleaser-action@a4f02ab5355a589de60d917a659ce617ed19b3de # v7.3.0
         with:
@@ -673,6 +685,13 @@ jobs:
           tooling_path=$(bash scripts/tooling-path.sh)
           export PATH="$tooling_path"
           MICROFAT_RELEASE_TESTS=required MICROFAT_RELEASE_DIST=$(pwd)/dist go test -v ./cmd/microfat -run '^TestGoReleaserSnapshotArtifacts$' -count=1
+
+      - name: Verify Reproducible Build Determinism (Concurrent vs Serialized)
+        id: reproducibility-check
+        run: |
+          test -s .work/repro/concurrent-checksums.txt
+          test -s dist/checksums.txt
+          diff -u .work/repro/concurrent-checksums.txt dist/checksums.txt
 
       - name: Preserve snapshot validation evidence
         if: always()

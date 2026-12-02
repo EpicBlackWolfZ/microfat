@@ -31,6 +31,11 @@ func UsesFormatV3(version string) bool {
 	return UsesRustStubs(version)
 }
 
+// UsesSLSAProvenance selects v0.5.0+ releases that emit and require signed SLSA v1.0 provenance.
+func UsesSLSAProvenance(version string) bool {
+	return UsesRustStubs(version)
+}
+
 func versionAtLeast(version string, minor, patch int) bool {
 	const versionParts = 3
 	base, _, _ := strings.Cut(strings.TrimPrefix(version, "v"), "-")

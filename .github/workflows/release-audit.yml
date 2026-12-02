@@ -51,6 +51,10 @@ jobs:
             .work/audit/release.json .work/audit/source.txt >> "$GITHUB_OUTPUT"
           gh release download "$RELEASE_TAG" --repo EpicBlackWolfZ/microfat \
             --dir .work/audit/dist --pattern 'microfat_*' --pattern 'microfat-install_*' --pattern 'checksums.txt*'
+          if jq -e '.assets[] | select(.name == "slsa-provenance.sigstore.json")' .work/audit/release.json >/dev/null; then
+            gh release download "$RELEASE_TAG" --repo EpicBlackWolfZ/microfat \
+              --dir .work/audit/dist --pattern 'slsa-provenance.sigstore.json'
+          fi
       - name: Authenticate and exercise downloaded CLI and launchers
         env:
           RELEASE_VERSION: ${{ steps.release.outputs.version }}
@@ -59,7 +63,7 @@ jobs:
         run: |
           go build -o .work/audit/release-audit ./internal/cmd/release-audit
           mkdir -p .work/audit/path
-          for audit_tool in go gofmt cosign; do
+          for audit_tool in go gofmt cosign gh; do
             audit_tool_path=$(command -v "$audit_tool")
             ln -s "$audit_tool_path" ".work/audit/path/$audit_tool"
           done

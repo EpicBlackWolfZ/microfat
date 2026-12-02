@@ -53,7 +53,8 @@ func validateRuntimeIdentity(s runtimequalify.Summary, release Release, run Work
 	}
 	required := map[string]runtimequalify.Asset{}
 	for _, asset := range s.Release.Assets {
-		if _, ok := s.Assets[asset.Name]; ok || asset.Name == "checksums.txt" || asset.Name == "checksums.txt.sig" {
+		if _, ok := s.Assets[asset.Name]; ok || asset.Name == "checksums.txt" ||
+			asset.Name == "checksums.txt.sig" || asset.Name == slsaProvenanceAsset {
 			required[asset.Name] = asset
 		}
 	}
@@ -84,7 +85,8 @@ func sameRuntimeInventory(before, after Release) error {
 	}
 	wanted := map[string]Asset{}
 	for _, a := range before.Assets {
-		if _, ok := contract.ExpectedPayloadNames[a.Name]; ok || a.Name == "checksums.txt" || a.Name == "checksums.txt.sig" {
+		if _, ok := contract.ExpectedPayloadNames[a.Name]; ok || a.Name == "checksums.txt" ||
+			a.Name == "checksums.txt.sig" || a.Name == slsaProvenanceAsset {
 			wanted[a.Name] = a
 		}
 	}

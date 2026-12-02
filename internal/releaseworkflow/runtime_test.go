@@ -124,6 +124,17 @@ func TestRuntimeInventoryRecheckedBeforePublication(t *testing.T) {
 	after := before
 	after.Assets = append(slices.Clone(before.Assets), Asset{Name: "supplemental-evidence", ID: 90, Size: 1})
 	require.NoError(t, sameRuntimeInventory(before, after))
+	v050 := runtimeRelease(t)
+	v050.TagName = "v0.5.0"
+	for index := range v050.Assets {
+		v050.Assets[index].Name = strings.ReplaceAll(v050.Assets[index].Name, "0.3.0", "0.5.0")
+	}
+	v050.Assets = append(v050.Assets, Asset{ID: 99, Name: slsaProvenanceAsset, Size: 20, Digest: "sha256:" + strings.Repeat("a", 64)})
+	require.NoError(t, sameRuntimeInventory(v050, v050))
+	mutatedV050 := v050
+	mutatedV050.Assets = slices.Clone(v050.Assets)
+	mutatedV050.Assets[len(mutatedV050.Assets)-1].ID++
+	require.Error(t, sameRuntimeInventory(v050, mutatedV050))
 	for _, scenario := range []string{"id", "wrong-tag", "published", "immutable", "missing", "replaced", "empty-digest"} {
 		t.Run(scenario, func(t *testing.T) {
 			after := before

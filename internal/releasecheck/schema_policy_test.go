@@ -43,6 +43,7 @@ func TestUsesRustStubsAndFormatV3(t *testing.T) {
 			t.Parallel()
 			assert.Equal(t, test.want, UsesRustStubs(test.version))
 			assert.Equal(t, test.want, UsesFormatV3(test.version))
+			assert.Equal(t, test.want, UsesSLSAProvenance(test.version))
 		})
 	}
 }

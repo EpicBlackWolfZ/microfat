@@ -11,6 +11,7 @@ import (
 	"strings"
 
 	"github.com/EpicBlackWolfZ/microfat"
+	"github.com/EpicBlackWolfZ/microfat/internal/releasecheck"
 )
 
 func Run(ctx context.Context, options Options, progress io.Writer, environment []string, execute Execute) error {
@@ -37,6 +38,12 @@ func Run(ctx context.Context, options Options, progress io.Writer, environment [
 	if err != nil {
 		return err
 	}
+	slsaVerified := releasecheck.UsesSLSAProvenance(options.Version)
+	if slsaVerified {
+		if err := VerifySLSAProvenance(options, runner, verified); err != nil {
+			return err
+		}
+	}
 	products, err := Extract(options)
 	if err != nil {
 		return err
@@ -56,7 +63,7 @@ func Run(ctx context.Context, options Options, progress io.Writer, environment [
 		}
 	}
 	record := map[string]any{"version": options.Version, "source": options.Source, "arch": options.Arch,
-		"assets": verified, "products": hashes}
+		"slsa_provenance": slsaVerified, "assets": verified, "products": hashes}
 	if err := writeJSON(filepath.Join(options.Output, "verification.json"), record); err != nil {
 		return err
 	}
