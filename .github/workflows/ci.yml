@@ -758,6 +758,8 @@ jobs:
         with:
           version: ${{ steps.toolchain.outputs.task }}
       - uses: ./.github/actions/setup-rust
+        with:
+          targets: x86_64-unknown-linux-musl aarch64-unknown-linux-musl
       - name: Build baseline native helper
         run: |
           task build

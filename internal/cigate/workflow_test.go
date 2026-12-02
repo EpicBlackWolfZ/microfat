@@ -332,3 +332,57 @@ func TestSharedToolchainAction(t *testing.T) {
 	require.Equal(t, "${{ steps.pins.outputs.codecov }}", action.Outputs["codecov"].Value)
 	require.Contains(t, step.Run, `echo "codecov=$CODECOV_VERSION"`)
 }
+
+func TestCrossArchRustTestJobsInstallBothMuslTargets(t *testing.T) {
+	t.Parallel()
+	const (
+		setupRustAction = "./.github/actions/setup-rust"
+		ciWorkflowFile  = "ci.yml"
+		relWorkflowFile = "release.yml"
+		releaseGateJob  = "gate"
+		targetAMD64Musl = "x86_64-unknown-linux-musl"
+		targetARM64Musl = "aarch64-unknown-linux-musl"
+	)
+	expectedTargets := []string{targetAMD64Musl, targetARM64Musl}
+	checks := []struct {
+		workflow string
+		job      string
+	}{
+		{ciWorkflowFile, "test"},
+		{ciWorkflowFile, "build"},
+		{ciWorkflowFile, "installer"},
+		{ciWorkflowFile, "qemu"},
+		{ciWorkflowFile, "integration"},
+		{relWorkflowFile, releaseGateJob},
+		{relWorkflowFile, "goreleaser"},
+	}
+
+	workflows := map[string]workflow{
+		ciWorkflowFile:  readWorkflow(t, ciWorkflowFile),
+		relWorkflowFile: readWorkflow(t, relWorkflowFile),
+	}
+
+	for _, tc := range checks {
+		t.Run(tc.workflow+"/"+tc.job, func(t *testing.T) {
+			t.Parallel()
+			w := workflows[tc.workflow]
+			job, ok := w.Jobs[tc.job]
+			require.True(t, ok, "missing job %s in %s", tc.job, tc.workflow)
+
+			var setupStep *workflowStep
+			for i := range job.Steps {
+				if job.Steps[i].Uses == setupRustAction {
+					setupStep = &job.Steps[i]
+					break
+				}
+			}
+			require.NotNil(t, setupStep, "job %s/%s must invoke %s", tc.workflow, tc.job, setupRustAction)
+			rawTargets, hasTargets := setupStep.With["targets"]
+			require.True(t, hasTargets, "job %s/%s must explicitly set setup-rust targets", tc.workflow, tc.job)
+			targets := strings.Fields(fmt.Sprint(rawTargets))
+			for _, want := range expectedTargets {
+				assert.Contains(t, targets, want, "job %s/%s missing Rust target %s", tc.workflow, tc.job, want)
+			}
+		})
+	}
+}
