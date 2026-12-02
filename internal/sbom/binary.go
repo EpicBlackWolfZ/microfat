@@ -157,8 +157,8 @@ func generateBinaryCycloneDXCatalog(artifact BinaryArtifact, meta GeneratorMetad
 	}
 
 	modules := make(map[string]cdx.Component)
-	dependencies := make([]cdx.Dependency, 0, 1+len(artifact.Variants))
-	children := make([]cdx.Component, 0, 1+len(artifact.Variants))
+	dependencies := make([]cdx.Dependency, 0, len(artifact.Variants))
+	children := make([]cdx.Component, 0, len(artifact.Variants))
 
 	stubComp, stubDep := buildStubComponent(artifact.Stub, modules)
 	children = append(children, stubComp)
@@ -319,7 +319,7 @@ func buildStubComponent(stub StubInventory, libs map[string]cdx.Component) (cdx.
 		}}
 	}
 
-	depSet := make(map[string]struct{}, len(stub.RustDeps)+len(stub.GoDeps))
+	depSet := make(map[string]struct{}, len(stub.RustDeps))
 	for _, crate := range stub.RustDeps {
 		c := cargoCrateComponent(crate)
 		libs[c.BOMRef] = c

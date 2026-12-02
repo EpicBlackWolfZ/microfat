@@ -22,7 +22,6 @@ const (
 	spdxKeyCreationInfo  = "creationInfo"
 	spdxKeyName          = "name"
 	spdxTypeCreationInfo = "CreationInfo"
-	spdxFixedGraphNodes  = 2
 )
 
 // EmitSPDX serializes a validated CycloneDX 1.7 catalog into a schema-validated
@@ -98,9 +97,7 @@ func EmitSPDX(catalog *Catalog) ([]byte, error) {
 		"extension":          []Object{docExt},
 	}
 
-	graphNodes := make([]Object, 0, len(emitter.nodes)+spdxFixedGraphNodes)
-	graphNodes = append(graphNodes, creationNode, docNode)
-	graphNodes = append(graphNodes, emitter.nodes...)
+	graphNodes := append([]Object{creationNode, docNode}, emitter.nodes...)
 
 	raw := Object{
 		"@context": SPDXContext,
@@ -180,12 +177,11 @@ func (e *spdxEmitter) emitLicenses(catalog *Catalog, refOrder []string) error {
 		}
 		for _, choice := range *comp.Licenses {
 			licID := e.nextID("license")
-			helper.Raw["@graph"] = make([]any, len(e.nodes))
 			licNode, err := helper.licenseNode(choice)
 			if err != nil {
 				return err
 			}
-			licNode["spdxId"] = licID
+			licNode[spdxKeySPDXID] = licID
 			e.appendElement(licNode)
 			e.appendRelationship("hasDeclaredLicense", e.spdxIDs[ref], []string{licID})
 		}
