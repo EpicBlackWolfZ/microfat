@@ -52,6 +52,15 @@ impl V3BlockCodec {
     pub const fn to_byte(self) -> u8 {
         self as u8
     }
+
+    #[inline]
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::None => "none",
+            Self::Zstd => "zstd",
+            Self::Lz4 => "lz4",
+        }
+    }
 }
 
 #[derive(Copy, Clone, Debug, Eq, PartialEq)]
@@ -128,9 +137,56 @@ pub struct V3SelectedVariant<'a> {
     pub uncompressed_size: u64,
     pub orig_sha256: [u8; 32],
     pub exec_range_count: u32,
+    pub exec_ranges_bytes: &'a [u8],
     pub extent_count: u32,
     pub extents_bytes: &'a [u8],
     pub rank: u8,
+}
+
+#[derive(Copy, Clone, Debug, Eq, PartialEq)]
+pub struct V3ParsedIndex<'a> {
+    pub header: V3ValidatedHeader<'a>,
+    pub dict: Option<V3DictMeta>,
+    pub block_count: u32,
+    pub block_pool_bytes: &'a [u8],
+    pub variant_count: usize,
+}
+
+impl<'a> V3ParsedIndex<'a> {
+    #[inline]
+    pub fn block_meta(&self, block_idx: u32) -> Option<V3BlockMeta> {
+        V3ValidatedIndex {
+            header: self.header,
+            dict: self.dict,
+            block_count: self.block_count,
+            block_pool_bytes: self.block_pool_bytes,
+            selected: V3SelectedVariant {
+                level: b"",
+                filtered: false,
+                uncompressed_size: 0,
+                orig_sha256: [0u8; 32],
+                exec_range_count: 0,
+                exec_ranges_bytes: b"",
+                extent_count: 0,
+                extents_bytes: b"",
+                rank: 0,
+            },
+            variant_count: self.variant_count,
+        }
+        .block_meta(block_idx)
+    }
+
+    #[inline]
+    pub fn into_validated(self, selected: V3SelectedVariant<'a>) -> V3ValidatedIndex<'a> {
+        V3ValidatedIndex {
+            header: self.header,
+            dict: self.dict,
+            block_count: self.block_count,
+            block_pool_bytes: self.block_pool_bytes,
+            selected,
+            variant_count: self.variant_count,
+        }
+    }
 }
 
 impl<'a> V3SelectedVariant<'a> {
@@ -469,23 +525,12 @@ fn decode_v3_extent(cur: &mut Cursor<'_>, machine: u16) -> Result<V3Extent, V3Fo
     })
 }
 
-/// Parses and validates a complete canonical Format v3 index against `SPEC-0010` without heap
-/// allocation, selecting the highest compatible variant satisfying `policy`.
-pub fn parse_and_select_v3_index_with_policy<'a>(
+fn parse_v3_index_internal<'a, F: FnMut(V3SelectedVariant<'a>)>(
     index_bytes: &'a [u8],
     index_offset: u64,
-    expected_arch: &[u8],
-    host: HostCaps,
-    policy: &SelectionPolicy,
-) -> Result<V3ValidatedIndex<'a>, V3FormatError> {
-    match host {
-        HostCaps::Amd64(r) if amd64_level_str(r).is_none() => {
-            return Err(V3FormatError::NoCompatibleVariant);
-        }
-        HostCaps::Arm64(0) => return Err(V3FormatError::NoCompatibleVariant),
-        _ => {}
-    }
-
+    expected_arch: Option<&[u8]>,
+    mut on_variant: F,
+) -> Result<V3ParsedIndex<'a>, V3FormatError> {
     let mut cur = Cursor {
         data: index_bytes,
         pos: 0,
@@ -510,8 +555,10 @@ pub fn parse_and_select_v3_index_with_policy<'a>(
         return Err(V3FormatError::InvalidHeader);
     }
     let target_arch = cur.take(arch_len)?;
-    if target_arch != expected_arch {
-        return Err(V3FormatError::ArchMismatch);
+    if let Some(exp) = expected_arch {
+        if target_arch != exp {
+            return Err(V3FormatError::ArchMismatch);
+        }
     }
     let created_unix = cur.u64_le()? as i64;
     let machine = cur.u16_le()?;
@@ -589,7 +636,6 @@ pub fn parse_and_select_v3_index_with_policy<'a>(
         _ => return Err(V3FormatError::ArchMismatch),
     };
     let mut seen_ranks = [0u8; V3_MAX_VARIANTS];
-    let mut selected: Option<V3SelectedVariant<'a>> = None;
 
     for v_idx in 0..variant_count {
         let lvl_len = cur.u8()? as usize;
@@ -615,6 +661,7 @@ pub fn parse_and_select_v3_index_with_policy<'a>(
         let orig_sha256 = cur.hash32()?;
 
         let exec_range_count = cur.u32_le()?;
+        let exec_ranges_start = cur.pos;
         for _ in 0..exec_range_count {
             let start = cur.u64_le()?;
             let end = cur.u64_le()?;
@@ -622,6 +669,7 @@ pub fn parse_and_select_v3_index_with_policy<'a>(
                 return Err(V3FormatError::ExecRangeOutOfBounds);
             }
         }
+        let exec_ranges_bytes = &index_bytes[exec_ranges_start..cur.pos];
 
         let extent_count = cur.u32_le()?;
         if extent_count == 0 {
@@ -658,27 +706,24 @@ pub fn parse_and_select_v3_index_with_policy<'a>(
         check_v3_variant_coverage(running_off, uncompressed_size, extent_count)?;
         let extents_bytes = &index_bytes[extents_start..cur.pos];
 
-        let cur_best_rank = selected.as_ref().map(|s| s.rank);
-        if should_replace_variant_with_policy(cur_best_rank, rank, host, policy) {
-            selected = Some(V3SelectedVariant {
-                level,
-                filtered: v_filtered,
-                uncompressed_size,
-                orig_sha256,
-                exec_range_count,
-                extent_count,
-                extents_bytes,
-                rank,
-            });
-        }
+        on_variant(V3SelectedVariant {
+            level,
+            filtered: v_filtered,
+            uncompressed_size,
+            orig_sha256,
+            exec_range_count,
+            exec_ranges_bytes,
+            extent_count,
+            extents_bytes,
+            rank,
+        });
     }
 
     if cur.pos != index_bytes.len() {
         return Err(V3FormatError::TrailingBytes);
     }
 
-    let selected = selected.ok_or(V3FormatError::NoCompatibleVariant)?;
-    Ok(V3ValidatedIndex {
+    Ok(V3ParsedIndex {
         header: V3ValidatedHeader {
             app_name,
             target_os,
@@ -690,9 +735,73 @@ pub fn parse_and_select_v3_index_with_policy<'a>(
         dict,
         block_count,
         block_pool_bytes,
-        selected,
         variant_count,
     })
+}
+
+/// Parses and validates a complete canonical Format v3 index against `SPEC-0010`, streaming every
+/// decoded variant to `on_variant` without requiring host-arch match or compatible variants.
+pub fn parse_v3_index_all<'a, F: FnMut(V3SelectedVariant<'a>)>(
+    index_bytes: &'a [u8],
+    index_offset: u64,
+    on_variant: F,
+) -> Result<V3ParsedIndex<'a>, V3FormatError> {
+    parse_v3_index_internal(index_bytes, index_offset, None, on_variant)
+}
+
+/// Selects the highest compatible Format v3 variant satisfying `policy` from parsed variants.
+pub fn select_v3_variant<'a>(
+    target_arch: &[u8],
+    variants: &[V3SelectedVariant<'a>],
+    host: HostCaps,
+    policy: &SelectionPolicy,
+) -> Result<V3SelectedVariant<'a>, V3FormatError> {
+    match host {
+        HostCaps::Amd64(r) if amd64_level_str(r).is_none() => {
+            return Err(V3FormatError::NoCompatibleVariant);
+        }
+        HostCaps::Arm64(0) => return Err(V3FormatError::NoCompatibleVariant),
+        _ => {}
+    }
+    if target_arch != host.expected_arch_bytes() {
+        return Err(V3FormatError::ArchMismatch);
+    }
+    let mut selected: Option<V3SelectedVariant<'a>> = None;
+    for &cand in variants {
+        let cur_best_rank = selected.as_ref().map(|s| s.rank);
+        if should_replace_variant_with_policy(cur_best_rank, cand.rank, host, policy) {
+            selected = Some(cand);
+        }
+    }
+    selected.ok_or(V3FormatError::NoCompatibleVariant)
+}
+
+/// Parses and validates a complete canonical Format v3 index against `SPEC-0010` without heap
+/// allocation, selecting the highest compatible variant satisfying `policy`.
+pub fn parse_and_select_v3_index_with_policy<'a>(
+    index_bytes: &'a [u8],
+    index_offset: u64,
+    expected_arch: &[u8],
+    host: HostCaps,
+    policy: &SelectionPolicy,
+) -> Result<V3ValidatedIndex<'a>, V3FormatError> {
+    match host {
+        HostCaps::Amd64(r) if amd64_level_str(r).is_none() => {
+            return Err(V3FormatError::NoCompatibleVariant);
+        }
+        HostCaps::Arm64(0) => return Err(V3FormatError::NoCompatibleVariant),
+        _ => {}
+    }
+
+    let mut selected: Option<V3SelectedVariant<'a>> = None;
+    let parsed = parse_v3_index_internal(index_bytes, index_offset, Some(expected_arch), |cand| {
+        let cur_best_rank = selected.as_ref().map(|s| s.rank);
+        if should_replace_variant_with_policy(cur_best_rank, cand.rank, host, policy) {
+            selected = Some(cand);
+        }
+    })?;
+    let selected = selected.ok_or(V3FormatError::NoCompatibleVariant)?;
+    Ok(parsed.into_validated(selected))
 }
 
 #[cfg(test)]
@@ -955,6 +1064,72 @@ mod tests {
         assert_eq!(
             check_v3_variant_coverage(100, 128, 1),
             Err(V3FormatError::CoverageMismatch)
+        );
+    }
+
+    #[test]
+    fn parses_all_v3_variants_and_selects_independently() {
+        assert_eq!(V3BlockCodec::None.as_str(), "none");
+        assert_eq!(V3BlockCodec::Zstd.as_str(), "zstd");
+        assert_eq!(V3BlockCodec::Lz4.as_str(), "lz4");
+
+        let blocks = [BlockSpec {
+            offset: 256,
+            compressed_size: 128,
+            raw_size: 128,
+            codec: V3BlockCodec::None.to_byte(),
+            sha256: [0x11; 32],
+        }];
+        let variants = [VariantSpec {
+            level: b"v8.0",
+            flags: 0,
+            uncompressed_size: 128,
+            orig_sha256: [0x22; 32],
+            exec_ranges: &[(0, 64)],
+            extents: &[(0, 0, 128, 0, 0)],
+        }];
+        let idx = build_test_v3_index(b"arm64", V3_MACHINE_AARCH64, 0, None, &blocks, &variants);
+        let mut all = Vec::new();
+        let parsed = parse_v3_index_all(&idx, 1024, |v| all.push(v)).unwrap();
+        assert_eq!(parsed.header.target_arch, b"arm64");
+        assert!(parsed.block_meta(0).is_some());
+        assert_eq!(all.len(), 1);
+        assert_eq!(all[0].exec_ranges_bytes.len(), 16);
+
+        let sel = select_v3_variant(
+            parsed.header.target_arch,
+            &all,
+            HostCaps::Arm64(1),
+            &SelectionPolicy::default_none(),
+        )
+        .unwrap();
+        assert_eq!(sel.level, b"v8.0");
+        assert_eq!(
+            select_v3_variant(
+                parsed.header.target_arch,
+                &all,
+                HostCaps::Amd64(1),
+                &SelectionPolicy::default_none()
+            ),
+            Err(V3FormatError::ArchMismatch)
+        );
+        assert_eq!(
+            select_v3_variant(
+                parsed.header.target_arch,
+                &all,
+                HostCaps::Amd64(0),
+                &SelectionPolicy::default_none()
+            ),
+            Err(V3FormatError::NoCompatibleVariant)
+        );
+        assert_eq!(
+            select_v3_variant(
+                parsed.header.target_arch,
+                &all,
+                HostCaps::Arm64(0),
+                &SelectionPolicy::default_none()
+            ),
+            Err(V3FormatError::NoCompatibleVariant)
         );
     }
 }

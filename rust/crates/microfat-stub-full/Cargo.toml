@@ -5,12 +5,18 @@ edition.workspace = true
 license.workspace = true
 publish.workspace = true
 
+[lib]
+name = "microfat_stub_full"
+path = "src/lib.rs"
+
 [[bin]]
 name = "microfat-stub-full"
 path = "src/main.rs"
 test = false
 
 [dependencies]
+libc.workspace = true
+microfat-stub-core = { version = "=0.1.0", path = "../microfat-stub-core" }
 microfat-stub-runtime = { version = "=0.1.0", path = "../microfat-stub-runtime" }
 
 [lints]

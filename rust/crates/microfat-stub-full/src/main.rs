@@ -1,5 +1,4 @@
 //! Full troubleshooting native Rust launcher stub (`--stub-profile=full`).
-//! Scaffolded workspace target for full meta-command completion in #534.
 #![cfg_attr(not(test), no_std)]
 #![cfg_attr(not(test), no_main)]
 #![deny(unsafe_op_in_unsafe_fn)]
@@ -10,8 +9,6 @@ extern "C" {}
 
 #[cfg(not(test))]
 use microfat_stub_runtime::alloc_libc::LibcAllocator;
-#[cfg(not(test))]
-use microfat_stub_runtime::launcher::{run_launcher, StubProfile};
 #[cfg(not(test))]
 use microfat_stub_runtime::telemetry::fatal;
 
@@ -38,5 +35,5 @@ pub unsafe extern "C" fn main(
     argv: *const *const core::ffi::c_char,
 ) -> core::ffi::c_int {
     // SAFETY: C runtime startup supplies valid `argc` and NULL-terminated `argv`.
-    unsafe { run_launcher(StubProfile::Full, argc, argv) }
+    unsafe { microfat_stub_full::run_full_launcher(argc, argv) }
 }

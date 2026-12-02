@@ -19,6 +19,7 @@ pub mod elffilter;
 pub mod format;
 #[cfg(not(verus_keep_ghost))]
 pub mod format_v3;
+pub mod lifecycle;
 #[cfg(not(verus_keep_ghost))]
 pub mod microarch;
 #[cfg(not(verus_keep_ghost))]

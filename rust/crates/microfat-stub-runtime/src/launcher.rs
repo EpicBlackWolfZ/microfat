@@ -58,13 +58,13 @@ struct DispatchContext<'a> {
     cgroup_limits: Option<CgroupLimits>,
 }
 
-enum SelectedIndex<'a> {
+pub enum SelectedIndex<'a> {
     V2(ValidatedIndex<'a>),
     V3(V3ValidatedIndex<'a>),
 }
 
 impl<'a> SelectedIndex<'a> {
-    fn summary(&self) -> DispatchVariant<'_> {
+    pub fn summary(&self) -> DispatchVariant<'_> {
         match self {
             Self::V2(v) => DispatchVariant::from(&v.selected),
             Self::V3(v) => DispatchVariant {
@@ -76,7 +76,7 @@ impl<'a> SelectedIndex<'a> {
     }
 }
 
-enum PreparedBudget {
+pub enum PreparedBudget {
     V2(u64),
     V3(V3ExtractionPlan),
 }
@@ -126,20 +126,24 @@ fn refuse_meta_command(profile: StubProfile) -> ! {
     }
 }
 
-fn fatal_no_compatible_variant(host_caps: HostCaps, policy: &SelectionPolicy) -> ! {
+pub fn selection_failure_msg(host_caps: HostCaps, policy: &SelectionPolicy) -> &'static str {
     match policy.force_rank {
-        Some(0) => fatal("selecting compatible CPU microarchitecture variant: unknown forced level"),
-        Some(r) if !is_compatible_level(host_caps, r) => fatal(
-            "selecting compatible CPU microarchitecture variant: forced variant is incompatible with host CPU hardware",
-        ),
-        Some(_) => fatal(
-            "selecting compatible CPU microarchitecture variant: requested variant is not embedded in the fat binary",
-        ),
-        None => fatal(format_err_msg(FormatError::NoCompatibleVariant)),
+        Some(0) => "selecting compatible CPU microarchitecture variant: unknown forced level",
+        Some(r) if !is_compatible_level(host_caps, r) => {
+            "selecting compatible CPU microarchitecture variant: forced variant is incompatible with host CPU hardware"
+        }
+        Some(_) => {
+            "selecting compatible CPU microarchitecture variant: requested variant is not embedded in the fat binary"
+        }
+        None => "selecting compatible CPU microarchitecture variant: no compatible microarchitecture variant found for host CPU",
     }
 }
 
-fn prepare_extraction<'a>(
+fn fatal_no_compatible_variant(host_caps: HostCaps, policy: &SelectionPolicy) -> ! {
+    fatal(selection_failure_msg(host_caps, policy))
+}
+
+pub fn prepare_extraction<'a>(
     selected: &'a SelectedIndex<'a>,
     cgroup_limits: Option<CgroupLimits>,
     exe_fd: libc::c_int,
@@ -162,7 +166,7 @@ fn prepare_extraction<'a>(
     }
 }
 
-fn as_extraction_source<'a>(
+pub fn as_extraction_source<'a>(
     selected: &'a SelectedIndex<'a>,
     budget: &'a PreparedBudget,
     dict_bytes: Option<&'a [u8]>,
@@ -305,6 +309,54 @@ pub unsafe fn run_launcher(
         refuse_meta_command(profile);
     }
 
+    // SAFETY: caller guarantees `argc` and `argv` are valid C runtime arguments.
+    unsafe {
+        exec_selected_binary(DispatchExecInput {
+            argc,
+            argv,
+            diag_mode,
+            start_ns,
+            host_caps,
+            policy_applied,
+            override_reason: override_reason.as_deref(),
+            exe_fd: exe_fd.as_raw_fd(),
+            mapped: mapped.as_ref(),
+            validated: &validated,
+        })
+    }
+}
+
+pub struct DispatchExecInput<'a> {
+    pub argc: libc::c_int,
+    pub argv: *const *const libc::c_char,
+    pub diag_mode: DiagMode,
+    pub start_ns: u64,
+    pub host_caps: HostCaps,
+    pub policy_applied: Option<&'static str>,
+    pub override_reason: Option<&'a [u8]>,
+    pub exe_fd: libc::c_int,
+    pub mapped: Option<&'a MappedFile>,
+    pub validated: &'a SelectedIndex<'a>,
+}
+
+/// Executes the selected payload variant using cache-first auto-dispatch or explicit mode.
+///
+/// # Safety
+/// Caller must pass valid `argc` and `argv` pointers from the C entrypoint.
+pub unsafe fn exec_selected_binary(input: DispatchExecInput<'_>) -> ! {
+    let DispatchExecInput {
+        argc,
+        argv,
+        diag_mode,
+        start_ns,
+        host_caps,
+        policy_applied,
+        override_reason,
+        exe_fd,
+        mapped,
+        validated,
+    } = input;
+
     let summary = validated.summary();
     // SAFETY: caller guarantees `argc` and `argv` are valid C runtime arguments.
     let argv0_fallback = unsafe { argv_bytes(argc, argv, 0) }.unwrap_or(b"microfat");
@@ -318,7 +370,7 @@ pub unsafe fn run_launcher(
         host_caps,
         selected: &summary,
         policy_applied,
-        override_reason: override_reason.as_deref(),
+        override_reason,
         cgroup_limits,
     };
 
@@ -348,14 +400,10 @@ pub unsafe fn run_launcher(
                 let euid = unsafe { libc::geteuid() };
                 let dir_fd = ensure_secure_cache_dir(euid)
                     .unwrap_or_else(|CacheError::Unsafe(msg)| fatal_pair("cache init failed", msg));
-                let (budget, dict_bytes) = prepare_extraction(
-                    &validated,
-                    cgroup_limits,
-                    exe_fd.as_raw_fd(),
-                    mapped.as_ref(),
-                );
+                let (budget, dict_bytes) =
+                    prepare_extraction(validated, cgroup_limits, exe_fd, mapped);
                 let source = as_extraction_source(
-                    &validated,
+                    validated,
                     &budget,
                     dict_bytes.as_ref().map(ByteCow::as_slice),
                 );
@@ -367,8 +415,8 @@ pub unsafe fn run_launcher(
                 let fd = materialize_and_open_in_dir_fd(
                     dir_fd.as_raw_fd(),
                     euid,
-                    exe_fd.as_raw_fd(),
-                    mapped.as_ref(),
+                    exe_fd,
+                    mapped,
                     &summary,
                     source,
                 )
@@ -383,10 +431,6 @@ pub unsafe fn run_launcher(
             DispatchAction::TryMemfd => fatal("unreachable cache dispatch action"),
         };
         let env_lines = prepare_dispatch_env(&dispatch_ctx, b"cache", cold_extract, decomp_ns);
-        drop(index_cow);
-        drop(trailer_cow);
-        drop(mapped);
-        drop(exe_fd);
         let _err = exec_verified_fd(target_fd, argc, argv, &env_lines);
         fatal("execve cached descriptor failed");
     }
@@ -412,14 +456,9 @@ pub unsafe fn run_launcher(
         }
     }
 
-    let (budget, dict_bytes) = prepare_extraction(
-        &validated,
-        cgroup_limits,
-        exe_fd.as_raw_fd(),
-        mapped.as_ref(),
-    );
+    let (budget, dict_bytes) = prepare_extraction(validated, cgroup_limits, exe_fd, mapped);
     let source = as_extraction_source(
-        &validated,
+        validated,
         &budget,
         dict_bytes.as_ref().map(ByteCow::as_slice),
     );
@@ -431,12 +470,7 @@ pub unsafe fn run_launcher(
             } else {
                 0
             };
-            if let Err(msg) = extract_source_to_fd(
-                exe_fd.as_raw_fd(),
-                mapped.as_ref(),
-                source,
-                memfd.as_raw_fd(),
-            ) {
+            if let Err(msg) = extract_source_to_fd(exe_fd, mapped, source, memfd.as_raw_fd()) {
                 fatal_pair("decompressing variant payload", msg);
             }
             let decomp_ns = if diag_mode != DiagMode::Off {
@@ -480,8 +514,8 @@ pub unsafe fn run_launcher(
         let cached_fd = materialize_and_open_in_dir_fd(
             dir_fd.as_raw_fd(),
             euid,
-            exe_fd.as_raw_fd(),
-            mapped.as_ref(),
+            exe_fd,
+            mapped,
             &summary,
             source,
         )
@@ -493,10 +527,6 @@ pub unsafe fn run_launcher(
         };
         let env_lines = prepare_dispatch_env(&dispatch_ctx, b"cache", true, decomp_ns);
         drop(dict_bytes);
-        drop(index_cow);
-        drop(trailer_cow);
-        drop(mapped);
-        drop(exe_fd);
         let _err = exec_verified_fd(cached_fd, argc, argv, &env_lines);
         fatal("cache fallback execve failed");
     }

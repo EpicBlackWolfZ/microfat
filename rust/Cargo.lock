@@ -22,6 +22,8 @@ version = "0.1.0"
 name = "microfat-stub-full"
 version = "0.1.0"
 dependencies = [
+ "libc",
+ "microfat-stub-core",
  "microfat-stub-runtime",
 ]
 

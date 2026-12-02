@@ -335,6 +335,85 @@ pub fn detect_host_caps() -> HostCaps {
     }
 }
 
+/// Returns human-readable host ISA feature identifiers for `--microfat:info`.
+#[cfg_attr(test, allow(dead_code))]
+pub fn detect_host_feature_names() -> alloc::vec::Vec<&'static str> {
+    let mut names = alloc::vec::Vec::new();
+    #[cfg(target_arch = "x86_64")]
+    {
+        let f = probe_x86_features();
+        for (bit, name) in [
+            (BIT_SSE3, "sse3"),
+            (BIT_SSSE3, "ssse3"),
+            (BIT_CX16, "cx16"),
+            (BIT_SSE41, "sse4.1"),
+            (BIT_SSE42, "sse4.2"),
+            (BIT_POPCNT, "popcnt"),
+            (BIT_LAHF_SAHF, "lahf_lm"),
+            (BIT_AVX, "avx"),
+            (BIT_AVX2, "avx2"),
+            (BIT_BMI1, "bmi1"),
+            (BIT_BMI2, "bmi2"),
+            (BIT_F16C, "f16c"),
+            (BIT_FMA, "fma"),
+            (BIT_LZCNT, "lzcnt"),
+            (BIT_MOVBE, "movbe"),
+            (BIT_OSXSAVE, "osxsave"),
+            (BIT_AVX512F, "avx512f"),
+            (BIT_AVX512BW, "avx512bw"),
+            (BIT_AVX512CD, "avx512cd"),
+            (BIT_AVX512DQ, "avx512dq"),
+            (BIT_AVX512VL, "avx512vl"),
+        ] {
+            if f.has_all(bit) {
+                names.push(name);
+            }
+        }
+    }
+    #[cfg(target_arch = "aarch64")]
+    {
+        // SAFETY: `libc::getauxval` takes integer constants and has no pointer preconditions.
+        let hwcap = unsafe { libc::getauxval(libc::AT_HWCAP) } as u64;
+        // SAFETY: `libc::getauxval` takes integer constants and has no pointer preconditions.
+        let hwcap2 = unsafe { libc::getauxval(libc::AT_HWCAP2) } as u64;
+        let f = if hwcap != 0 || hwcap2 != 0 {
+            arm64_features_from_hwcap(hwcap, hwcap2)
+        } else {
+            let auxv = read_proc_auxv();
+            parse_arm64_auxv_features(&auxv)
+        };
+        for (bit, name) in [
+            (ARM_BIT_FP, "fp"),
+            (ARM_BIT_ASIMD, "asimd"),
+            (ARM_BIT_CRC32, "crc32"),
+            (ARM_BIT_ATOMICS, "atomics"),
+            (ARM_BIT_FPHP, "fphp"),
+            (ARM_BIT_ASIMDHP, "asimdhp"),
+            (ARM_BIT_JSCVT, "jscvt"),
+            (ARM_BIT_FCMA, "fcma"),
+            (ARM_BIT_LRCPC, "lrcpc"),
+            (ARM_BIT_DCPOP, "dcpop"),
+            (ARM_BIT_ASIMDDP, "asimddp"),
+            (ARM_BIT_SVE, "sve"),
+            (ARM_BIT_DIT, "dit"),
+            (ARM_BIT_GCS, "gcs"),
+            (ARM_BIT_SVE2, "sve2"),
+            (ARM_BIT_I8MM, "i8mm"),
+            (ARM_BIT_BF16, "bf16"),
+            (ARM_BIT_SME, "sme"),
+            (ARM_BIT_WFXT, "wfxt"),
+            (ARM_BIT_SME2, "sme2"),
+            (ARM_BIT_MOPS, "mops"),
+            (ARM_BIT_HBC, "hbc"),
+        ] {
+            if f.has_all(bit) {
+                names.push(name);
+            }
+        }
+    }
+    names
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

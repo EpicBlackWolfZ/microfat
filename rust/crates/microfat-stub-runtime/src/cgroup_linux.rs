@@ -5,6 +5,7 @@ use alloc::vec::Vec;
 use microfat_stub_core::cgroup::{
     effective_memory_limit, parse_cgroup_v1_cpu_quota_and_period, parse_cgroup_v1_memory_bytes,
     parse_cgroup_v2_cpu_max, parse_cgroup_v2_memory_bytes, parse_proc_cgroup_slices,
+    UNLIMITED_CGROUP_V1_THRESHOLD,
 };
 
 use crate::io::read_nul_bounded;
@@ -12,9 +13,27 @@ use crate::io::read_nul_bounded;
 #[derive(Copy, Clone, Debug, Eq, PartialEq)]
 pub struct CgroupLimits {
     pub version: i32,
+    pub memory_limit: Option<i64>,
+    pub memory_high: Option<i64>,
     pub effective_memory_limit: Option<i64>,
     pub quota_us: i64,
     pub period_us: i64,
+}
+
+impl CgroupLimits {
+    #[inline]
+    pub const fn constraining_limit(&self) -> &'static str {
+        let has_high =
+            matches!(self.memory_high, Some(h) if h > 0 && h < UNLIMITED_CGROUP_V1_THRESHOLD);
+        let has_max =
+            matches!(self.memory_limit, Some(m) if m > 0 && m < UNLIMITED_CGROUP_V1_THRESHOLD);
+        match (self.memory_high, self.memory_limit) {
+            (Some(h), Some(m)) if has_high && (!has_max || h < m) => "high",
+            (Some(_), None) if has_high => "high",
+            (_, Some(_)) if has_max => "max",
+            _ => "",
+        }
+    }
 }
 
 fn trim_leading_slashes(mut s: &[u8]) -> &[u8] {
@@ -148,6 +167,8 @@ pub fn resolve_cgroup_limits_custom(root: &[u8], proc_path_nul: &[u8]) -> Option
         let (quota_us, period_us) = min_quota_ratio.unwrap_or((0, 0));
         return Some(CgroupLimits {
             version: 2,
+            memory_limit: min_max,
+            memory_high: min_high,
             effective_memory_limit: effective_memory_limit(min_max, min_high),
             quota_us,
             period_us,
@@ -232,6 +253,8 @@ pub fn resolve_cgroup_limits_custom(root: &[u8], proc_path_nul: &[u8]) -> Option
     let (quota_us, period_us) = min_quota_ratio.unwrap_or((0, 0));
     Some(CgroupLimits {
         version: 1,
+        memory_limit: eff_mem,
+        memory_high: None,
         effective_memory_limit: eff_mem,
         quota_us,
         period_us,
