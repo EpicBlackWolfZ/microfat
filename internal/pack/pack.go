@@ -1069,7 +1069,7 @@ func PrewarmBinaryWithOptions(
 	if err != nil {
 		return nil, nil, err
 	}
-	dictBytes, err := readPrewarmDictionary(r, idx)
+	dictBytes, err := readVerifiedDictionary(r, idx)
 	if err != nil {
 		return nil, nil, err
 	}

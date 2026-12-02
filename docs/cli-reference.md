@@ -26,8 +26,10 @@ flowchart TD
     subgraph DeveloperWorkflows ["Developer & CI Workflows (cmd/microfat)"]
         A["microfat pack / pgo-pack"] --> Fat["fat-executable"]
         B["microfat doctor"] --> Diag["Environment Health Report"]
-        C["microfat inspect"] --> Manifest["Index Manifest"]
+        C["microfat inspect"] --> Manifest["Index Manifest & BuildInfo"]
         D["microfat verify"] --> Integrity["Payload Checksums"]
+        EX["microfat extract"] --> RawELF["Verified Variant ELF"]
+        SB["microfat sbom"] --> SBOMDoc["CycloneDX 1.7 / SPDX 3.0.1"]
         E["microfat trim"] --> Trimmed["Single-Variant Fat Binary"]
         F["microfat prewarm"] --> PrewarmedCache["$XDG_CACHE_HOME/microfat"]
     end
@@ -225,9 +227,13 @@ microfat info bin/myapp
 
 # JSON inspection
 microfat inspect bin/myapp --json
+
+# Inspect outer stub provenance and decompressed embedded Go BuildInfo + dependency drift
+microfat inspect bin/myapp --buildinfo
+microfat inspect bin/myapp --buildinfo --json
 ```
 
-JSON output preserves all `Index` fields and adds coexistence and stub provenance fields (`container_format`, `stub_engine` with values `rust-minimal` | `rust-full` | `go-minimal` | `go-full` | `unknown`, and for Format v3 `total_block_count`, `unique_block_count`, `deduplicated_block_count`, and `elffilter_version`). The same fields appear on `verify --json`, `doctor --json` (reporting the active CLI default stub profile and discovered companion engine), and `--microfat:info --json`.
+JSON output preserves all `Index` fields and adds coexistence and stub provenance fields (`container_format`, `stub_engine` with values `rust-minimal` | `rust-full` | `go-minimal` | `go-full` | `unknown`, and for Format v3 `total_block_count`, `unique_block_count`, `deduplicated_block_count`, and `elffilter_version`). Passing `--buildinfo` verifies and decompresses every embedded variant (Format v2 or v3) to populate `buildinfo` (`binary_sha256`, `stub` provenance including Rust Cargo crates or Go modules, per-variant `go_version` / `main_module` / target settings / `deps`, and `dependency_drift` / `has_drift` across embedded Go variants); omitting `--buildinfo` leaves `buildinfo` omitted in JSON for backwards compatibility. The other diagnostic fields also appear on `verify --json`, `doctor --json` (reporting the active CLI default stub profile and discovered companion engine), and `--microfat:info --json`.
 
 > [!NOTE]
 > **Format v1 Removed**: Legacy Format v1 JSON manifests were permanently removed in `v0.4.0`. Inspecting, verifying, or launching a Format v1 binary fails closed with an unsupported-version error; re-package using `microfat pack` (Format v2).
@@ -236,6 +242,7 @@ JSON output preserves all `Index` fields and adds coexistence and stub provenanc
 | Flag | Shorthand | Type | Default | Description |
 | :--- | :--- | :--- | :--- | :--- |
 | `--json` | *(none)* | `bool` | `false` | Output binary index manifest in JSON. |
+| `--buildinfo` | *(none)* | `bool` | `false` | Verify and decompress embedded variants to report outer stub and Go BuildInfo provenance and cross-variant dependency drift. |
 
 #### Example Output:
 ```text
@@ -289,6 +296,53 @@ microfat verify bin/myapp --json
 
 > [!NOTE]
 > `microfat verify` performs payload and index integrity validation (detecting bit-rot, transmission corruption, and partial tampering). It does not authenticate the producer of the fat binary; publisher authenticity requires external signature verification before first execution. See [SECURITY.md](../SECURITY.md#6-payload-integrity-vs-producer-authenticity-hashing-vs-signing).
+
+---
+
+### `microfat extract <binary>`
+
+Extract and SHA-256-verify a single embedded variant ELF binary strictly read-only without executing the container, modifying the source file, or triggering root-ownership policy checks (`IntentCreateOnly` vs invoking-user writes). Works on both Format v2 and Format v3 containers, including cross-architecture variant extraction via `--level` on foreign CI runners.
+
+```bash
+# Extract the host-compatible variant to an executable file (0755)
+microfat extract bin/myapp -o dist/myapp.native
+
+# Extract an explicit variant (including cross-arch, e.g. arm64 v8.0 on an amd64 runner)
+microfat extract bin/myapp-arm64 --level v8.0 -o dist/myapp-v80
+
+# Stream SHA-256-verified bytes to stdout for supply-chain scanners (zero partial bytes on failure)
+microfat extract bin/myapp --level v3 -o - | go version -m /dev/stdin
+```
+
+#### Flags
+| Flag | Shorthand | Type | Default | Description |
+| :--- | :--- | :--- | :--- | :--- |
+| `--output` | `-o` | `string` | *(required)* | Destination file path (`0755`, atomic replace) or `'-'` to write verified bytes directly to stdout. |
+| `--level` | `-l` | `string` | *(host-compatible)* | Target variant microarchitecture level (accepts normalized aliases such as `amd64_v3` or `v8.0`). Required when the host cannot execute `target_arch`. |
+
+When `-o -` is specified, extraction buffers and SHA-256-verifies the entire payload before writing to stdout so scanners never observe corrupt or partial ELF streams.
+
+---
+
+### `microfat sbom <binary>`
+
+Generate a self-validated CycloneDX `1.7` (`cyclonedx-json`) or SPDX `3.0.1` JSON-LD (`spdx-json`) SBOM directly from a verified fat binary (Format v2 or Format v3) without requiring external Node or `cdxgen` binaries. Combines outer Rust (`PT_NOTE` `.note.microfat.stub` / `.note.microfat.deps` Cargo crates) or Go launcher stub metadata with per-variant embedded Go `debug/buildinfo` module coordinates.
+
+```bash
+# Emit CycloneDX 1.7 JSON to stdout
+microfat sbom bin/myapp --format cyclonedx-json
+
+# Emit reproducible SPDX 3.0.1 JSON-LD to a file under SOURCE_DATE_EPOCH
+SOURCE_DATE_EPOCH=1787884200 microfat sbom bin/myapp --format spdx-json -o bin/myapp.spdx.json
+```
+
+#### Flags
+| Flag | Shorthand | Type | Default | Description |
+| :--- | :--- | :--- | :--- | :--- |
+| `--format` | `-f` | `string` | `"cyclonedx-json"` | Output format: `cyclonedx-json` (`cyclonedx`) or `spdx-json` (`spdx`). |
+| `--output` | `-o` | `string` | `"-"` | Destination file path (`0644`, atomic replace) or `'-'` for stdout. |
+
+Set `SOURCE_DATE_EPOCH` (signed integer Unix seconds within UTC RFC3339 4-digit year bounds) for deterministic timestamps and `serialNumber` / SPDX IRIs.
 
 ---
 

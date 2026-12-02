@@ -120,7 +120,7 @@ func addPrewarmBytes(total, size uint64) (uint64, error) {
 	return total + size, nil
 }
 
-func readPrewarmDictionary(r io.ReaderAt, idx *format.Index) ([]byte, error) {
+func readVerifiedDictionary(r io.ReaderAt, idx *format.Index) ([]byte, error) {
 	if idx.DictionarySize == 0 {
 		return nil, nil
 	}
@@ -160,7 +160,7 @@ func PlanPrewarmBinary(
 	if err != nil {
 		return nil, nil, err
 	}
-	if _, err := readPrewarmDictionary(r, idx); err != nil {
+	if _, err := readVerifiedDictionary(r, idx); err != nil {
 		return nil, nil, err
 	}
 
