@@ -531,11 +531,27 @@ tasks:
       {{.TASK_ENV}}
       "$GO" run ./internal/cmd/ci-gate "$CI_EVENT" <<< "$CI_NEEDS"
   lint:
-    desc: Run mandatory Go, shell, and documentation linters
+    desc: Run mandatory Go, shell, license, and documentation linters
     cmds:
     - task: lint-go
     - task: lint-shell
     - task: lint-docs
+    - task: lint-licenses
+  lint-licenses:
+    desc: Enforce Go module and Rust cargo-deny dependency license policy
+    cmds:
+    - |-
+      {{.TASK_ENV}}
+      "$GO" run ./internal/cmd/license-check --root . --go "$GO"
+  verify-reproducible:
+    desc: Verify bit-for-bit reproducible Go and Rust musl release snapshot builds
+    preconditions:
+    - sh: command -v goreleaser >/dev/null
+      msg: Install pinned GoReleaser before verifying build reproducibility
+    cmds:
+    - |-
+      {{.TASK_ENV}}
+      bash scripts/verify-reproducible.sh
   lint-docs:
     desc: Validate Markdown links, ADRs, SPECs, verification ledger, and code-to-doc drift
     cmds:

@@ -15,7 +15,10 @@ import (
 	"github.com/EpicBlackWolfZ/microfat/internal/releasecheck"
 )
 
-const releaseCommand = "release"
+const (
+	releaseCommand      = "release"
+	slsaProvenanceAsset = "slsa-provenance.sigstore.json"
+)
 
 type Command func(...string) ([]byte, error)
 type Environment func(string) string
@@ -48,6 +51,9 @@ func ValidateAssets(release Release) error {
 	}
 	required := []string{"checksums.txt", "checksums.txt.sig"}
 	version := strings.TrimPrefix(release.TagName, "v")
+	if releasecheck.UsesSLSAProvenance(version) {
+		required = append(required, slsaProvenanceAsset)
+	}
 	contract, err := releasecheck.NewReleaseContract(version)
 	if err != nil {
 		return err

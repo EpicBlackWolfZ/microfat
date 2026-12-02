@@ -16,7 +16,7 @@ import (
 
 func run(ctx context.Context, args []string, out io.Writer, execute releaseaudit.Execute) error {
 	if len(args) == 0 {
-		return errors.New("usage: release-audit validate-tag|metadata|run|prepare-advisory [options]")
+		return errors.New("usage: release-audit validate-tag|metadata|run|prepare-advisory|verify-slsa [options]")
 	}
 	switch args[0] {
 	case "validate-tag":
@@ -37,9 +37,32 @@ func run(ctx context.Context, args []string, out io.Writer, execute releaseaudit
 			return releaseaudit.PrepareAdvisory(ctx, options, os.Environ(), execute)
 		}
 		return releaseaudit.Run(ctx, options, out, os.Environ(), execute)
+	case "verify-slsa":
+		options, err := parseVerifySLSAOptions(args[1:])
+		if err != nil {
+			return err
+		}
+		return releaseaudit.VerifySLSADist(ctx, options, os.Environ(), execute)
 	default:
 		return errors.New("unknown release-audit command")
 	}
+}
+
+func parseVerifySLSAOptions(args []string) (releaseaudit.Options, error) {
+	flags := flag.NewFlagSet("release-audit verify-slsa", flag.ContinueOnError)
+	flags.SetOutput(io.Discard)
+	var options releaseaudit.Options
+	flags.StringVar(&options.Dist, "dist", "", "release dist directory containing artifacts and checksums.txt")
+	flags.StringVar(&options.Output, "output", "", "optional audit command log output directory")
+	flags.StringVar(&options.Version, "version", "", "release version without v prefix")
+	flags.StringVar(&options.Source, "source", "", "full release source SHA")
+	if err := flags.Parse(args); err != nil {
+		return options, err
+	}
+	if flags.NArg() != 0 || options.Dist == "" {
+		return options, errors.New("--dist is required; no positional arguments")
+	}
+	return options, nil
 }
 
 func parseAuditOptions(args []string, advisory bool) (releaseaudit.Options, error) {

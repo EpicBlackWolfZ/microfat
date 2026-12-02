@@ -75,10 +75,71 @@ or unavailable root refresh remains an error; never bypass chain or transparency
 
 ## What verification proves
 
-The accepted signing identity authenticated these checksum bytes, and the chosen artifact matches its
-signed digest. This does not independently prove reproducible source-to-binary builds, absence of
-vulnerabilities, dependency-license completeness or an assessed SLSA level. Local ownership metadata
-and running-payload checks establish consistency, not a new publisher-authentication mechanism.
+The accepted Cosign signing identity authenticates `checksums.txt`, and each verified artifact matches its
+signed SHA-256 digest. Cosign verification by itself proves publisher-workflow origin and artifact integrity;
+independent CI and release gates enforce the remaining supply-chain properties:
+
+- **SLSA v1.0 Build L2 Provenance (`v0.5.0+`)**: Enforced by [`release.yml`](../.github/workflows/release.yml)
+  (`actions/attest` emitting `slsa-provenance.sigstore.json` verified via `release-audit verify-slsa`), required
+  before publication in [`finalize.go`](../internal/releaseworkflow/finalize.go), and checked in
+  [`release-audit.yml`](../.github/workflows/release-audit.yml).
+- **Dependency License Policy Parity**: Enforced automatically for all Go modules and release binary
+  inventories by [`internal/licensecheck`](../internal/licensecheck/check.go) (`task lint-licenses` in
+  [`ci.yml`](../.github/workflows/ci.yml), [`release.yml`](../.github/workflows/release.yml), and
+  [`release_matrix_test.go`](../cmd/microfat/release_matrix_test.go)), complementing Rust `cargo-deny`
+  ([`deny.toml`](../rust/deny.toml)).
+- **Reproducible Snapshot Builds**: Verified on every code PR in [`ci.yml`](../.github/workflows/ci.yml)
+  (`build` job) and locally via `task verify-reproducible` by wiping `rust/target` between clean Concurrent
+  and Serialized (`--parallelism=1`) GoReleaser snapshot builds and requiring identical `dist/checksums.txt`
+  SHA-256 outputs across all 12 release artifacts.
+- **Vulnerability Scans**: Enforced by `govulncheck`, `cargo-audit`, `cargo-deny`, CodeQL (Go, Rust, Actions),
+  and daily [`advisory-scan.yml`](../.github/workflows/advisory-scan.yml); passing these checks demonstrates
+  no known advisories at scan time, not an absence of unknown vulnerabilities.
+
+Local ownership metadata and running-payload checks establish consistency, not a new publisher-authentication mechanism.
+
+## SLSA v1.0 provenance verification (v0.5.0+)
+
+Starting with `v0.5.0`, [`release.yml`](../.github/workflows/release.yml) emits a signed in-toto v1 / DSSE
+[SLSA v1.0](https://slsa.dev/spec/v1.0/provenance) provenance attestation (`https://slsa.dev/provenance/v1`)
+via commit-pinned `actions/attest` (`create-storage-record: false`, covering all 12 entries in
+`dist/checksums.txt`: both Linux archives, native installers, CycloneDX 1.7 SBOMs, and SPDX 3.0.1 SBOMs).
+The signed Sigstore bundle is uploaded to both GitHub Attestations and as `slsa-provenance.sigstore.json`
+on the GitHub Release, validated by [`ValidateSLSABundle`](../internal/releaseaudit/slsa.go) and verified via
+`gh attestation verify` inside `release.yml`, `release-finalize`, and [`release-audit.yml`](../.github/workflows/release-audit.yml).
+
+- **Build level honesty boundary**: `microfat` achieves **SLSA v1.0 Build L2** (hosted GitHub Actions builder,
+  non-falsifiable OIDC-signed workflow provenance over `slsa-provenance.sigstore.json` and `checksums.txt`).
+  The deprecated `slsa-framework/slsa-github-generator` reusable builder was intentionally rejected because it is
+  unmaintained (`node20`, legacy `provenance/v0.2`) and forbids full commit-SHA action pinning required by
+  [`SPEC-0008`](specs/SPEC-0008-release-supply-chain-and-sboms.md) and OpenSSF Scorecard. Reaching SLSA
+  Build L3 remains conditional on migrating the build workflow into a separate security-controlled reusable
+  builder repository.
+
+Online verification with `gh`:
+
+```bash
+gh attestation verify microfat_<VERSION>_linux_<ARCH>.tar.gz \
+  --repo EpicBlackWolfZ/microfat \
+  --predicate-type https://slsa.dev/provenance/v1 \
+  --signer-workflow EpicBlackWolfZ/microfat/.github/workflows/release.yml \
+  --source-ref refs/tags/v<VERSION> \
+  --source-digest <COMMIT_SHA> \
+  --deny-self-hosted-runners
+```
+
+Offline / downloaded bundle verification (add `--custom-trusted-root trusted_root.jsonl` in air-gapped environments):
+
+```bash
+gh attestation verify microfat_<VERSION>_linux_<ARCH>.tar.gz \
+  --bundle slsa-provenance.sigstore.json \
+  --repo EpicBlackWolfZ/microfat \
+  --predicate-type https://slsa.dev/provenance/v1 \
+  --signer-workflow EpicBlackWolfZ/microfat/.github/workflows/release.yml \
+  --source-ref refs/tags/v<VERSION> \
+  --source-digest <COMMIT_SHA> \
+  --deny-self-hosted-runners
+```
 
 [Real Cosign tests](../tests/e2e/release_signature_test.go) retain valid and wrong workflow, version,
 issuer, source and key cases plus modified/missing evidence. [Acquisition tests](../internal/installrelease/)

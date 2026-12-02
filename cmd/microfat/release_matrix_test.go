@@ -17,6 +17,7 @@ import (
 
 	"github.com/EpicBlackWolfZ/microfat"
 	"github.com/EpicBlackWolfZ/microfat/internal/format"
+	"github.com/EpicBlackWolfZ/microfat/internal/licensecheck"
 	"github.com/EpicBlackWolfZ/microfat/internal/pack"
 	"github.com/EpicBlackWolfZ/microfat/internal/releasecheck"
 	"github.com/EpicBlackWolfZ/microfat/internal/sbom"
@@ -306,6 +307,11 @@ func verifyReleaseArtifactToolchain(t *testing.T, path string) {
 		t.Logf("%s %s: compiler %s", inventory.ArchiveName, name, inventory.Binaries[name].GoVersion)
 	}
 	require.NoError(t, releasecheck.ValidatePinnedToolchains(inventory, goVersion, rustVersion))
+	depVersions := make(map[string]string, len(inventory.AllDependencies))
+	for _, dep := range inventory.AllDependencies {
+		depVersions[dep.Path] = dep.Version
+	}
+	require.NoError(t, licensecheck.CheckModuleVersions(t.Context(), testutil.RepoRoot(t), "go", depVersions))
 }
 
 func verifyReleaseArtifactBuildInfo(t *testing.T, distDir string) {
