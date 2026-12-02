@@ -469,7 +469,7 @@ func TestReadPrewarmDictionaryErrors(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			_, err := readPrewarmDictionary(bytes.NewReader(nil), &tc.idx)
+			_, err := readVerifiedDictionary(bytes.NewReader(nil), &tc.idx)
 			require.ErrorIs(t, err, tc.want)
 		})
 	}

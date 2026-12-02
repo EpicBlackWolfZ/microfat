@@ -161,6 +161,8 @@ self-dispatching fat executable with zero persistent process overhead and payloa
 	cmd.AddCommand(newDetectCmd())
 	cmd.AddCommand(newInspectCmd())
 	cmd.AddCommand(newVerifyCmd())
+	cmd.AddCommand(newExtractCmd())
+	cmd.AddCommand(newSbomCmd())
 	cmd.AddCommand(newTrimCmd())
 	cmd.AddCommand(newPackCmd())
 	cmd.AddCommand(newPgoPackCmd())
@@ -201,7 +203,10 @@ func newDetectCmd() *cobra.Command {
 }
 
 func newInspectCmd() *cobra.Command {
-	var jsonOutput bool
+	var (
+		jsonOutput    bool
+		showBuildInfo bool
+	)
 
 	cmd := &cobra.Command{
 		Use:     "inspect <binary>",
@@ -231,17 +236,26 @@ func newInspectCmd() *cobra.Command {
 				return fmt.Errorf("reading binary manifest: %w", err)
 			}
 
+			var buildInfoReport *pack.BinaryBuildInfo
+			if showBuildInfo {
+				_, buildInfoReport, err = pack.InspectBuildInfo(f, stat.Size())
+				if err != nil {
+					return fmt.Errorf("inspecting embedded buildinfo: %w", err)
+				}
+			}
+
 			diag := idx.Diagnostics()
 			stubEngine := format.DetectStubEngineFromReader(f)
 			if jsonOutput {
 				out := struct {
 					*format.Index
-					ContainerFormat        string `json:"container_format"`
-					StubEngine             string `json:"stub_engine"`
-					TotalBlockCount        int    `json:"total_block_count,omitempty,omitzero"`
-					UniqueBlockCount       int    `json:"unique_block_count,omitempty,omitzero"`
-					DeduplicatedBlockCount int    `json:"deduplicated_block_count,omitempty,omitzero"`
-					ElfFilterVersion       string `json:"elffilter_version,omitempty"`
+					ContainerFormat        string                `json:"container_format"`
+					StubEngine             string                `json:"stub_engine"`
+					TotalBlockCount        int                   `json:"total_block_count,omitempty,omitzero"`
+					UniqueBlockCount       int                   `json:"unique_block_count,omitempty,omitzero"`
+					DeduplicatedBlockCount int                   `json:"deduplicated_block_count,omitempty,omitzero"`
+					ElfFilterVersion       string                `json:"elffilter_version,omitempty"`
+					BuildInfo              *pack.BinaryBuildInfo `json:"buildinfo,omitempty"`
 				}{
 					Index:                  idx,
 					ContainerFormat:        diag.ContainerFormat,
@@ -250,6 +264,7 @@ func newInspectCmd() *cobra.Command {
 					UniqueBlockCount:       diag.UniqueBlockCount,
 					DeduplicatedBlockCount: diag.DeduplicatedBlockCount,
 					ElfFilterVersion:       diag.ElfFilterVersion,
+					BuildInfo:              buildInfoReport,
 				}
 				if err := json.MarshalWrite(cmd.OutOrStdout(), out, jsontext.WithIndent("  ")); err != nil {
 					return fmt.Errorf("encoding json: %w", err)
@@ -282,11 +297,16 @@ func newInspectCmd() *cobra.Command {
 				_, _ = fmt.Fprintf(out, "  • %-6s [%s] offset: %10d | comp: %10d B | raw: %10d B (%.1f%%) | sha256: %.12s...\n",
 					v.Level, v.Compression, v.Offset, v.CompressedSize, v.UncompressedSize, ratio, v.SHA256)
 			}
+			if buildInfoReport != nil {
+				printInspectBuildInfo(out, buildInfoReport)
+			}
 			return nil
 		},
 	}
 
 	cmd.Flags().BoolVar(&jsonOutput, "json", false, "Output results in JSON format")
+	cmd.Flags().BoolVar(&showBuildInfo, "buildinfo", false,
+		"Decompress and verify embedded variants to report stub and Go buildinfo provenance")
 	return cmd
 }
 
