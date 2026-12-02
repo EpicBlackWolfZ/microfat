@@ -15,7 +15,8 @@ if [[ "${host_platform}" != 'Linux x86_64' ]]; then
 fi
 
 kani_tag="${KANI_LINUX_AMD64%@*}"
-kani_ver="${kani_tag#v}"
+kani_ver="${kani_tag#kani-}"
+kani_ver="${kani_ver#v}"
 kani_sha="${KANI_LINUX_AMD64#*@}"
 
 tmp_dir="$(mktemp -d)"

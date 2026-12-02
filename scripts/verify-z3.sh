@@ -11,7 +11,8 @@ source .config/tool-versions.env
 command -v z3 >/dev/null || { echo 'Install pinned Z3 before running verify-z3; SMT verification cannot be skipped' >&2; exit 1; }
 
 z3_tag="${Z3_LINUX_AMD64%@*}"
-z3_ver="${z3_tag#v}"
+z3_ver="${z3_tag#z3-}"
+z3_ver="${z3_ver#v}"
 actual_ver="$(z3 --version)"
 if ! grep -Fq "Z3 version ${z3_ver}" <<< "${actual_ver}"; then
     echo "Expected Z3 version ${z3_ver}, got: ${actual_ver}" >&2

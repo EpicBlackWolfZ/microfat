@@ -1,0 +1,130 @@
+package cigate
+
+import (
+	"os"
+	"path/filepath"
+	"regexp"
+	"strings"
+	"testing"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+	"gopkg.in/yaml.v3"
+)
+
+func TestDependabotConfiguration(t *testing.T) {
+	t.Parallel()
+	const minUpdates = 4
+
+	data, err := os.ReadFile(filepath.Join("..", "..", ".github", "dependabot.yml"))
+	require.NoError(t, err)
+
+	var cfg struct {
+		Version int `yaml:"version"`
+		Updates []struct {
+			Ecosystem   string   `yaml:"package-ecosystem"`
+			Directory   string   `yaml:"directory"`
+			Directories []string `yaml:"directories"`
+			Allow       []struct {
+				DependencyType string `yaml:"dependency-type"`
+			} `yaml:"allow"`
+		} `yaml:"updates"`
+	}
+	require.NoError(t, yaml.Unmarshal(data, &cfg))
+	require.Equal(t, 2, cfg.Version)
+	require.GreaterOrEqual(t, len(cfg.Updates), minUpdates)
+
+	byEco := make(map[string]struct {
+		dirs  []string
+		allow []string
+	})
+	for _, u := range cfg.Updates {
+		var dirs []string
+		if u.Directory != "" {
+			dirs = append(dirs, u.Directory)
+		}
+		dirs = append(dirs, u.Directories...)
+		var allow []string
+		for _, a := range u.Allow {
+			allow = append(allow, a.DependencyType)
+		}
+		assert.NotContains(t, byEco, u.Ecosystem, "duplicate ecosystem entry %s", u.Ecosystem)
+		byEco[u.Ecosystem] = struct {
+			dirs  []string
+			allow []string
+		}{dirs: dirs, allow: allow}
+	}
+
+	const allDeps = "all"
+	gomod := byEco["gomod"]
+	assert.ElementsMatch(t, []string{"/", "/examples/runtimeinfo/*"}, gomod.dirs)
+	assert.Contains(t, gomod.allow, allDeps)
+
+	actions := byEco["github-actions"]
+	assert.ElementsMatch(t, []string{"/", "/.github/actions/*"}, actions.dirs)
+
+	dockerCfg := byEco["docker"]
+	assert.Equal(t, []string{"/scripts/fixtures"}, dockerCfg.dirs)
+
+	cargo := byEco["cargo"]
+	assert.Equal(t, []string{"/rust"}, cargo.dirs)
+	assert.NotContains(t, cargo.dirs, "/rust/fuzz", "rust/fuzz uses ../ parent path dependency and belongs in Renovate")
+	assert.Contains(t, cargo.allow, allDeps)
+}
+
+func TestRenovateAndToolchainPinsContract(t *testing.T) {
+	t.Parallel()
+
+	renovateRaw, err := os.ReadFile(filepath.Join("..", "..", "renovate.json5"))
+	require.NoError(t, err)
+	renovate := string(renovateRaw)
+
+	assert.Regexp(t, regexp.MustCompile(`dependencyDashboard:\s*\{\s*enabled:\s*true`), renovate)
+	assert.NotRegexp(t, regexp.MustCompile(`dependencyDashboard:\s*true`), renovate)
+
+	for _, requiredFragment := range []string{
+		`'/^go\\.mod$/'`,
+		`'/^examples\\/runtimeinfo\\/(prometheus|opentelemetry)\\/go\\.mod$/'`,
+		`'/^benchmarks\\/testdata\\/go\\.mod$/'`,
+		`'/^docs\\/benchmarks\\/go\\.mod$/'`,
+		`minimumGroupSize: 5`,
+		`depNameTemplate: 'Z3Prover/z3'`,
+		`depNameTemplate: 'model-checking/kani'`,
+		`depNameTemplate: 'ghcr.io/viperproject/gobra'`,
+		`depNameTemplate: 'verus-lang/verus'`,
+		`depNameTemplate: 'rustsec/rustsec'`,
+		`depNameTemplate: 'leanprover/lean4'`,
+		`depNameTemplate: 'libfuzzer-sys'`,
+		`dependencyDashboardApproval: true`,
+	} {
+		assert.Contains(t, renovate, requiredFragment)
+	}
+
+	pinsRaw, err := os.ReadFile(filepath.Join("..", "..", ".config", "tool-versions.env"))
+	require.NoError(t, err)
+	pins := parseEnvLines(string(pinsRaw))
+
+	assert.Regexp(t, regexp.MustCompile(`^v\d+\.\d+@sha256:[0-9a-f]{64}$`), pins["GOBRA_LINUX_AMD64"])
+	assert.Regexp(t, regexp.MustCompile(`^z3-\d+\.\d+\.\d+@[0-9a-f]{64}$`), pins["Z3_LINUX_AMD64"])
+	assert.Regexp(t, regexp.MustCompile(`^kani-\d+\.\d+\.\d+@[0-9a-f]{64}$`), pins["KANI_LINUX_AMD64"])
+	assert.Regexp(t, regexp.MustCompile(`^\d+\.\d+\.\d+@[0-9a-f]{64}$`), pins["CARGO_DENY_LINUX_AMD64"])
+	assert.Regexp(t, regexp.MustCompile(`^\d+\.\d+\.\d+@[0-9a-f]{64}$`), pins["CARGO_DENY_LINUX_ARM64"])
+	assert.Contains(t, string(pinsRaw), "# renovate: datasource=docker depName=ghcr.io/viperproject/gobra")
+	assert.Contains(t, string(pinsRaw), "# renovate: datasource=github-releases depName=verus-lang/verus release=verus")
+	assert.Contains(t, string(pinsRaw), "# renovate: datasource=github-releases depName=rustsec/rustsec release=cargo-audit")
+}
+
+func parseEnvLines(content string) map[string]string {
+	out := make(map[string]string)
+	for _, line := range strings.Split(content, "\n") {
+		trimmed := strings.TrimSpace(line)
+		if trimmed == "" || strings.HasPrefix(trimmed, "#") {
+			continue
+		}
+		key, val, ok := strings.Cut(trimmed, "=")
+		if ok {
+			out[strings.TrimSpace(key)] = strings.TrimSpace(val)
+		}
+	}
+	return out
+}

@@ -16,13 +16,20 @@ with one tuple per supported platform.
 | Dependencies | Updater | Integrity data |
 | --- | --- | --- |
 | Direct and indirect Go module requirements | Dependabot `gomod` | `go.sum`, including transitive modules |
+| Production Rust workspace crates (`/rust`) | Dependabot `cargo` | `rust/Cargo.lock`, all dependency types |
 | Workflow and composite action `uses:` references | Dependabot `github-actions` | Full upstream commit SHA and version comment |
 | Fixture Docker base images | Dependabot `docker` | Image tag and manifest digest |
-| Go patch in the root and both runtimeinfo example `go.mod` files | Renovate custom manager | Three synchronized Go directives, restricted to Go 1.27 |
-| Task, GoReleaser, golangci-lint, govulncheck, actionlint, gotestsum and Codecov CLI | Renovate custom manager | Exact release or module version in the shared environment file |
-| ShellCheck, Gitleaks, cdxgen and Cosign downloads | Renovate release attachments | Exact release version and SHA-256 of each platform's asset |
+| Go patch in root, runtimeinfo example, and archive `go.mod` files | Renovate custom manager | Five synchronized Go directives, restricted to Go 1.27 |
+| Task, GoReleaser, golangci-lint, govulncheck, actionlint, gotestsum, Codecov CLI, and Rust toolchain | Renovate custom manager | Exact release or module version in the shared environment file |
+| ShellCheck, Gitleaks, cdxgen, Cosign, Elan, `cargo-llvm-cov`, `cargo-deny`, Z3, and Kani downloads | Renovate release attachments | Exact release tag (`v*`, unprefixed, `z3-*`, or `kani-*`) and SHA-256 of each asset |
+| Verus and `cargo-audit` downloads | Renovate releases (dashboard approval) | Dashboard alert for slash-prefixed tags; maintainers refresh paired asset SHA-256 digests together |
+| Gobra container image (`ghcr.io/viperproject/gobra`) | Renovate docker manager | OCI release tag and `sha256:` manifest digest in the shared environment file |
 | Homebrew qualification source | Renovate GitHub tags | Release tag and exact source commit in the shared environment file |
 | Fortio benchmark tool | Renovate Go datasource | Module version, source commit and source URL in `benchmarks/tools.lock.json` |
+| Lean 4 specification toolchain (`formal/lean/lean-toolchain`) | Renovate custom manager | Exact `leanprover/lean4` tag |
+| Adversarial `rust/fuzz` harness (`libfuzzer-sys`) | Renovate `crate` custom manager | Cargo requirement outside Dependabot workspace scope (due to `../crates/microfat-stub-core` path traversal) |
+
+Note: `RUST_MIRI_TOOLCHAIN` in [`.config/tool-versions.env`](../.config/tool-versions.env) is intentionally pinned manually as a dated Miri nightly build rather than tracked automatically by Renovate.
 
 Dependabot schedules Go, action and fixture image version checks at 04:00 UTC
 seven days a week, including Saturdays and Sundays. Go version checks include
