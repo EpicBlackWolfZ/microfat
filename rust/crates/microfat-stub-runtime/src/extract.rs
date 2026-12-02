@@ -234,30 +234,32 @@ fn mapped_variant_slice<'a>(
 
 fn zstd_err_msg(e: ZstdDecompressError) -> &'static str {
     match e {
-        ZstdDecompressError::BadMagic => "zstd bad frame magic",
-        ZstdDecompressError::BadFrameHeader => "zstd bad frame header",
+        ZstdDecompressError::BadMagic => "zstd decompression failed: bad frame magic",
+        ZstdDecompressError::BadFrameHeader => "zstd decompression failed: bad frame header",
         ZstdDecompressError::BadBlockHeader | ZstdDecompressError::BadBlockType => {
-            "zstd bad block header"
+            "zstd decompression failed: bad block header"
         }
         ZstdDecompressError::CorruptLiterals | ZstdDecompressError::CorruptSequences => {
-            "zstd corrupt block stream"
+            "zstd decompression failed: corrupt block stream"
         }
         ZstdDecompressError::BlockTooLarge | ZstdDecompressError::WindowTooLarge { .. } => {
-            "zstd window or block exceeds maximum"
+            "zstd decompression failed: window or block exceeds maximum"
         }
-        ZstdDecompressError::InvalidOffset => "zstd invalid match offset",
+        ZstdDecompressError::InvalidOffset => "zstd decompression failed: invalid match offset",
         ZstdDecompressError::FrameSizeMismatch | ZstdDecompressError::OutputTooSmall => {
             "decompressed payload exceeds declared UncompressedSize"
         }
         ZstdDecompressError::BadFseTable
         | ZstdDecompressError::BadHuffmanWeights
-        | ZstdDecompressError::BadHuffmanStream => "zstd corrupt entropy table",
+        | ZstdDecompressError::BadHuffmanStream => {
+            "zstd decompression failed: corrupt entropy table"
+        }
         ZstdDecompressError::ChecksumMismatch { .. } => "zstd frame checksum mismatch",
         ZstdDecompressError::DictMismatch { .. }
         | ZstdDecompressError::DictRequired
-        | ZstdDecompressError::InvalidDictionary => "zstd dictionary error",
-        ZstdDecompressError::InputExhausted => "truncated zstd frame",
-        ZstdDecompressError::ExtraBytes => "unexpected trailing bytes in zstd frame",
+        | ZstdDecompressError::InvalidDictionary => "zstd decompression failed: dictionary error",
+        ZstdDecompressError::InputExhausted => "zstd decompression failed: truncated zstd frame",
+        ZstdDecompressError::ExtraBytes => "zstd decompression failed: unexpected trailing bytes",
     }
 }
 
@@ -376,20 +378,20 @@ pub fn decompress_lz4_slice(
 
     while pos < src.len() {
         if src.len() - pos < 4 {
-            return Err("truncated lz4 frame magic");
+            return Err("lz4 decompression failed: truncated lz4 frame magic");
         }
         let magic = u32::from_le_bytes([src[pos], src[pos + 1], src[pos + 2], src[pos + 3]]);
         pos += 4;
 
         if (magic & LZ4_SKIPPABLE_MASK) == LZ4_SKIPPABLE_BASE {
             if src.len() - pos < 4 {
-                return Err("truncated lz4 skippable frame size");
+                return Err("lz4 decompression failed: truncated skippable frame size");
             }
             let skip_len =
                 u32::from_le_bytes([src[pos], src[pos + 1], src[pos + 2], src[pos + 3]]) as usize;
             pos += 4;
             if src.len() - pos < skip_len {
-                return Err("truncated lz4 skippable frame payload");
+                return Err("lz4 decompression failed: truncated skippable frame payload");
             }
             pos += skip_len;
             continue;
@@ -399,14 +401,14 @@ pub fn decompress_lz4_slice(
             const LEGACY_MAX_BLOCK: usize = 8 * 1024 * 1024;
             while pos < src.len() {
                 if src.len() - pos < 4 {
-                    return Err("truncated legacy lz4 block header");
+                    return Err("lz4 decompression failed: truncated legacy block header");
                 }
                 let raw_size =
                     u32::from_le_bytes([src[pos], src[pos + 1], src[pos + 2], src[pos + 3]])
                         as usize;
                 pos += 4;
                 if src.len() - pos < raw_size {
-                    return Err("truncated legacy lz4 block payload");
+                    return Err("lz4 decompression failed: truncated legacy block payload");
                 }
                 let cap_end = cmp::min(dst.len(), out_pos.saturating_add(LEGACY_MAX_BLOCK));
                 let n = decompress_into(&src[pos..pos + raw_size], &mut dst[out_pos..cap_end])
@@ -419,10 +421,10 @@ pub fn decompress_lz4_slice(
         }
 
         if magic != LZ4F_MAGIC {
-            return Err("invalid lz4 frame magic");
+            return Err("lz4 decompression failed: invalid frame magic");
         }
         if src.len() - pos < 3 {
-            return Err("truncated lz4 frame descriptor");
+            return Err("lz4 decompression failed: truncated frame descriptor");
         }
 
         let desc_start = pos;
@@ -431,7 +433,7 @@ pub fn decompress_lz4_slice(
         pos += 2;
 
         if (flg & 0b1100_0000) != 0b0100_0000 || (flg & 0b0000_0010) != 0 {
-            return Err("unsupported lz4 frame flags");
+            return Err("lz4 decompression failed: unsupported frame flags");
         }
         let block_indep = (flg & 0b0010_0000) != 0;
         let block_checksum = (flg & 0b0001_0000) != 0;
@@ -443,7 +445,7 @@ pub fn decompress_lz4_slice(
 
         let expected_content_size = if has_content_size {
             if src.len() - pos < 8 {
-                return Err("truncated lz4 content size");
+                return Err("lz4 decompression failed: truncated content size");
             }
             let sz = u64::from_le_bytes(src[pos..pos + 8].try_into().unwrap());
             pos += 8;
@@ -453,13 +455,13 @@ pub fn decompress_lz4_slice(
         };
         if has_dict_id {
             if src.len() - pos < 4 {
-                return Err("truncated lz4 dictionary id");
+                return Err("lz4 decompression failed: truncated dictionary id");
             }
-            return Err("lz4 dictionary id unsupported");
+            return Err("lz4 decompression failed: dictionary id unsupported");
         }
 
         if src.len() - pos < 1 {
-            return Err("truncated lz4 header checksum");
+            return Err("lz4 decompression failed: truncated header checksum");
         }
         let hdr_cksum_got = src[pos];
         let hdr_cksum_exp = ((XxHash32::oneshot(0, &src[desc_start..pos]) >> 8) & 0xff) as u8;
@@ -478,7 +480,7 @@ pub fn decompress_lz4_slice(
 
         loop {
             if src.len() - pos < 4 {
-                return Err("truncated lz4 block header");
+                return Err("lz4 decompression failed: truncated block header");
             }
             let block_hdr =
                 u32::from_le_bytes([src[pos], src[pos + 1], src[pos + 2], src[pos + 3]]);
@@ -489,14 +491,14 @@ pub fn decompress_lz4_slice(
             let is_uncompressed = (block_hdr & 0x8000_0000) != 0;
             let blk_len = (block_hdr & 0x7FFF_FFFF) as usize;
             if blk_len > block_max || src.len() - pos < blk_len {
-                return Err("lz4 block size invalid or truncated");
+                return Err("lz4 decompression failed: block size invalid or truncated");
             }
             let blk_data = &src[pos..pos + blk_len];
             pos += blk_len;
 
             if block_checksum {
                 if src.len() - pos < 4 {
-                    return Err("truncated lz4 block checksum");
+                    return Err("lz4 decompression failed: truncated block checksum");
                 }
                 let exp = u32::from_le_bytes([src[pos], src[pos + 1], src[pos + 2], src[pos + 3]]);
                 pos += 4;
@@ -539,12 +541,12 @@ pub fn decompress_lz4_slice(
 
         if let Some(expected_sz) = expected_content_size {
             if frame_written != expected_sz {
-                return Err("lz4 frame content size mismatch");
+                return Err("lz4 decompression failed: frame content size mismatch");
             }
         }
         if let Some(ch) = content_hasher {
             if src.len() - pos < 4 {
-                return Err("truncated lz4 content checksum");
+                return Err("lz4 decompression failed: truncated content checksum");
             }
             let exp = u32::from_le_bytes([src[pos], src[pos + 1], src[pos + 2], src[pos + 3]]);
             pos += 4;
@@ -666,7 +668,7 @@ fn decompress_zstd_streaming_fd(
                         break;
                     }
                     if p.consumed == 0 && p.produced == 0 {
-                        return Err("zstd decoder stalled");
+                        return Err("zstd decompression stalled");
                     }
                 }
             }
@@ -1133,5 +1135,47 @@ mod tests {
             err,
             "decompressed payload exceeds declared UncompressedSize"
         );
+    }
+
+    #[test]
+    fn zstd_error_messages_preserve_runtime_qualification_classification() {
+        let cases = [
+            ZstdDecompressError::BadMagic,
+            ZstdDecompressError::BadFrameHeader,
+            ZstdDecompressError::BadBlockHeader,
+            ZstdDecompressError::BadBlockType,
+            ZstdDecompressError::CorruptLiterals,
+            ZstdDecompressError::CorruptSequences,
+            ZstdDecompressError::BlockTooLarge,
+            ZstdDecompressError::WindowTooLarge {
+                requested: 1,
+                max: 0,
+            },
+            ZstdDecompressError::InvalidOffset,
+            ZstdDecompressError::FrameSizeMismatch,
+            ZstdDecompressError::OutputTooSmall,
+            ZstdDecompressError::BadFseTable,
+            ZstdDecompressError::BadHuffmanWeights,
+            ZstdDecompressError::BadHuffmanStream,
+            ZstdDecompressError::ChecksumMismatch {
+                expected: 1,
+                got: 2,
+            },
+            ZstdDecompressError::DictMismatch {
+                expected: 1,
+                got: 2,
+            },
+            ZstdDecompressError::DictRequired,
+            ZstdDecompressError::InvalidDictionary,
+            ZstdDecompressError::InputExhausted,
+            ZstdDecompressError::ExtraBytes,
+        ];
+        for err in cases {
+            let msg = zstd_err_msg(err).to_ascii_lowercase();
+            assert!(
+                msg.contains("corrupt") || msg.contains("checksum") || msg.contains("decompress"),
+                "unexpected zstd error message without classification keyword: {msg}"
+            );
+        }
     }
 }
