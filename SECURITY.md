@@ -6,13 +6,16 @@
 
 ## 1. Supported Versions
 
-Security updates, signed patch releases, BSI TR-03183-2 SBOMs, and OpenVEX v0.2.0 advisories (`microfat_<version>.openvex.json`) follow explicit support windows and end-of-life (EOL) guarantees:
+`microfat` is currently a **pre-`1.0.0` (`v0.x`) single-maintainer project** without widespread production adoption yet. During `v0.x`, fixes land on `main` and ship **forward only** in the next release — there are no dedicated stable release branches, cherry-picked backports to older minor versions, or guaranteed multi-month support/EOL overlap windows:
 
-| Version Stream | Supported | Support Window & EOL Policy | Notes |
+| Release Scope | Status | Maintenance & Update Policy | Notes |
 | :--- | :--- | :--- | :--- |
-| `v0.5.x` (`main` pre-release / GA) | :white_check_mark: Active Support | Minimum 12 months from `v0.5.0` GA, or 6 months after `v0.6.0` GA (whichever is later) | Primary release stream with Rust launcher stubs, SLSA v1.0 Build L2 provenance, BSI TR-03183-2 SBOMs, and OpenVEX v0.2.0 advisories |
-| `v0.4.x` (`v0.4.1` latest) | :warning: Maintenance Only | Critical security fixes until `v0.5.0` GA + 90 days, then EOL | Existing signed baseline; migrate to `v0.5.x` during the 90-day transition window |
-| `< v0.4.0` (`v0.3.x`, `v0.2.x`, `v0.1.x`) | :x: End of Life (EOL) | Unsupported (no security fixes or backports) | Historical release artifacts remain immutable; upgrade to `v0.4.1` or `v0.5.x` |
+| Latest release (`v0.4.1`; `v0.5.0` once released) | :white_check_mark: Best-Effort (Forward Only) | Security fixes land on `main` and ship forward in the next release; users upgrade forward rather than receiving backports | Includes Cosign signatures, SLSA v1.0 provenance (`v0.5.0+`), BSI TR-03183-2 SBOMs, and OpenVEX v0.2.0 advisories |
+| Older `v0.x` releases (`<` latest) | :x: Unsupported / EOL | No security fixes or cherry-picked backports | Historical release artifacts remain immutable for verification; upgrade to the latest release |
+
+### Target `v1.0.0+` Lifecycle (Goal Upon Adoption)
+
+The technical compliance gates in this repository are designed to scale to long-term maintenance: if `microfat` gains sustained community adoption and reaches `v1.0.0`, the project aims to introduce dedicated stable release branches, cherry-picked security patch releases, and explicit multi-month support/EOL overlap windows.
 
 ---
 
@@ -38,9 +41,11 @@ If you discover a potential security vulnerability, memory safety flaw, or privi
 
 ## 3. Vulnerability Response Timeline
 
-- **Initial Response & Acknowledgement**: Within **48 hours** of receipt.
-- **Triage & PoC Reproduction**: Within **5 business days**.
-- **Patch & Coordinated Advisory**: Coordinated disclosure and patch release within **30 days** of confirmed vulnerability.
+The timings below are **best-effort targets** for a single volunteer maintainer during `v0.x`, not binding SLAs:
+
+- **Initial Response & Acknowledgement**: Target within **48 hours** of receipt.
+- **Triage & PoC Reproduction**: Target within **5 business days**.
+- **Fix & Coordinated Advisory**: Target coordinated disclosure and a forward release (or backport on stable branches once `v1.0.0+` is established) within **30 days** of confirmed vulnerability.
 
 ---
 
@@ -59,7 +64,7 @@ their tested scope, not proof that a program is free of vulnerabilities.
 - **Release Immutability**: Published immutable releases lock their assets; an active tag ruleset separately protects release tags. All assets must be attached while the release is still a draft.
 - **Security Standards Compliance Matrix**: Evidence-backed alignment and `v0.5.0` targets across NIST SSDF, SLSA, EU CRA, BSI TR-02102/TR-03183-2, RFC 8446, NIST FIPS 180-4, and downstream frameworks are tracked in [`docs/security-standards-compliance.md`](docs/security-standards-compliance.md).
 - **NIST SSDF Self-Attestation**: Formal SP 800-218 v1.1 practice mapping is published in [`docs/nist-ssdf-self-attestation.md`](docs/nist-ssdf-self-attestation.md).
-- **Vulnerability Response Playbook & RCA Template**: Actively exploited vulnerability handling (24h/72h/14d ENISA/CSIRT readiness workflow), OpenVEX v0.2.0 publishing (`.config/vex-baseline.json` and per-release `microfat_<version>.openvex.json`), and post-incident `RV.3.3` reviews are defined in [`docs/vulnerability-response-playbook.md`](docs/vulnerability-response-playbook.md) and [`docs/templates/security-rca-template.md`](docs/templates/security-rca-template.md).
+- **Vulnerability Response Playbook & RCA Template**: Best-effort vulnerability triage targets, 24h/72h/14d ENISA/CSIRT readiness workflow, OpenVEX v0.2.0 publishing (`.config/vex-baseline.json` and per-release `microfat_<version>.openvex.json`), and post-incident `RV.3.3` reviews are defined in [`docs/vulnerability-response-playbook.md`](docs/vulnerability-response-playbook.md) and [`docs/templates/security-rca-template.md`](docs/templates/security-rca-template.md).
 
 ---
 

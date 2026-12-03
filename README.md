@@ -44,7 +44,7 @@ Explore the specialized deep-dive documentation in the [`docs/`](docs/) and [`ex
 | [**Release Artifacts Guide**](docs/release-artifacts.md) | Universal fat archives, bundled launcher stubs, and Format v2 binary index migration. |
 | [**Security Standards Compliance**](docs/security-standards-compliance.md) | Evidence-backed standards matrix, `v0.5.0` conformance targets (TLS 1.3, SLSA, CRA, BSI TR-03183-2, FIPS 180-4), and explicit scope boundaries. |
 | [**NIST SSDF Self-Attestation**](docs/nist-ssdf-self-attestation.md) | Formal NIST SP 800-218 v1.1 practice mapping and technical self-attestation for `v0.5.0`. |
-| [**Vulnerability Response Playbook**](docs/vulnerability-response-playbook.md) | Actively exploited vulnerability triage SLA, 24h/72h/14d ENISA/CSIRT workflow, OpenVEX v0.2.0 publishing, and [post-incident RCA template](docs/templates/security-rca-template.md). |
+| [**Vulnerability Response Playbook**](docs/vulnerability-response-playbook.md) | Best-effort vulnerability triage targets, 24h/72h/14d ENISA/CSIRT readiness workflow, OpenVEX v0.2.0 publishing, and [post-incident RCA template](docs/templates/security-rca-template.md). |
 | [**Native Runtime Qualification**](docs/runtime-qualification.md) | Concurrent cache and kernel-policy testing, replay, and signed-candidate release gates. |
 | [**Production Roadmap**](docs/roadmap.md) | Release priorities, safety gates and experimental scope. |
 | 📊 [**Demo & Benchmark Suite**](examples/demo/README.md) | Multi-workload benchmark application testing SIMD vector math, JSON/Zstd processing, and concurrent workers. |

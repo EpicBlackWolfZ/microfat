@@ -3,7 +3,7 @@
 This document records `microfat`'s technical self-attestation mapping against the **NIST Secure Software Development Framework (SSDF, SP 800-218 v1.1)** for the `v0.5.0` release baseline.
 
 > [!IMPORTANT]
-> **Evidentiary Scope**: This is a first-party **technical self-attestation** backed directly by verifiable open-source repository code, CI workflows, cryptographic release evidence, and formal verification artifacts. It is **not** a third-party CPA/C3PAO assessment or statutory federal procurement filing. For commercial downstream adopters subject to US Executive Order 14028 / OMB M-22-18 or EU CRA obligations, this mapping links every claim directly to objective evidence.
+> **Evidentiary Scope**: This is a first-party **technical self-attestation** backed directly by verifiable open-source repository code, CI workflows, cryptographic release evidence, and formal verification artifacts. It is **not** a third-party CPA/C3PAO assessment or statutory federal procurement filing. `microfat` is currently a pre-`1.0.0` single-maintainer project shipping fixes forward from `main` on a best-effort basis while keeping the automated technical controls below; dedicated stable release branches and cherry-picked backports are planned upon reaching `v1.0.0` with user adoption.
 
 ---
 
@@ -49,8 +49,8 @@ This document records `microfat`'s technical self-attestation mapping against th
 | Practice | Requirement Summary | Repository Controls & Verifiable Evidence | Status |
 | --- | --- | --- | --- |
 | `RV.1` | Identify & confirm vulnerabilities continuously | Daily scheduled [`advisory-scan.yml`](../.github/workflows/advisory-scan.yml) (`govulncheck` + `cargo-audit` on source & published stubs), [`scorecard.yml`](../.github/workflows/scorecard.yml), [`SECURITY.md`](../SECURITY.md#2-reporting-a-vulnerability) Private Vulnerability Reporting | **Conformant** |
-| `RV.2` | Assess, prioritize & emit machine-readable exploitability advisories | [`docs/vulnerability-response-playbook.md`](vulnerability-response-playbook.md) (24h/72h/14d SLA), validated **OpenVEX v0.2.0** baseline ([`.config/vex-baseline.json`](../.config/vex-baseline.json)) and per-release `microfat_<version>.openvex.json` emitted by [`internal/cmd/advisory-vex`](../internal/cmd/advisory-vex/main.go) | **Conformant** |
-| `RV.3` | Remediate vulnerabilities & conduct post-incident root-cause analysis (`RV.3.3`) | Signed patch release workflow, regression test + formal invariant hardening, mandatory post-incident RCA template at [`docs/templates/security-rca-template.md`](templates/security-rca-template.md) (`RV.3.3`) | **Conformant** |
+| `RV.2` | Assess, prioritize & emit machine-readable exploitability advisories | [`docs/vulnerability-response-playbook.md`](vulnerability-response-playbook.md) (best-effort 24h/72h/14d triage targets), validated **OpenVEX v0.2.0** baseline ([`.config/vex-baseline.json`](../.config/vex-baseline.json)) and per-release `microfat_<version>.openvex.json` emitted by [`internal/cmd/advisory-vex`](../internal/cmd/advisory-vex/main.go) | **Conformant** |
+| `RV.3` | Remediate vulnerabilities & conduct post-incident root-cause analysis (`RV.3.3`) | Signed forward release workflow (stable backport branches planned for `v1.0.0+`), regression test + formal invariant hardening, post-incident RCA template at [`docs/templates/security-rca-template.md`](templates/security-rca-template.md) (`RV.3.3`) | **Conformant** |
 
 ---
 
