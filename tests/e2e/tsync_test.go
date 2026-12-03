@@ -1,4 +1,4 @@
-package e2e
+package e2e_test
 
 import (
 	"os"
@@ -18,6 +18,9 @@ const (
 	runnerExitCodeUsageError      = 64
 	runnerExitCodeSelfTestFailure = 99
 	runnerExitCodeMemfdDenied     = 42
+	runnerExitCodeCloneDenied     = 42 // 40 + EPERM(1) + EPERM(1)
+	runnerExitCodeCloneAllowed    = 84 // 40 + EINVAL(22) + EINVAL(22)
+	cloneProbeExpectedOutput      = "CLONE_PROBE\n"
 	testSimulatedTID              = 1337
 	blockThreadsStressRuns        = 10
 )
@@ -240,17 +243,27 @@ func main() {
 	})
 
 	t.Run("BlockThreadsExecutesSingleThreadedAndDeniesClone", func(t *testing.T) {
+		cloneProbeBin := filepath.Join(tempDir, "clone-probe")
+		writeStaticCloneProbeLinuxELF(t, currentHostArch, cloneProbeBin)
+
+		directOut, err := exec.Command(cloneProbeBin).CombinedOutput()
+		var exitErr *exec.ExitError
+		require.Error(t, err)
+		require.ErrorAs(t, err, &exitErr)
+		assert.Equal(t, runnerExitCodeCloneAllowed, exitErr.ExitCode(), "direct output: %s", string(directOut))
+		assert.Equal(t, cloneProbeExpectedOutput, string(directOut))
+
 		for i := range blockThreadsStressRuns {
-			cmd := exec.Command(runnerBin, seccomp.FlagBlockThreads, "/bin/true")
-			runOut, err := cmd.CombinedOutput()
-			require.NoError(t, err, "iteration %d failed: %s", i, string(runOut))
+			cmd := exec.Command(runnerBin, seccomp.FlagBlockThreads, cloneProbeBin)
+			runOut, runErr := cmd.CombinedOutput()
+			require.Error(t, runErr, "iteration %d failed unexpectedly without exit error: %s", i, string(runOut))
+			var blockExit *exec.ExitError
+			require.ErrorAs(t, runErr, &blockExit)
+			assert.Equal(t, runnerExitCodeCloneDenied, blockExit.ExitCode(), "iteration %d output: %s", i, string(runOut))
+			assert.Equal(t, cloneProbeExpectedOutput, string(runOut))
 		}
 
-		cmd := exec.Command(runnerBin, seccomp.FlagBlockThreads, "/bin/sh", "-c",
-			"printf 'BEFORE_FORK\\n' >&2; /bin/true; /bin/true")
-		runOut, err := cmd.CombinedOutput()
-		require.Error(t, err, "expected shell subprocess fork to fail under thread denial: %s", string(runOut))
-		assert.Contains(t, string(runOut), "BEFORE_FORK")
-		assert.NotContains(t, string(runOut), "fatal error: newosproc")
+		trueOut, err := exec.Command(runnerBin, seccomp.FlagBlockThreads, "/bin/true").CombinedOutput()
+		require.NoError(t, err, "single-threaded /bin/true failed under --block-threads: %s", string(trueOut))
 	})
 }
