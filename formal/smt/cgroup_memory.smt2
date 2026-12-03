@@ -1,8 +1,8 @@
 ; SMT-LIB2 64-bit signed bitvector proof for:
-; - internal/cgroup/memory.go: ExtractionMemory, RetainedMemoryLimit, ZstdDecoderMemory
+; - internal/cgroup/memory.go: ExtractionMemory, RetainedMemoryLimit, ZstdDecoderMemory, LiveExtractionCeiling
 ; - internal/cgroup/cgroup.go: CalculateGOMEMLIMIT integer headroom calculation
 ;
-; Expected output: sat / unsat x 4 pairs (8 lines total).
+; Expected output: sat / unsat x 5 pairs (10 lines total).
 
 (set-logic QF_BV)
 
@@ -142,5 +142,51 @@
   (bvsle z_total MAX_INT64)
   (bvsle z_total zMaxDec)
   (= z_expected66 ((_ zero_extend 2) z_total)))))
+(check-sat)
+(pop 1)
+
+; --- 5. LiveExtractionCeiling(ceiling, nonReclaimable, minHeadroom, safetyMargin) ---
+(declare-const lvCeil (_ BitVec 64))
+(declare-const lvUsed (_ BitVec 64))
+(declare-const lvHead (_ BitVec 64))
+(declare-const lvMargin (_ BitVec 64))
+
+(define-fun lv_inputs_ok () Bool
+  (and
+    (bvsgt lvCeil ZERO64)
+    (bvsge lvUsed ZERO64)
+    (bvsge lvHead ZERO64)
+    (bvsge lvMargin ZERO64)
+    (bvsle lvUsed (bvsub MAX_INT64 lvMargin))))
+
+(define-fun lv_need () (_ BitVec 64) (bvadd lvUsed lvMargin))
+(define-fun lv_extra () (_ BitVec 64) (bvsub lv_need lvHead))
+(define-fun lv_res () (_ BitVec 64)
+  (ite (not lv_inputs_ok) ZERO64
+    (ite (bvsle lv_need lvHead) lvCeil
+      (ite (bvsge lv_extra lvCeil) ZERO64 (bvsub lvCeil lv_extra)))))
+
+(push 1)
+(assert lv_inputs_ok)
+(assert (bvsgt lv_need lvHead))
+(assert (bvslt lv_extra lvCeil))
+(check-sat)
+(pop 1)
+
+(push 1)
+(define-fun lv_need65 () (_ BitVec 65)
+  (bvadd ((_ zero_extend 1) lvUsed) ((_ zero_extend 1) lvMargin)))
+(assert (not (and
+  (bvsge lv_res ZERO64)
+  (=> (bvsge lvCeil ZERO64) (bvsle lv_res lvCeil))
+  (=> (not lv_inputs_ok) (= lv_res ZERO64))
+  (=> (and lv_inputs_ok (bvsle lv_need lvHead)) (= lv_res lvCeil))
+  (=> (and lv_inputs_ok (bvsgt lv_need lvHead))
+      (and
+        (bvsge lv_need ZERO64)
+        (bvsge lv_extra ZERO64)
+        (= ((_ zero_extend 1) lv_need) lv_need65)
+        (=> (bvsge lv_extra lvCeil) (= lv_res ZERO64))
+        (=> (bvslt lv_extra lvCeil) (= (bvadd lv_res lv_extra) lvCeil)))))))
 (check-sat)
 (pop 1)

@@ -106,9 +106,10 @@ type Telemetry struct {
 }
 
 // AutoTune inspects container cgroup limits and configures GOMEMLIMIT, GOMAXPROCS, and GOGC.
-// CPU tuning defaults to CPUPolicyStatic. CPUPolicyNative leaves GOMAXPROCS untouched,
-// allowing the Go runtime to keep automatic CPU updates when they are enabled.
-// Selecting native after static tuning does not undo the earlier setting or an explicit application choice.
+// CPU tuning defaults to CPUPolicyNative, which leaves GOMAXPROCS untouched and allows the
+// Go runtime to keep automatic CPU updates when they are enabled. CPUPolicyStatic applies a
+// floor-rounded startup quota when requested. Selecting native after static tuning does not
+// undo the earlier setting or an explicit application choice.
 //
 // Precedence rules:
 //  1. If MICROFAT_AUTOTUNE is set to "0" or "false", tuning is skipped entirely.
@@ -117,7 +118,7 @@ type Telemetry struct {
 //  4. If GOGC is already set in the environment, debug.SetGCPercent is skipped.
 //  5. MICROFAT_GC_PROFILE / MICROFAT_LIVE_HEAP_ESTIMATE env variables take precedence over in-code defaults.
 //  6. If MICROFAT_MEM_RATIO is defined (e.g. "0.85"), it overrides the default memory limit calculation ratio.
-//  7. MICROFAT_CPU_POLICY overrides WithCPUPolicy; native leaves GOMAXPROCS untouched.
+//  7. MICROFAT_CPU_POLICY overrides WithCPUPolicy; native (default) leaves GOMAXPROCS untouched.
 func AutoTune(opts ...Option) Result {
 	cfg := defaultConfig()
 	dryRunEnv := strings.TrimSpace(getenvFunc(format.EnvDryRun))

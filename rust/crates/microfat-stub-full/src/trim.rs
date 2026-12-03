@@ -388,7 +388,7 @@ pub fn extract_v2_to_fd(
         selected: *variant,
         variant_count: header.variant_count,
     });
-    let (budget, dict_cow) = prepare_extraction(&selected, None, src_fd, mapped);
+    let (budget, dict_cow) = prepare_extraction(&selected, None, src_fd, mapped, false);
     let source = as_extraction_source(&selected, &budget, dict_cow.as_ref().map(ByteCow::as_slice));
     extract_source_to_fd(src_fd, mapped, source, out_fd).map_err(String::from)
 }
@@ -402,7 +402,7 @@ pub fn extract_v3_to_fd(
 ) -> Result<(), String> {
     ensure_output_size(out_fd, variant.uncompressed_size)?;
     let selected = SelectedIndex::V3(parsed.into_validated(*variant));
-    let (budget, dict_cow) = prepare_extraction(&selected, None, src_fd, mapped);
+    let (budget, dict_cow) = prepare_extraction(&selected, None, src_fd, mapped, false);
     let source = as_extraction_source(&selected, &budget, dict_cow.as_ref().map(ByteCow::as_slice));
     extract_source_to_fd(src_fd, mapped, source, out_fd).map_err(String::from)
 }

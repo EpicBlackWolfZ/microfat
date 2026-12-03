@@ -22,6 +22,7 @@ const (
 	doctorTuningCPUEnv      = "GOMAXPROCS"
 	doctorTuningGCEnv       = "GOGC"
 	doctorTuningInherited   = "inherited"
+	doctorTuningEnabled     = "enabled"
 	doctorTuningGCOff       = "off"
 	doctorTuningInvalid     = "invalid"
 )
@@ -162,6 +163,7 @@ func TestDoctorTuningPreviewSharedProfiles(t *testing.T) {
 			preview := buildDoctorTuningPreview(limits, true, inputs, doctorTuningLookup(nil))
 			plan := cgroup.ResolveTuningPlanWithProfile(limits, "", cgroup.DefaultMemoryRatio,
 				cgroup.DefaultMinHeadroomBytes, tc.profile, 128*doctorTuningMiB)
+			plan.ApplyCPUPolicy(cgroup.CPUPolicyNative)
 			assert.Equal(t, format.RuntimeTuningInfo{
 				Available: true, GOMEMLIMIT: plan.GOMEMLIMITStr, GOMEMLIMITBytes: plan.GOMEMLIMITBytes,
 				GOMAXPROCS: plan.GOMAXPROCS, GOMAXPROCSValue: plan.GOMAXPROCSStr, GOGC: plan.GOGCStr,
@@ -171,9 +173,9 @@ func TestDoctorTuningPreviewSharedProfiles(t *testing.T) {
 			assert.Equal(t, tc.wantGOGC, preview.Tuning.GOGC)
 			assert.False(t, preview.Applied)
 			assert.Equal(t, inputs, preview.Inputs)
-			assert.Equal(t, "enabled", preview.Autotune)
-			assert.Equal(t, cgroup.CPUPolicyStatic, preview.CPUPolicy)
-			assert.Equal(t, "2", preview.EffectiveEnvironment[doctorTuningCPUEnv].Value)
+			assert.Equal(t, doctorTuningEnabled, preview.Autotune)
+			assert.Equal(t, cgroup.CPUPolicyNative, preview.CPUPolicy)
+			assert.False(t, preview.EffectiveEnvironment[doctorTuningCPUEnv].Present)
 			assert.Contains(t, preview.Notice, "not measured")
 			assert.Contains(t, preview.Notice, "not an RSS cap")
 			assert.Contains(t, preview.Notice, "retained executable memory is excluded")
@@ -311,23 +313,25 @@ func TestDoctorTuningPreviewPolicies(t *testing.T) {
 		wantRatio     float64
 		wantEffective bool
 	}{
-		{name: "custom ratio", env: map[string]string{format.EnvMemRatio: "0.75"}, wantStatus: "enabled",
-			wantCPU: cgroup.CPUPolicyStatic, wantCPUValue: "2", wantRatio: 0.75, wantEffective: true},
-		{name: "invalid ratio falls back", env: map[string]string{format.EnvMemRatio: "NaN"}, wantStatus: "enabled",
-			wantCPU: cgroup.CPUPolicyStatic, wantCPUValue: "2", wantRatio: cgroup.DefaultMemoryRatio, wantEffective: true},
-		{name: "native CPU", env: map[string]string{format.EnvCPUPolicy: " NATIVE "}, wantStatus: "enabled",
+		{name: "custom ratio", env: map[string]string{format.EnvMemRatio: "0.75"}, wantStatus: doctorTuningEnabled,
+			wantCPU: cgroup.CPUPolicyNative, wantRatio: 0.75, wantEffective: true},
+		{name: "invalid ratio falls back", env: map[string]string{format.EnvMemRatio: "NaN"}, wantStatus: doctorTuningEnabled,
 			wantCPU: cgroup.CPUPolicyNative, wantRatio: cgroup.DefaultMemoryRatio, wantEffective: true},
-		{name: "invalid CPU falls back", env: map[string]string{format.EnvCPUPolicy: "future"}, wantStatus: "enabled",
+		{name: "static CPU", env: map[string]string{format.EnvCPUPolicy: " STATIC "}, wantStatus: doctorTuningEnabled,
 			wantCPU: cgroup.CPUPolicyStatic, wantCPUValue: "2", wantRatio: cgroup.DefaultMemoryRatio, wantEffective: true},
+		{name: "native CPU", env: map[string]string{format.EnvCPUPolicy: " NATIVE "}, wantStatus: doctorTuningEnabled,
+			wantCPU: cgroup.CPUPolicyNative, wantRatio: cgroup.DefaultMemoryRatio, wantEffective: true},
+		{name: "invalid CPU falls back", env: map[string]string{format.EnvCPUPolicy: "future"}, wantStatus: doctorTuningEnabled,
+			wantCPU: cgroup.CPUPolicyNative, wantRatio: cgroup.DefaultMemoryRatio, wantEffective: true},
 		{name: "autotune disabled zero", env: map[string]string{format.EnvAutotune: "0"}, wantStatus: "disabled",
-			wantCPU: cgroup.CPUPolicyStatic, wantCPUValue: "2", wantRatio: cgroup.DefaultMemoryRatio},
+			wantCPU: cgroup.CPUPolicyNative, wantRatio: cgroup.DefaultMemoryRatio},
 		{name: "autotune disabled false wins over dry run", env: map[string]string{
 			format.EnvAutotune: " FALSE ", format.EnvDryRun: "true",
-		}, wantStatus: "disabled", wantCPU: cgroup.CPUPolicyStatic, wantCPUValue: "2", wantRatio: cgroup.DefaultMemoryRatio},
-		{name: "dry run numeric", env: map[string]string{format.EnvDryRun: "1"}, wantStatus: "dry-run",
-			wantCPU: cgroup.CPUPolicyStatic, wantCPUValue: "2", wantRatio: cgroup.DefaultMemoryRatio},
+		}, wantStatus: "disabled", wantCPU: cgroup.CPUPolicyNative, wantRatio: cgroup.DefaultMemoryRatio},
+		{name: "dry run numeric static", env: map[string]string{format.EnvDryRun: "1", format.EnvCPUPolicy: "static"},
+			wantStatus: "dry-run", wantCPU: cgroup.CPUPolicyStatic, wantCPUValue: "2", wantRatio: cgroup.DefaultMemoryRatio},
 		{name: "dry run bool", env: map[string]string{format.EnvDryRun: " TRUE "}, wantStatus: "dry-run",
-			wantCPU: cgroup.CPUPolicyStatic, wantCPUValue: "2", wantRatio: cgroup.DefaultMemoryRatio},
+			wantCPU: cgroup.CPUPolicyNative, wantRatio: cgroup.DefaultMemoryRatio},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
@@ -340,7 +344,7 @@ func TestDoctorTuningPreviewPolicies(t *testing.T) {
 			assert.Equal(t, tc.wantRatio, preview.Tuning.AppliedRatio)
 			assert.Equal(t, tc.wantEffective, preview.EffectiveEnvironment[doctorTuningMemoryEnv].Present)
 			assert.False(t, preview.Applied)
-			if tc.wantCPU == cgroup.CPUPolicyNative {
+			if tc.wantCPU == cgroup.CPUPolicyNative && tc.wantEffective {
 				assert.False(t, preview.EffectiveEnvironment[doctorTuningCPUEnv].Present)
 				assert.Contains(t, preview.Reasons[doctorTuningCPUEnv], "Native CPU policy")
 			}
@@ -403,6 +407,10 @@ func TestPrintDoctorTuningPreview(t *testing.T) {
 		{
 			name: "native CPU and inherited empty value", env: map[string]string{format.EnvCPUPolicy: "native", doctorTuningGCEnv: ""},
 			wantText: []string{"CPU policy: native", "Candidate GOMAXPROCS: unavailable", "Native CPU policy", `GOGC: "" (source: inherited)`},
+		},
+		{
+			name: "static CPU opt-in", env: map[string]string{format.EnvCPUPolicy: "static"},
+			wantText: []string{"CPU policy: static", `Candidate GOMAXPROCS: "2"`, `GOMAXPROCS: "2" (source: autotune)`},
 		},
 	}
 	for _, tc := range tests {

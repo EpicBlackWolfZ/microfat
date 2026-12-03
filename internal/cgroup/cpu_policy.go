@@ -14,7 +14,7 @@ const (
 )
 
 // ResolveCPUPolicy gives valid environment settings precedence over the supplied fallback.
-// Empty or invalid settings retain the fallback; an invalid fallback defaults to static.
+// Empty or invalid settings retain the fallback; an invalid fallback defaults to native.
 func ResolveCPUPolicy(envValue string, fallback CPUPolicy) CPUPolicy {
 	for _, value := range []string{envValue, string(fallback)} {
 		switch policy := CPUPolicy(strings.ToLower(strings.TrimSpace(value))); policy {
@@ -22,7 +22,7 @@ func ResolveCPUPolicy(envValue string, fallback CPUPolicy) CPUPolicy {
 			return policy
 		}
 	}
-	return CPUPolicyStatic
+	return CPUPolicyNative
 }
 
 // ApplyCPUPolicy omits CPU tuning in native-preservation mode without changing memory or GC tuning.

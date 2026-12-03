@@ -1139,12 +1139,11 @@ func TestRustStubTelemetryAndRuntimeInfoParity(t *testing.T) {
 			}
 		}
 
-		// Explicit GC/CPU policy parity check
-		t.Run("CPUPolicyNativeAndGCProfile", func(t *testing.T) {
+		// Default & explicit GC/CPU policy parity check
+		t.Run("CPUPolicyDefaultNativeAndGCProfile", func(t *testing.T) {
 			t.Parallel()
 			env := stubInfoProcessEnvironment(t.TempDir(),
 				"MICROFAT_EXEC_MODE=memfd",
-				"MICROFAT_CPU_POLICY=native",
 				"MICROFAT_GC_PROFILE=latency_critical",
 			)
 			snapshot := runRuntimeInfoReporter(t, riFat, env)
@@ -1152,6 +1151,7 @@ func TestRustStubTelemetryAndRuntimeInfoParity(t *testing.T) {
 				assertRuntimeInfoField(t, snapshot.Launcher.Cgroup.GCProfile, "latency_critical")
 				assert.Equal(t, "75", snapshot.Configured.GOGC.Value)
 			}
+			assert.Equal(t, runtimeinfo.StatusMissing, snapshot.Configured.CPUPolicy.Status)
 			assert.Equal(t, runtimeinfo.StatusMissing, snapshot.Configured.GOMAXPROCS.Status)
 		})
 

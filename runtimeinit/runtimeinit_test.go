@@ -196,14 +196,15 @@ func TestAutoTune_CgroupV2_Success(t *testing.T) {
 			t.Fatalf("CalculateGOMEMLIMIT failed unexpectedly")
 		}
 
-		if !res.MemLimitApplied || !res.MaxProcsApplied {
-			t.Errorf("expected limits to be applied: mem=%t cpu=%t", res.MemLimitApplied, res.MaxProcsApplied)
+		if !res.MemLimitApplied {
+			t.Errorf("expected memory limit to be applied: mem=%t", res.MemLimitApplied)
+		}
+		if res.CPUPolicy != CPUPolicyNative || res.MaxProcsApplied || res.GOMAXPROCS != 0 || *maxProcs != -1 {
+			t.Errorf("expected native CPU policy by default, got policy=%s applied=%t gomaxprocs=%d set=%d",
+				res.CPUPolicy, res.MaxProcsApplied, res.GOMAXPROCS, *maxProcs)
 		}
 		if res.GOMEMLIMIT != expectedMemLimit || *memLimit != expectedMemLimit {
 			t.Errorf("expected GOMEMLIMIT %d, got res=%d set=%d", expectedMemLimit, res.GOMEMLIMIT, *memLimit)
-		}
-		if res.GOMAXPROCS != expectedCPUs || *maxProcs != expectedCPUs {
-			t.Errorf("expected GOMAXPROCS %d, got res=%d set=%d", expectedCPUs, res.GOMAXPROCS, *maxProcs)
 		}
 		if res.CgroupVersion != cgroup.VersionV2 {
 			t.Errorf("expected CgroupVersion 2, got %d", res.CgroupVersion)
@@ -213,6 +214,14 @@ func TestAutoTune_CgroupV2_Success(t *testing.T) {
 		}
 		if res.CPUQuota != quota4CPUs {
 			t.Errorf("expected CPUQuota %f, got %f", quota4CPUs, res.CPUQuota)
+		}
+	})
+
+	withIsolatedEnv(t, nil, &mockLimits, nil, func(_ *int64, maxProcs *int, _ *int, _ *bytes.Buffer) {
+		res := AutoTune(WithCPUPolicy(CPUPolicyStatic))
+		if !res.MaxProcsApplied || res.GOMAXPROCS != expectedCPUs || *maxProcs != expectedCPUs {
+			t.Errorf("expected static GOMAXPROCS %d, got applied=%t res=%d set=%d",
+				expectedCPUs, res.MaxProcsApplied, res.GOMAXPROCS, *maxProcs)
 		}
 	})
 }
@@ -335,7 +344,7 @@ func TestAutoTune_CgroupV1_Success(t *testing.T) {
 	}
 
 	withIsolatedEnv(t, nil, &mockLimits, nil, func(memLimit *int64, maxProcs *int, _ *int, _ *bytes.Buffer) {
-		res := AutoTune()
+		res := AutoTune(WithCPUPolicy(CPUPolicyStatic))
 
 		expectedMemLimit, ok := cgroup.CalculateGOMEMLIMIT(mem512MB, cgroup.DefaultMemoryRatio, cgroup.DefaultMinHeadroomBytes)
 		if !ok {
@@ -348,8 +357,8 @@ func TestAutoTune_CgroupV1_Success(t *testing.T) {
 		if res.GOMEMLIMIT != expectedMemLimit {
 			t.Errorf("expected GOMEMLIMIT %d, got %d", expectedMemLimit, res.GOMEMLIMIT)
 		}
-		if res.GOMAXPROCS != expectedCPUs {
-			t.Errorf("expected GOMAXPROCS %d, got %d", expectedCPUs, res.GOMAXPROCS)
+		if res.GOMAXPROCS != expectedCPUs || *maxProcs != expectedCPUs {
+			t.Errorf("expected GOMAXPROCS %d, got res=%d set=%d", expectedCPUs, res.GOMAXPROCS, *maxProcs)
 		}
 		if res.CgroupVersion != cgroup.VersionV1 {
 			t.Errorf("expected CgroupVersion 1, got %d", res.CgroupVersion)
@@ -374,7 +383,7 @@ func TestAutoTune_ExplicitEnvOverrides(t *testing.T) {
 			"GOMEMLIMIT": "500MiB",
 		}
 		withIsolatedEnv(t, mockEnv, &mockLimits, nil, func(memLimit *int64, maxProcs *int, _ *int, _ *bytes.Buffer) {
-			res := AutoTune()
+			res := AutoTune(WithCPUPolicy(CPUPolicyStatic))
 			if res.MemLimitApplied {
 				t.Errorf("expected MemLimitApplied to be false")
 			}
@@ -674,6 +683,7 @@ func TestAutoTune_FunctionalOptions(t *testing.T) {
 			res := AutoTune(
 				WithMemoryRatio(customRatio),
 				WithMinHeadroom(customHeadroom),
+				WithCPUPolicy(CPUPolicyStatic),
 				WithLogger(customLogger),
 				nil, // test nil option safety
 			)
@@ -762,11 +772,12 @@ func TestAutoTune_WithCgroupRoot_LiveFilesystem(t *testing.T) {
 		if res.CPUQuota != 2.0 {
 			t.Errorf("expected CPU quota 2.0, got %f", res.CPUQuota)
 		}
-		if !res.MemLimitApplied || !res.MaxProcsApplied {
-			t.Errorf("expected limits applied")
+		if !res.MemLimitApplied || res.MaxProcsApplied {
+			t.Errorf("expected only memory limit applied by default (mem=%t cpu=%t)", res.MemLimitApplied, res.MaxProcsApplied)
 		}
-		if res.GOMAXPROCS != 2 || *maxProcs != 2 {
-			t.Errorf("expected GOMAXPROCS 2, got res=%d set=%d", res.GOMAXPROCS, *maxProcs)
+		if res.CPUPolicy != CPUPolicyNative || res.GOMAXPROCS != 0 || *maxProcs != -1 {
+			t.Errorf("expected native default GOMAXPROCS untouched, got policy=%s res=%d set=%d",
+				res.CPUPolicy, res.GOMAXPROCS, *maxProcs)
 		}
 	})
 }
@@ -797,7 +808,7 @@ func TestAutoTune_WithCgroupRoot_MemoryHighFilesystem(t *testing.T) {
 	defer func() { readLimitsFromFunc = origReadFrom }()
 
 	withIsolatedEnv(t, nil, nil, nil, func(memLimit *int64, maxProcs *int, _ *int, _ *bytes.Buffer) {
-		res := AutoTune(WithCgroupRoot(tmpDir))
+		res := AutoTune(WithCgroupRoot(tmpDir), WithCPUPolicy(CPUPolicyStatic))
 
 		if res.CgroupVersion != cgroup.VersionV2 {
 			t.Errorf("expected cgroup v2, got %d", res.CgroupVersion)
@@ -844,6 +855,7 @@ func TestAutoTune_DiagnosticsLogging(t *testing.T) {
 		mockEnv := map[string]string{
 			format.EnvLog:       envValLogJSON,
 			format.EnvGCProfile: testProfileLatencyCritical,
+			format.EnvCPUPolicy: string(CPUPolicyStatic),
 		}
 		withIsolatedEnv(t, mockEnv, &mockLimits, nil, func(_ *int64, _ *int, _ *int, stderrBuf *bytes.Buffer) {
 			_ = AutoTune()
@@ -886,6 +898,7 @@ func TestAutoTune_DiagnosticsLogging(t *testing.T) {
 		mockEnv := map[string]string{
 			format.EnvDebug:     "1",
 			format.EnvGCProfile: "batch_etl",
+			format.EnvCPUPolicy: string(CPUPolicyStatic),
 		}
 		withIsolatedEnv(t, mockEnv, &mockLimits, nil, func(_ *int64, _ *int, _ *int, stderrBuf *bytes.Buffer) {
 			_ = AutoTune()
@@ -977,7 +990,8 @@ func TestAutoTune_WithDryRun(t *testing.T) {
 			assert.Equal(t, -1, *maxProcs)
 			assert.Equal(t, -999, *gogc)
 			assert.Positive(t, res.GOMEMLIMIT)
-			assert.Equal(t, 4, res.GOMAXPROCS)
+			assert.Equal(t, CPUPolicyNative, res.CPUPolicy)
+			assert.Zero(t, res.GOMAXPROCS)
 			assert.Equal(t, testReasonDryRun, res.SkippedReason)
 		})
 	})
@@ -990,7 +1004,7 @@ func TestAutoTune_WithDryRun(t *testing.T) {
 			CPUs:             2,
 		}
 		withIsolatedEnv(t, nil, &mockLimitsV1, nil, func(memLimit *int64, maxProcs *int, gogc *int, _ *bytes.Buffer) {
-			res := AutoTune(WithDryRun(true))
+			res := AutoTune(WithDryRun(true), WithCPUPolicy(CPUPolicyStatic))
 
 			assert.True(t, res.DryRun)
 			assert.False(t, res.MemLimitApplied)
@@ -1000,6 +1014,7 @@ func TestAutoTune_WithDryRun(t *testing.T) {
 			assert.Equal(t, -1, *maxProcs)
 			assert.Equal(t, -999, *gogc)
 			assert.Positive(t, res.GOMEMLIMIT)
+			assert.Equal(t, CPUPolicyStatic, res.CPUPolicy)
 			assert.Equal(t, 2, res.GOMAXPROCS)
 			assert.Equal(t, testReasonDryRun, res.SkippedReason)
 		})
@@ -1179,7 +1194,7 @@ func TestAutoTune_WithDryRun(t *testing.T) {
 				format.EnvDryRun: "1",
 			}
 			withIsolatedEnv(t, mockEnv, &mockLimitsV2, nil, func(memLimit *int64, maxProcs *int, _ *int, _ *bytes.Buffer) {
-				res := AutoTune(WithDryRun(false))
+				res := AutoTune(WithDryRun(false), WithCPUPolicy(CPUPolicyStatic))
 				assert.False(t, res.DryRun)
 				assert.True(t, res.MemLimitApplied)
 				assert.True(t, res.MaxProcsApplied)

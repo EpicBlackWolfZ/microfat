@@ -33,6 +33,10 @@ axiom cleanliness across every headline theorem.
 #print axioms Microfat.CgroupMath.zstdDecoderMemory_iff
 #print axioms Microfat.CgroupMath.zstdDecoderMemory_le_maxDecoder
 #print axioms Microfat.CgroupMath.zstdDecoderMemory_monotone
+#print axioms Microfat.CgroupMath.liveExtractionCeiling_le_ceiling
+#print axioms Microfat.CgroupMath.liveExtractionCeiling_preserves_below_headroom
+#print axioms Microfat.CgroupMath.liveExtractionCeiling_exact_above_headroom
+#print axioms Microfat.CgroupMath.liveExtractionCeiling_antitone_usage
 
 #print axioms Microfat.ElfFilter.decode_encodeU32LEBytes
 #print axioms Microfat.ElfFilter.encode_decodeU32LEBytes

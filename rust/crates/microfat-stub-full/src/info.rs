@@ -241,6 +241,7 @@ fn build_candidate_plan(
         memory_limit: None,
         memory_high: None,
         effective_memory_limit: None,
+        live_memfd_ceiling: None,
         quota_us: 0,
         period_us: 0,
     });
@@ -393,7 +394,7 @@ Policy Environment Variables:\n\
   MICROFAT_AVX512_DOWNCLOCK_PROTECTION  Enable Intel Skylake-X/Cascade Lake downclock mitigation (1/true)\n\
   MICROFAT_CACHE_DIR           Custom destination cache directory\n\
   MICROFAT_EXEC_MODE           Execution policy: auto (default, cache-first), memfd or cache\n\
-  MICROFAT_CPU_POLICY          CPU tuning: static (default) or native Go adaptation\n\n\
+  MICROFAT_CPU_POLICY          CPU tuning: native (default, Go 1.25+ adaptation) or static floor quota\n\n\
 All other arguments and flags are forwarded directly to the application.\n",
     );
     if let Some(err_msg) = selection_err {

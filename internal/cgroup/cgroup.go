@@ -21,6 +21,10 @@ const (
 	// DefaultMinHeadroomBytes is the minimum memory headroom reserved for non-heap allocations (64MB).
 	DefaultMinHeadroomBytes int64 = 64 * 1024 * 1024
 
+	// DefaultLiveMemfdSafetyMarginBytes is the safety margin added to live non-reclaimable
+	// cgroup memory pressure before checking cold memfd extraction headroom (8MiB).
+	DefaultLiveMemfdSafetyMarginBytes int64 = 8 * 1024 * 1024
+
 	// MinimumCPUs is the absolute minimum GOMAXPROCS value.
 	MinimumCPUs = 1
 

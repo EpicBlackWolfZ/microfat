@@ -19,8 +19,8 @@ fi
 kani_jobs="${KANI_JOBS:-4}"
 kani_out="$("${kani_bin}" rust/crates/microfat-stub-core/src/lib.rs --jobs "${kani_jobs}" --output-format=terse)"
 printf '%s\n' "${kani_out}"
-if ! grep -Fq 'Complete - 35 successfully verified harnesses, 0 failures, 35 total.' <<< "${kani_out}"; then
-    echo 'Kani verification did not report all 35 harnesses verified with 0 failures' >&2
+if ! grep -Fq 'Complete - 38 successfully verified harnesses, 0 failures, 38 total.' <<< "${kani_out}"; then
+    echo 'Kani verification did not report all 38 harnesses verified with 0 failures' >&2
     exit 1
 fi
 
@@ -34,4 +34,4 @@ if mutant_out="$("${kani_bin}" "${tmp_dir}/src/lib.rs" --harness policy::kani_pr
     echo 'Kani mutant regression check unexpectedly passed!' >&2
     exit 1
 fi
-printf 'Kani verified 35/35 harnesses and rejected mutant.\n'
+printf 'Kani verified 38/38 harnesses and rejected mutant.\n'

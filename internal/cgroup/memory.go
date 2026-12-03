@@ -106,3 +106,46 @@ func ZstdDecoderMemory(window, maxWindow, overhead, maxDecoder int64) (
 	}
 	return total, nil
 }
+
+/*@
+ghost
+decreases
+pure func liveCeilingInputsValid(ceiling, nonReclaimable, minHeadroom, safetyMargin int64) bool {
+	return ceiling > 0 && nonReclaimable >= 0 && minHeadroom >= 0 && safetyMargin >= 0 &&
+		integer(nonReclaimable)+integer(safetyMargin) <= math.MaxInt64
+}
+@*/
+
+// LiveExtractionCeiling tightens a finite cgroup memory ceiling for cold memfd
+// extraction when live non-reclaimable usage plus safetyMargin exceeds minHeadroom.
+// @ ensures !liveCeilingInputsValid(ceiling, nonReclaimable, minHeadroom, safetyMargin) ==> result == 0
+// @ ensures liveCeilingInputsValid(ceiling, nonReclaimable, minHeadroom, safetyMargin) &&
+// @     integer(nonReclaimable)+integer(safetyMargin) <= integer(minHeadroom) ==> result == ceiling
+// @ ensures liveCeilingInputsValid(ceiling, nonReclaimable, minHeadroom, safetyMargin) &&
+// @     integer(nonReclaimable)+integer(safetyMargin) > integer(minHeadroom) &&
+// @     integer(nonReclaimable)+integer(safetyMargin)-integer(minHeadroom) < integer(ceiling) ==>
+// @     integer(result) == integer(ceiling) - (integer(nonReclaimable) + integer(safetyMargin) - integer(minHeadroom))
+// @ ensures liveCeilingInputsValid(ceiling, nonReclaimable, minHeadroom, safetyMargin) &&
+// @     integer(nonReclaimable)+integer(safetyMargin) > integer(minHeadroom) &&
+// @     integer(nonReclaimable)+integer(safetyMargin)-integer(minHeadroom) >= integer(ceiling) ==> result == 0
+// @ ensures 0 <= result && (ceiling >= 0 ==> result <= ceiling)
+// @ decreases
+func LiveExtractionCeiling(
+	ceiling, nonReclaimable, minHeadroom, safetyMargin int64,
+) /*@ (result @*/ int64 /*@ ) @*/ {
+	if ceiling <= 0 || nonReclaimable < 0 || minHeadroom < 0 || safetyMargin < 0 {
+		return 0
+	}
+	if nonReclaimable > math.MaxInt64-safetyMargin {
+		return 0
+	}
+	liveNeed := nonReclaimable + safetyMargin
+	if liveNeed <= minHeadroom {
+		return ceiling
+	}
+	extra := liveNeed - minHeadroom
+	if extra >= ceiling {
+		return 0
+	}
+	return ceiling - extra
+}

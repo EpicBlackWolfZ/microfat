@@ -27,7 +27,7 @@ if [[ "${fmt_out}" != "${expected_fmt}" ]]; then
 fi
 
 cg_out="$(z3 formal/smt/cgroup_memory.smt2)"
-expected_cg=$'sat\nunsat\nsat\nunsat\nsat\nunsat\nsat\nunsat'
+expected_cg=$'sat\nunsat\nsat\nunsat\nsat\nunsat\nsat\nunsat\nsat\nunsat'
 if [[ "${cg_out}" != "${expected_cg}" ]]; then
     printf 'Unexpected Z3 output for formal/smt/cgroup_memory.smt2:\n%s\n' "${cg_out}" >&2
     exit 1
@@ -93,4 +93,4 @@ if [[ "${v3_mut_out}" == "${expected_v3}" ]]; then
     exit 1
 fi
 
-printf 'Z3 %s verified Format v2 (4), cgroup (8), microarch DAG (5), codec bounds (5), and Format v3 (5) + mutants.\n' "${z3_ver}"
+printf 'Z3 %s verified Format v2 (4), cgroup (10), microarch DAG (5), codec bounds (5), and Format v3 (5) + mutants.\n' "${z3_ver}"

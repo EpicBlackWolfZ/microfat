@@ -76,7 +76,7 @@ func TestAutoTuneFilesystemBoundaries(t *testing.T) {
 				readLimitsFromFunc = func(cgroupRoot string) (cgroup.Limits, error) {
 					return cgroup.ReadLimitsCustom(cgroupRoot, procFile)
 				}
-				result := AutoTune(WithCgroupRoot(root))
+				result := AutoTune(WithCgroupRoot(root), WithCPUPolicy(CPUPolicyStatic))
 				assert.Empty(t, result.SkippedReason)
 				assert.Equal(t, tc.constraint, result.ConstrainingLimit)
 				assert.Equal(t, tc.wantCPU, *cpus)
@@ -117,7 +117,7 @@ func TestAutoTuneZeroMemoryPolicy(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			retainedExecutableMemoryFunc = func() (int64, error) { return 0, tc.probeErr }
 			withIsolatedEnv(t, tc.env, limits, nil, func(memory *int64, cpus, gogc *int, _ *bytes.Buffer) {
-				opts := []Option{WithDryRun(tc.dryRun)}
+				opts := []Option{WithDryRun(tc.dryRun), WithCPUPolicy(CPUPolicyStatic)}
 				if tc.batch {
 					opts = append(opts, WithProfile(ProfileBatchETL))
 				}

@@ -88,6 +88,15 @@
     {"window": 134217729, "max_window": 134217728, "overhead": 4194304, "max_decoder": 536870912, "expected": null},
     {"window": 9223372036854775807, "max_window": 9223372036854775807, "overhead": 0, "max_decoder": 9223372036854775807, "expected": null}
   ],
+  "cgroup_live_extraction_ceiling": [
+    {"ceiling": 0, "non_reclaimable": 0, "min_headroom": 67108864, "safety_margin": 8388608, "expected": 0},
+    {"ceiling": 268435456, "non_reclaimable": 16777216, "min_headroom": 67108864, "safety_margin": 8388608, "expected": 268435456},
+    {"ceiling": 268435456, "non_reclaimable": 58720256, "min_headroom": 67108864, "safety_margin": 8388608, "expected": 268435456},
+    {"ceiling": 268435456, "non_reclaimable": 58720257, "min_headroom": 67108864, "safety_margin": 8388608, "expected": 268435455},
+    {"ceiling": 419430400, "non_reclaimable": 209715200, "min_headroom": 67108864, "safety_margin": 8388608, "expected": 268435456},
+    {"ceiling": 268435456, "non_reclaimable": 327155712, "min_headroom": 67108864, "safety_margin": 8388608, "expected": 0},
+    {"ceiling": 268435456, "non_reclaimable": 9223372036854775807, "min_headroom": 67108864, "safety_margin": 1, "expected": 0}
+  ],
   "elf_filter": [
     {"name": "x86_64_bcj_rip_pos_0", "arch": "x86_64", "base_pos": 0, "input_hex": "55e810000000488d05200100000f8408000000488d00e8", "encoded_hex": "55e816000000488d052d0100000f841b000000488d00e8"},
     {"name": "x86_64_bcj_rip_pos_4096", "arch": "x86_64", "base_pos": 4096, "input_hex": "55e810000000488d05200100000f8408000000488d00e8", "encoded_hex": "55e816100000488d052d1100000f841b100000488d00e8"},

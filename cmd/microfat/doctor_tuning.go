@@ -93,7 +93,7 @@ func buildDoctorTuningPreview(
 	cpuPolicy, _ := lookup(format.EnvCPUPolicy)
 	preview := &DoctorTuningPreview{
 		Inputs: inputs, Autotune: doctorAutotuneStatus(lookup),
-		CPUPolicy: cgroup.ResolveCPUPolicy(cpuPolicy, cgroup.CPUPolicyStatic),
+		CPUPolicy: cgroup.ResolveCPUPolicy(cpuPolicy, cgroup.CPUPolicyNative),
 		Notice: "Preview only; no settings applied. Supplied heap is not measured. GOMEMLIMIT is a soft Go budget, not an RSS cap. " +
 			"No payload is selected; retained executable memory is excluded.",
 		EffectiveEnvironment: make(map[string]format.RuntimeEnvironmentValue),

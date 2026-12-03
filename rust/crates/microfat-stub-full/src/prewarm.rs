@@ -382,7 +382,7 @@ pub fn run_prewarm(
             }
             VariantRef::V3(parsed, v) => SelectedIndex::V3(parsed.into_validated(*v)),
         };
-        let (budget, dict_cow) = prepare_extraction(&selected_idx, None, src_fd, mapped);
+        let (budget, dict_cow) = prepare_extraction(&selected_idx, None, src_fd, mapped, false);
         let source = as_extraction_source(
             &selected_idx,
             &budget,

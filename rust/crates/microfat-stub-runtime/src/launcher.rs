@@ -149,16 +149,23 @@ pub fn try_prepare_extraction<'a>(
     cgroup_limits: Option<CgroupLimits>,
     exe_fd: libc::c_int,
     mapped: Option<&'a MappedFile>,
+    for_memfd: bool,
 ) -> Result<(PreparedBudget, Option<ByteCow<'a>>), &'static str> {
     match selected {
         SelectedIndex::V2(v2) => {
-            let zstd_max_win =
-                check_extraction_budget(cgroup_limits, exe_fd, mapped, &v2.selected, v2.dict)?;
+            let zstd_max_win = check_extraction_budget(
+                cgroup_limits,
+                exe_fd,
+                mapped,
+                &v2.selected,
+                v2.dict,
+                for_memfd,
+            )?;
             let dict = crate::extract::try_load_verified_dict(exe_fd, mapped, v2.dict)?;
             Ok((PreparedBudget::V2(zstd_max_win), dict))
         }
         SelectedIndex::V3(v3) => {
-            let plan = plan_v3_extraction(cgroup_limits, exe_fd, mapped, v3)?;
+            let plan = plan_v3_extraction(cgroup_limits, exe_fd, mapped, v3, for_memfd)?;
             let dict = try_load_verified_v3_dict(exe_fd, mapped, v3.dict)?;
             Ok((PreparedBudget::V3(plan), dict))
         }
@@ -170,17 +177,24 @@ pub fn prepare_extraction<'a>(
     cgroup_limits: Option<CgroupLimits>,
     exe_fd: libc::c_int,
     mapped: Option<&'a MappedFile>,
+    for_memfd: bool,
 ) -> (PreparedBudget, Option<ByteCow<'a>>) {
     match selected {
         SelectedIndex::V2(v2) => {
-            let zstd_max_win =
-                check_extraction_budget(cgroup_limits, exe_fd, mapped, &v2.selected, v2.dict)
-                    .unwrap_or_else(|msg| fatal(msg));
+            let zstd_max_win = check_extraction_budget(
+                cgroup_limits,
+                exe_fd,
+                mapped,
+                &v2.selected,
+                v2.dict,
+                for_memfd,
+            )
+            .unwrap_or_else(|msg| fatal(msg));
             let dict = load_verified_dict(exe_fd, mapped, v2.dict);
             (PreparedBudget::V2(zstd_max_win), dict)
         }
         SelectedIndex::V3(v3) => {
-            let plan = plan_v3_extraction(cgroup_limits, exe_fd, mapped, v3)
+            let plan = plan_v3_extraction(cgroup_limits, exe_fd, mapped, v3, for_memfd)
                 .unwrap_or_else(|msg| fatal(msg));
             let dict = load_verified_v3_dict(exe_fd, mapped, v3.dict);
             (PreparedBudget::V3(plan), dict)
@@ -429,7 +443,7 @@ pub unsafe fn exec_selected_binary(input: DispatchExecInput<'_>) -> ! {
                     )
                 });
                 let (budget, dict_bytes) =
-                    try_prepare_extraction(validated, cgroup_limits, exe_fd, mapped)
+                    try_prepare_extraction(validated, cgroup_limits, exe_fd, mapped, false)
                         .unwrap_or_else(|msg| {
                             fatal_stage("cache_extract", "preparing variant payload", msg, 0)
                         });
@@ -511,8 +525,10 @@ pub unsafe fn exec_selected_binary(input: DispatchExecInput<'_>) -> ! {
         }
     }
 
-    let (budget, dict_bytes) = try_prepare_extraction(validated, cgroup_limits, exe_fd, mapped)
-        .unwrap_or_else(|msg| fatal_stage("extract_memfd", "preparing variant payload", msg, 0));
+    let (budget, dict_bytes) =
+        try_prepare_extraction(validated, cgroup_limits, exe_fd, mapped, true).unwrap_or_else(
+            |msg| fatal_stage("extract_memfd", "preparing variant payload", msg, 0),
+        );
     let source = as_extraction_source(
         validated,
         &budget,
