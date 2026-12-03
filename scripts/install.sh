@@ -127,7 +127,7 @@ microfat_bootstrap() (
         cosign="${stage}/cosign"
         download "https://github.com/sigstore/cosign/releases/download/${cosign_version}/cosign-linux-${arch}" \
             "${cosign}" "${executable_limit}"
-        actual=$(digest "${cosign}")
+        actual=$(set -e; digest "${cosign}")
         [[ ${actual} == "${pin}" ]] || fail 'Cosign checksum mismatch; verifier was not executed'
         chmod 700 "${cosign}"
     else
@@ -137,7 +137,7 @@ microfat_bootstrap() (
         IFS=' ' read -r owner mode links <<< "${verifier_info}"
         [[ ${owner} == "${EUID}" || ${owner} == 0 ]] || fail 'untrusted verifier owner'
         (( (8#${mode} & 06022) == 0 && links == 1 )) || fail 'unsafe verifier permissions or hardlinks'
-        actual=$(digest "${cosign}")
+        actual=$(set -e; digest "${cosign}")
         [[ ${actual} == "${pin}" ]] || fail 'Cosign checksum mismatch; verifier was not executed'
         [[ -x ${cosign} ]] || fail 'independently supplied verifier is not executable'
     fi
@@ -164,7 +164,7 @@ microfat_bootstrap() (
     done < "${stage}/checksums.txt"
     [[ -n ${expected} ]] || fail 'installer helper is missing from signed checksums'
     download "${repository}/releases/download/v${helper_version}/${asset}" "${stage}/helper" "${executable_limit}"
-    actual=$(digest "${stage}/helper")
+    actual=$(set -e; digest "${stage}/helper")
     [[ ${actual} == "${expected}" ]] || fail 'installer helper checksum mismatch; helper was not executed'
     chmod 700 "${stage}/helper"
     local status=0
