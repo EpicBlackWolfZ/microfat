@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"runtime"
 	"strconv"
 	"strings"
 	"syscall"
@@ -33,6 +34,9 @@ const (
 	BPFOpJumpEqual                  = 0x15 // BPF_JMP | BPF_JEQ | BPF_K
 	BPFOpReturn                     = 0x06 // BPF_RET | BPF_K
 	ErrnoMask                       = 0xFFFF
+
+	// seccompFilterFlagsThreadLocal installs a seccomp BPF filter on the calling OS thread only (without TSYNC).
+	seccompFilterFlagsThreadLocal uintptr = 0
 )
 
 // Test simulation environment variables and CLI flag prefixes.
@@ -140,7 +144,7 @@ func VerifySingleInjectedFailureInvariant() error {
 	return nil
 }
 
-func installSeccompFilterWithAdapter(adapter SyscallAdapter, filter []unix.SockFilter) error {
+func installSeccompFilterWithAdapter(adapter SyscallAdapter, filter []unix.SockFilter, flags uintptr) error {
 	prctlFn := adapter.Prctl
 	if prctlFn == nil {
 		prctlFn = unix.Prctl
@@ -165,7 +169,7 @@ func installSeccompFilterWithAdapter(adapter SyscallAdapter, filter []unix.SockF
 	r1, _, errno := rawSyscallFn(
 		unix.SYS_SECCOMP,
 		uintptr(unix.SECCOMP_SET_MODE_FILTER),
-		uintptr(unix.SECCOMP_FILTER_FLAG_TSYNC),
+		flags,
 		bpfProgPtr,
 	)
 	action, err := ClassifySeccompResult(r1, errno)
@@ -203,7 +207,7 @@ func InstallStrictMemfdDenialFilterWithAdapter(adapter SyscallAdapter) error {
 		{Code: BPFOpReturn, Jt: 0, Jf: 0, K: uint32(unix.SECCOMP_RET_ERRNO | (unix.ENOSYS & ErrnoMask))},
 		{Code: BPFOpReturn, Jt: 0, Jf: 0, K: uint32(unix.SECCOMP_RET_ALLOW)},
 	}
-	return installSeccompFilterWithAdapter(adapter, filter[:])
+	return installSeccompFilterWithAdapter(adapter, filter[:], uintptr(unix.SECCOMP_FILTER_FLAG_TSYNC))
 }
 
 // InstallStrictMemfdDenialFilter installs the filter using default production syscalls.
@@ -211,7 +215,10 @@ func InstallStrictMemfdDenialFilter() error {
 	return InstallStrictMemfdDenialFilterWithAdapter(defaultSyscallAdapterFn())
 }
 
-// InstallStrictThreadDenialFilterWithAdapter installs a seccomp BPF filter denying SYS_clone and SYS_clone3 with EPERM.
+// InstallStrictThreadDenialFilterWithAdapter installs a seccomp BPF filter denying SYS_clone and SYS_clone3 with EPERM
+// on the calling OS thread only. Omitting TSYNC keeps unlocked Go runtime threads (such as templateThread) able to
+// spawn runtime threads until execve(2) replaces the process image on the caller's locked OS thread, which inherits
+// the seccomp filter across execve(2).
 func InstallStrictThreadDenialFilterWithAdapter(adapter SyscallAdapter) error {
 	filter := [BPFThreadDenialInstructionCount]unix.SockFilter{
 		{Code: BPFOpLoadSyscall, Jt: 0, Jf: 0, K: 0},
@@ -220,7 +227,7 @@ func InstallStrictThreadDenialFilterWithAdapter(adapter SyscallAdapter) error {
 		{Code: BPFOpReturn, Jt: 0, Jf: 0, K: uint32(unix.SECCOMP_RET_ALLOW)},
 		{Code: BPFOpReturn, Jt: 0, Jf: 0, K: uint32(unix.SECCOMP_RET_ERRNO | (unix.EPERM & ErrnoMask))},
 	}
-	return installSeccompFilterWithAdapter(adapter, filter[:])
+	return installSeccompFilterWithAdapter(adapter, filter[:], seccompFilterFlagsThreadLocal)
 }
 
 // InstallStrictThreadDenialFilter installs the SYS_clone/SYS_clone3 EPERM filter using default production syscalls.
@@ -395,6 +402,8 @@ func RunRunner(args []string, adapter SyscallAdapter, execFn ExecFn, stderr io.W
 	}
 
 	if blockThreads {
+		runtime.LockOSThread()
+		defer runtime.UnlockOSThread()
 		if err := InstallStrictThreadDenialFilterWithAdapter(adapter); err != nil {
 			_, _ = fmt.Fprintf(stderr, "seccomp-runner: filter installation failed: %v\n", err)
 			return ExitCodeSelfTestFailure

@@ -123,10 +123,12 @@ func TestInstallStrictMemfdDenialFilterWithAdapter(t *testing.T) {
 
 	t.Run("SeccompSuccess", func(t *testing.T) {
 		t.Parallel()
+		var gotFlags uintptr
 		adapter := seccomp.SyscallAdapter{
 			Prctl: func(_ int, _, _, _, _ uintptr) error { return nil },
-			RawSyscall: func(trap, _, _, _ uintptr) (uintptr, uintptr, syscall.Errno) {
+			RawSyscall: func(trap, _, a2, _ uintptr) (uintptr, uintptr, syscall.Errno) {
 				if trap == unix.SYS_SECCOMP {
+					gotFlags = a2
 					return 0, 0, 0
 				}
 				return 0, 0, unix.EINVAL
@@ -134,6 +136,7 @@ func TestInstallStrictMemfdDenialFilterWithAdapter(t *testing.T) {
 		}
 		err := seccomp.InstallStrictMemfdDenialFilterWithAdapter(adapter)
 		require.NoError(t, err)
+		assert.Equal(t, uintptr(unix.SECCOMP_FILTER_FLAG_TSYNC), gotFlags)
 	})
 
 	t.Run("SeccompPositiveTIDThreadError", func(t *testing.T) {
@@ -635,6 +638,24 @@ func TestInstallStrictThreadDenialFilterAndRunnerMode(t *testing.T) {
 				assert.Contains(t, err.Error(), tc.wantErr)
 			})
 		}
+	})
+
+	t.Run("ThreadLocalFlagsOmitTSYNC", func(t *testing.T) {
+		t.Parallel()
+		gotFlags := ^uintptr(0)
+		var gotTrap uintptr
+		adapter := seccomp.SyscallAdapter{
+			Prctl: func(_ int, _, _, _, _ uintptr) error { return nil },
+			RawSyscall: func(trap, _, a2, _ uintptr) (uintptr, uintptr, syscall.Errno) {
+				gotTrap = trap
+				gotFlags = a2
+				return 0, 0, 0
+			},
+		}
+		err := seccomp.InstallStrictThreadDenialFilterWithAdapter(adapter)
+		require.NoError(t, err)
+		assert.Equal(t, uintptr(unix.SYS_SECCOMP), gotTrap)
+		assert.Equal(t, uintptr(0), gotFlags)
 	})
 
 	t.Run("DefaultWrapperFailureWithoutNoNewPrivsProbe", func(t *testing.T) {

@@ -19,6 +19,7 @@ const (
 	runnerExitCodeSelfTestFailure = 99
 	runnerExitCodeMemfdDenied     = 42
 	testSimulatedTID              = 1337
+	blockThreadsStressRuns        = 10
 )
 
 func TestClassifySeccompResult(t *testing.T) {
@@ -236,5 +237,20 @@ func main() {
 		assert.Equal(t, runnerExitCodeSelfTestFailure, exitErr.ExitCode())
 		assert.Contains(t, string(runOut), "prctl seccomp fallback failed on thread 42")
 		assert.NoFileExists(t, markerFile)
+	})
+
+	t.Run("BlockThreadsExecutesSingleThreadedAndDeniesClone", func(t *testing.T) {
+		for i := range blockThreadsStressRuns {
+			cmd := exec.Command(runnerBin, seccomp.FlagBlockThreads, "/bin/true")
+			runOut, err := cmd.CombinedOutput()
+			require.NoError(t, err, "iteration %d failed: %s", i, string(runOut))
+		}
+
+		cmd := exec.Command(runnerBin, seccomp.FlagBlockThreads, "/bin/sh", "-c",
+			"printf 'BEFORE_FORK\\n' >&2; /bin/true; /bin/true")
+		runOut, err := cmd.CombinedOutput()
+		require.Error(t, err, "expected shell subprocess fork to fail under thread denial: %s", string(runOut))
+		assert.Contains(t, string(runOut), "BEFORE_FORK")
+		assert.NotContains(t, string(runOut), "fatal error: newosproc")
 	})
 }
