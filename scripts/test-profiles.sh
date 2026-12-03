@@ -30,7 +30,7 @@ run_tests() {
 }
 if [[ "${1:-test}" == coverage || "${1:-test}" == coverage-unit ]]; then
     "${GO}" test ./internal/coveragegate ./internal/cmd/coverage
-    run_tests default -race -covermode=atomic -coverprofile="${TEST_ARTIFACT_DIR}/default.out" \
+    run_tests default -race -timeout="${GO_TEST_TIMEOUT:-15m}" -covermode=atomic -coverprofile="${TEST_ARTIFACT_DIR}/default.out" \
         -coverpkg=.,./cmd/...,./internal/...,./runtimeinit/...,./runtimeinfo/...,./benchmarks/... "${test_packages[@]}"
     "${GO}" run ./internal/cmd/coverage "${COVERAGE_FILE}" "${TEST_ARTIFACT_DIR}/default.out"
 else
