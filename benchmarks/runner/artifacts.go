@@ -232,6 +232,10 @@ func rustTargetTriple(goarch string) string {
 	return "x86_64-unknown-linux-musl"
 }
 
+func rustTargetDir(output string) string {
+	return filepath.Join(filepath.Dir(output), filepath.Base(output)+"-cargo-target")
+}
+
 func compileRustStub(ctx context.Context, opts RunOptions, output, profile string) error {
 	target := rustTargetTriple(runtime.GOARCH)
 	crate := "microfat-stub-full"
@@ -242,13 +246,19 @@ func compileRustStub(ctx context.Context, opts RunOptions, output, profile strin
 	if cargoPath == "" {
 		cargoPath = "cargo"
 	}
-	targetDir := filepath.Join(filepath.Dir(output), "cargo-target")
-	args := []string{"build", "--release", "--locked", "--target", target, "--target-dir", targetDir, "-p", crate}
+	rustDir := filepath.Join(opts.Repository, "rust")
+	targetDir := rustTargetDir(output)
+	args := []string{
+		"build", "--release", "--locked",
+		"--manifest-path", filepath.Join(rustDir, "Cargo.toml"),
+		"--target", target,
+		"--target-dir", targetDir,
+		"-p", crate,
+	}
 	env := cleanEnvironment()
 	if rustVer := microfat.ToolPin("RUST_VERSION"); rustVer != "" {
 		env = append(env, "RUSTUP_TOOLCHAIN="+rustVer)
 	}
-	rustDir := filepath.Join(opts.Repository, "rust")
 	if _, stderr, err := process.Run(ctx, process.Spec{Path: cargoPath, Args: args, Dir: rustDir, Env: env}); err != nil {
 		return fmt.Errorf("building %s: %w: %s", crate, err, stderr)
 	}

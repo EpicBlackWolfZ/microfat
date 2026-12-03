@@ -150,43 +150,50 @@
 (declare-const lvUsed (_ BitVec 64))
 (declare-const lvHead (_ BitVec 64))
 (declare-const lvMargin (_ BitVec 64))
+(declare-const lvOk Bool)
+(declare-const lvNeed (_ BitVec 64))
+(declare-const lvExtra (_ BitVec 64))
+(declare-const lvRes (_ BitVec 64))
 
-(define-fun lv_inputs_ok () Bool
+(define-fun lv_def () Bool
   (and
-    (bvsgt lvCeil ZERO64)
-    (bvsge lvUsed ZERO64)
-    (bvsge lvHead ZERO64)
-    (bvsge lvMargin ZERO64)
-    (bvsle lvUsed (bvsub MAX_INT64 lvMargin))))
-
-(define-fun lv_need () (_ BitVec 64) (bvadd lvUsed lvMargin))
-(define-fun lv_extra () (_ BitVec 64) (bvsub lv_need lvHead))
-(define-fun lv_res () (_ BitVec 64)
-  (ite (not lv_inputs_ok) ZERO64
-    (ite (bvsle lv_need lvHead) lvCeil
-      (ite (bvsge lv_extra lvCeil) ZERO64 (bvsub lvCeil lv_extra)))))
+    (= lvOk
+      (and
+        (bvsgt lvCeil ZERO64)
+        (bvsge lvUsed ZERO64)
+        (bvsge lvHead ZERO64)
+        (bvsge lvMargin ZERO64)
+        (bvsle lvUsed (bvsub MAX_INT64 lvMargin))))
+    (= lvNeed (bvadd lvUsed lvMargin))
+    (= lvExtra (bvsub lvNeed lvHead))
+    (= lvRes
+      (ite (not lvOk) ZERO64
+        (ite (bvsle lvNeed lvHead) lvCeil
+          (ite (bvsge lvExtra lvCeil) ZERO64 (bvsub lvCeil lvExtra)))))))
 
 (push 1)
-(assert lv_inputs_ok)
-(assert (bvsgt lv_need lvHead))
-(assert (bvslt lv_extra lvCeil))
+(assert lv_def)
+(assert lvOk)
+(assert (bvsgt lvNeed lvHead))
+(assert (bvslt lvExtra lvCeil))
 (check-sat)
 (pop 1)
 
 (push 1)
+(assert lv_def)
 (define-fun lv_need65 () (_ BitVec 65)
   (bvadd ((_ zero_extend 1) lvUsed) ((_ zero_extend 1) lvMargin)))
 (assert (not (and
-  (bvsge lv_res ZERO64)
-  (=> (bvsge lvCeil ZERO64) (bvsle lv_res lvCeil))
-  (=> (not lv_inputs_ok) (= lv_res ZERO64))
-  (=> (and lv_inputs_ok (bvsle lv_need lvHead)) (= lv_res lvCeil))
-  (=> (and lv_inputs_ok (bvsgt lv_need lvHead))
+  (bvsge lvRes ZERO64)
+  (=> (bvsge lvCeil ZERO64) (bvsle lvRes lvCeil))
+  (=> (not lvOk) (= lvRes ZERO64))
+  (=> (and lvOk (bvsle lvNeed lvHead)) (= lvRes lvCeil))
+  (=> (and lvOk (bvsgt lvNeed lvHead))
       (and
-        (bvsge lv_need ZERO64)
-        (bvsge lv_extra ZERO64)
-        (= ((_ zero_extend 1) lv_need) lv_need65)
-        (=> (bvsge lv_extra lvCeil) (= lv_res ZERO64))
-        (=> (bvslt lv_extra lvCeil) (= (bvadd lv_res lv_extra) lvCeil)))))))
+        (bvsge lvNeed ZERO64)
+        (bvsge lvExtra ZERO64)
+        (= ((_ zero_extend 1) lvNeed) lv_need65)
+        (=> (bvsge lvExtra lvCeil) (= lvRes ZERO64))
+        (=> (bvslt lvExtra lvCeil) (= (bvadd lvRes lvExtra) lvCeil)))))))
 (check-sat)
 (pop 1)

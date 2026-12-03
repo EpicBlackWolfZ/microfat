@@ -149,6 +149,9 @@ func TestRustTargetTriple(t *testing.T) {
 	t.Parallel()
 	require.Equal(t, "x86_64-unknown-linux-musl", rustTargetTriple("amd64"))
 	require.Equal(t, "aarch64-unknown-linux-musl", rustTargetTriple("arm64"))
+	require.NotEqual(t, rustTargetDir("/tmp/work/stub"), rustTargetDir("/tmp/work/base-stub"))
+	require.Equal(t, filepath.Join("/tmp/work", "stub-cargo-target"), rustTargetDir("/tmp/work/stub"))
+	require.Equal(t, filepath.Join("/tmp/work", "base-stub-cargo-target"), rustTargetDir("/tmp/work/base-stub"))
 }
 
 func TestCompileStubLegacyAndRustEdges(t *testing.T) {
