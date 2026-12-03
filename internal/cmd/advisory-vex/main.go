@@ -5,6 +5,7 @@ import (
 	"cmp"
 	"crypto/sha256"
 	"encoding/hex"
+	"errors"
 	"flag"
 	"fmt"
 	"io"
@@ -84,19 +85,10 @@ func writeAtomic(path string, data []byte) error {
 	defer func() {
 		_ = os.Remove(file.Name()) // #nosec G703 -- removes only owned temporary file.
 	}()
-	if _, err := file.Write(data); err != nil {
-		_ = file.Close()
-		return err
-	}
-	if err := file.Sync(); err != nil {
-		_ = file.Close()
-		return err
-	}
-	if err := file.Close(); err != nil {
-		return err
-	}
+	_, writeErr := file.Write(data)
 	// #nosec G703 -- sets permissions only on owned temporary file before atomic rename.
-	if err := os.Chmod(file.Name(), fileMode); err != nil {
+	chmodErr := os.Chmod(file.Name(), fileMode)
+	if err := errors.Join(writeErr, chmodErr, file.Close()); err != nil {
 		return err
 	}
 	return os.Rename(file.Name(), path) // #nosec G703 -- atomic replacement of requested output file.

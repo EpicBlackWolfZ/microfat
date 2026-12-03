@@ -182,3 +182,24 @@ func TestSPDXCreatorIntegrity(t *testing.T) {
 		})
 	}
 }
+
+func TestCompareConversionMetadataLosses(t *testing.T) {
+	t.Parallel()
+	cat := validTR03183Catalog(t)
+	rawSPDX, err := EmitSPDX(cat)
+	require.NoError(t, err)
+	graph, err := ReadSPDX(rawSPDX)
+	require.NoError(t, err)
+	require.NoError(t, compareConversion(cat, graph))
+
+	for _, propName := range []string{"metadataTools", "metadataSupplier", "metadataAuthors"} {
+		t.Run(propName, func(t *testing.T) {
+			t.Parallel()
+			v := jsonObject(t, rawSPDX)
+			replaceExtension(t, nodeOfType(t, v, "SpdxDocument"), propName, "null")
+			mutGraph, readErr := ReadSPDX(jsonBytes(t, v))
+			require.NoError(t, readErr)
+			require.ErrorContains(t, compareConversion(cat, mutGraph), "SPDX lost "+propName)
+		})
+	}
+}

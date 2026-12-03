@@ -300,17 +300,70 @@ func TestGenerateAndDeterministicMarshal(t *testing.T) {
 	assert.Equal(t, StatusAffected, parsed.Statements[2].Status)
 	assert.Contains(t, parsed.Statements[2].ActionStatement, "Upgrade to >=0.1.3")
 
-	// Non-release scan with empty baseline and standalone finding works with package PURL fallback.
+	// Non-release scan with empty baseline and standalone finding works with package PURL fallback
+	// and handles Solution without Package name + baseline without subcomponents.
 	noProducts, err := Generate(GenerateOptions{
-		Findings: []Finding{{
-			ID:         "RUSTSEC-2026-0001",
-			Source:     SourceCargoAudit,
-			PackageURL: "pkg:cargo/foo@0.1.0",
-			Solution:   "Upgrade to 0.2.0",
-		}},
+		BaselineData: func() []byte {
+			d := validSampleDoc()
+			d.Statements = []Statement{
+				{
+					ID: DefaultIDPrefix + "sample#GO-2026-0002",
+					Vulnerability: Vulnerability{
+						Name:    "GO-2026-0002",
+						Aliases: []string{"CVE-2026-0002"},
+					},
+					Products: []Component{{
+						ID: "https://example.org/prod",
+						Subcomponents: []Subcomponent{{
+							ID:          "https://example.org/sub",
+							Identifiers: &Identifiers{PURL: "pkg:generic/other@1"},
+							Hashes:      map[string]string{"sha-256": strings.Repeat("e", 64)},
+						}},
+					}},
+					Status: StatusUnderInvestigation,
+				},
+				{
+					ID: DefaultIDPrefix + "sample#GO-2026-0003",
+					Vulnerability: Vulnerability{
+						Name:    "GO-2026-0003",
+						Aliases: []string{"CVE-2026-0003"},
+					},
+					Products: []Component{{
+						Identifiers: &Identifiers{PURL: "pkg:generic/app@1"},
+					}},
+					Status:          StatusNotAffected,
+					Justification:   JustificationComponentNotPresent,
+					ImpactStatement: "Absent.",
+				},
+			}
+			raw, marshalErr := MarshalDocument(d)
+			require.NoError(t, marshalErr)
+			return raw
+		}(),
+		Findings: []Finding{
+			{
+				ID:         "RUSTSEC-2026-0001",
+				Source:     SourceCargoAudit,
+				PackageURL: "pkg:cargo/foo@0.1.0",
+				Solution:   "Upgrade to 0.2.0",
+			},
+			{
+				// Covered by GO-2026-0003 baseline (matches alias -> alias, no subcomponents).
+				ID:      "GHSA-0000-0000-0003",
+				Source:  SourceGovulncheck,
+				Aliases: []string{"CVE-2026-0003"},
+			},
+			{
+				// Not covered by GO-2026-0002 because baseline status is under_investigation.
+				ID:         "GO-2026-0002",
+				Source:     SourceGovulncheck,
+				PackageURL: "pkg:generic/other@1",
+			},
+		},
 	})
 	require.NoError(t, err)
 	assert.Equal(t, DefaultIDPrefix+"advisory-scan", noProducts.ID)
+	assert.GreaterOrEqual(t, len(noProducts.Statements), 4)
 
 	_, err = Generate(GenerateOptions{})
 	require.ErrorContains(t, err, "zero statements")

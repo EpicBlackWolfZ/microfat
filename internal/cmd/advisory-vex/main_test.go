@@ -26,7 +26,12 @@ func TestGenerateAndVerifyEndToEnd(t *testing.T) {
 	reportDir := filepath.Join(work, "reports")
 	require.NoError(t, os.MkdirAll(filepath.Join(reportDir, "subdir"), 0o755))
 	require.NoError(t, os.WriteFile(filepath.Join(reportDir, "notes.txt"), []byte("ignored"), 0o644))
-	require.NoError(t, os.WriteFile(filepath.Join(reportDir, "root.log"), []byte("No vulnerabilities found.\n"), 0o644))
+	require.NoError(t, os.WriteFile(filepath.Join(reportDir, "root.log"), []byte(strings.Join([]string{
+		"Vulnerability #1: GO-2026-9001",
+		"    Demo Go finding",
+		"  Found in: example.com/demo@v1.0.0",
+		"  Fixed in: example.com/demo@v1.0.1",
+	}, "\n")), 0o644))
 	require.NoError(t, os.WriteFile(filepath.Join(reportDir, "rust-source.log"), []byte(strings.Join([]string{
 		"Crate:   examplecrate",
 		"Version: 0.2.0",
@@ -73,10 +78,11 @@ func TestGenerateAndVerifyEndToEnd(t *testing.T) {
 	require.NoError(t, err)
 	doc, err := vex.ReadDocument(data)
 	require.NoError(t, err)
-	require.Len(t, doc.Statements, 2)
+	require.Len(t, doc.Statements, 3)
 	assert.Equal(t, "GO-2026-6865", doc.Statements[0].Vulnerability.Name)
-	assert.Equal(t, "RUSTSEC-2026-1234", doc.Statements[1].Vulnerability.Name)
-	assert.Equal(t, vex.StatusAffected, doc.Statements[1].Status)
+	assert.Equal(t, "GO-2026-9001", doc.Statements[1].Vulnerability.Name)
+	assert.Equal(t, "RUSTSEC-2026-1234", doc.Statements[2].Vulnerability.Name)
+	assert.Equal(t, vex.StatusAffected, doc.Statements[2].Status)
 	assert.Len(t, doc.Statements[0].Products, 5)
 
 	// Re-run with empty SOURCE_DATE_EPOCH -> fails clearly.
