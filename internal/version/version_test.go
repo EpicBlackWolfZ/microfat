@@ -16,7 +16,7 @@ func TestInfo(t *testing.T) {
 	Commit = "abcdef0"
 	Date = "2026-08-20T12:00:00Z"
 	BuiltBy = "test-runner"
-	Vendor = "EpicBlackWolfZ"
+	Vendor = "nodewright"
 
 	info := Info()
 	if !strings.Contains(info, "Version: 1.2.3") {

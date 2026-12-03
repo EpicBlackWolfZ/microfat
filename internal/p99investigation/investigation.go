@@ -11,11 +11,11 @@ import (
 	"reflect"
 	"strings"
 
-	"github.com/EpicBlackWolfZ/microfat/benchmarks/compare"
-	"github.com/EpicBlackWolfZ/microfat/benchmarks/process"
-	"github.com/EpicBlackWolfZ/microfat/benchmarks/runner"
-	"github.com/EpicBlackWolfZ/microfat/benchmarks/schema"
-	"github.com/EpicBlackWolfZ/microfat/benchmarks/system"
+	"github.com/nodewright/microfat/benchmarks/compare"
+	"github.com/nodewright/microfat/benchmarks/process"
+	"github.com/nodewright/microfat/benchmarks/runner"
+	"github.com/nodewright/microfat/benchmarks/schema"
+	"github.com/nodewright/microfat/benchmarks/system"
 )
 
 const (

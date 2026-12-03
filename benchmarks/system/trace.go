@@ -1,6 +1,6 @@
 package system
 
-import "github.com/EpicBlackWolfZ/microfat/benchmarks/schema"
+import "github.com/nodewright/microfat/benchmarks/schema"
 
 type ExecEvent struct {
 	ElapsedNS    int64  `json:"elapsed_ns"`

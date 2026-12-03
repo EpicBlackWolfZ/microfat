@@ -53,4 +53,4 @@ Task before packaging. Missing tooling, failure, or timeout fails the gate.
 Review changes to the contracts, trusted assumptions, or tool pin explicitly.
 The proof integration can be reverted separately from the Go refactor, but
 doing so requires review and no longer meets the v0.4.1 verification criterion
-in [#478](https://github.com/EpicBlackWolfZ/microfat/issues/478).
+in [#478](https://github.com/nodewright/microfat/issues/478).

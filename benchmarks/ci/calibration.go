@@ -7,8 +7,8 @@ import (
 	"slices"
 	"strconv"
 
-	"github.com/EpicBlackWolfZ/microfat/benchmarks/compare"
-	"github.com/EpicBlackWolfZ/microfat/benchmarks/schema"
+	"github.com/nodewright/microfat/benchmarks/compare"
+	"github.com/nodewright/microfat/benchmarks/schema"
 )
 
 const TrainingRuns = 20

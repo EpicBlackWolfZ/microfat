@@ -9,7 +9,7 @@ import (
 	"os/exec"
 	"time"
 
-	"github.com/EpicBlackWolfZ/microfat/internal/kernelsetup"
+	"github.com/nodewright/microfat/internal/kernelsetup"
 )
 
 func verifySignature(file string) ([]byte, error) {

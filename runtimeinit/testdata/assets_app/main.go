@@ -5,7 +5,7 @@ import (
 	"os"
 	"path/filepath"
 
-	"github.com/EpicBlackWolfZ/microfat/runtimeinit"
+	"github.com/nodewright/microfat/runtimeinit"
 )
 
 func main() {

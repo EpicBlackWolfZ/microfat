@@ -16,29 +16,31 @@ import (
 	"strings"
 	"time"
 
-	"github.com/EpicBlackWolfZ/microfat/internal/inputfile"
-	"github.com/EpicBlackWolfZ/microfat/internal/install"
-	"github.com/EpicBlackWolfZ/microfat/internal/releasechecksums"
-	"github.com/EpicBlackWolfZ/microfat/internal/tlsclient"
+	"github.com/nodewright/microfat/internal/inputfile"
+	"github.com/nodewright/microfat/internal/install"
+	"github.com/nodewright/microfat/internal/releasechecksums"
+	"github.com/nodewright/microfat/internal/tlsclient"
 )
 
 const (
-	Repository                = "EpicBlackWolfZ/microfat"
-	Issuer                    = "https://token.actions.githubusercontent.com"
-	apiHost                   = "api.github.com"
-	githubHost                = "github.com"
-	apiURL                    = "https://" + apiHost + "/repos/" + Repository + "/releases/latest"
-	apiTagURL                 = "https://" + apiHost + "/repos/" + Repository + "/releases/tags/v"
-	latestReleaseURL          = "https://" + githubHost + "/" + Repository + "/releases/latest"
-	latestTagPathPrefix       = "/" + Repository + "/releases/tag/v"
-	downloadURL               = "https://" + githubHost + "/" + Repository + "/releases/download/v"
-	maxDownloadBytes    int64 = 256 * 1024 * 1024
-	maxMetadataBytes    int64 = 1024 * 1024
-	requestTimeout            = 2 * time.Minute
-	maxRedirects              = 5
-	maxVersionLength          = 64
-	privateMode               = 0o700
-	fileMode                  = 0o600
+	Repository                   = "nodewright/microfat"
+	LegacyRepository             = "EpicBlackWolfZ/microfat"
+	namespaceRenameVersion       = "0.5.0"
+	Issuer                       = "https://token.actions.githubusercontent.com"
+	apiHost                      = "api.github.com"
+	githubHost                   = "github.com"
+	apiURL                       = "https://" + apiHost + "/repos/" + Repository + "/releases/latest"
+	apiTagURL                    = "https://" + apiHost + "/repos/" + Repository + "/releases/tags/v"
+	latestReleaseURL             = "https://" + githubHost + "/" + Repository + "/releases/latest"
+	latestTagPathPrefix          = "/" + Repository + "/releases/tag/v"
+	downloadURL                  = "https://" + githubHost + "/" + Repository + "/releases/download/v"
+	maxDownloadBytes       int64 = 256 * 1024 * 1024
+	maxMetadataBytes       int64 = 1024 * 1024
+	requestTimeout               = 2 * time.Minute
+	maxRedirects                 = 5
+	maxVersionLength             = 64
+	privateMode                  = 0o700
+	fileMode                     = 0o600
 )
 
 var versionSyntax = regexp.MustCompile(`^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$`)
@@ -71,8 +73,21 @@ func CompareVersions(a, b string) int {
 	return len(left) - len(right)
 }
 
+// RepositoryForVersion returns the GitHub owner/repository that signed version.
+// Releases prior to 0.5.0 were published and signed under EpicBlackWolfZ/microfat.
+func RepositoryForVersion(version string) string {
+	base := strings.TrimPrefix(strings.TrimSpace(version), "v")
+	if i := strings.IndexAny(base, "-+"); i >= 0 {
+		base = base[:i]
+	}
+	if base != "" && CompareVersions(base, namespaceRenameVersion) < 0 {
+		return LegacyRepository
+	}
+	return Repository
+}
+
 func Identity(version string) string {
-	return "https://github.com/" + Repository + "/.github/workflows/release.yml@refs/tags/v" + version
+	return "https://github.com/" + RepositoryForVersion(version) + "/.github/workflows/release.yml@refs/tags/v" + version
 }
 
 type Client struct {

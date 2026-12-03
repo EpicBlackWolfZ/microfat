@@ -12,8 +12,8 @@ import (
 	"slices"
 	"strconv"
 
-	"github.com/EpicBlackWolfZ/microfat/internal/microarch"
-	"github.com/EpicBlackWolfZ/microfat/internal/releasecheck"
+	"github.com/nodewright/microfat/internal/microarch"
+	"github.com/nodewright/microfat/internal/releasecheck"
 )
 
 const (

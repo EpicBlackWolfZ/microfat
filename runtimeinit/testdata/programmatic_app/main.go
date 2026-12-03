@@ -3,7 +3,7 @@ package main
 import (
 	"fmt"
 
-	_ "github.com/EpicBlackWolfZ/microfat/runtimeinit"
+	_ "github.com/nodewright/microfat/runtimeinit"
 )
 
 func main() {

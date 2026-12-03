@@ -20,16 +20,16 @@ const (
 	MaxDocumentBytes = 8 * 1024 * 1024
 
 	// DefaultAuthor identifies the project maintainer in generated VEX documents.
-	DefaultAuthor = "EpicBlackWolfZ"
+	DefaultAuthor = "nodewright"
 
 	// DefaultRole records the maintainer role in generated VEX metadata.
 	DefaultRole = "Project Maintainer & Security Contact"
 
 	// DefaultTooling identifies the generator project URI.
-	DefaultTooling = "https://github.com/EpicBlackWolfZ/microfat"
+	DefaultTooling = "https://github.com/nodewright/microfat"
 
 	// DefaultIDPrefix namespaces generated OpenVEX document and statement IRIs.
-	DefaultIDPrefix = "https://github.com/EpicBlackWolfZ/microfat/security/vex/"
+	DefaultIDPrefix = "https://github.com/nodewright/microfat/security/vex/"
 
 	openVEXSchemaID = "https://github.com/openvex/spec/openvex_json_schema_0.2.0.json"
 )

@@ -5,7 +5,7 @@ package main
 import (
 	"testing"
 
-	"github.com/EpicBlackWolfZ/microfat/benchmarks/schema"
+	"github.com/nodewright/microfat/benchmarks/schema"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )

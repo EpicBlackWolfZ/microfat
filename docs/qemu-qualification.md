@@ -5,7 +5,7 @@ user-mode emulation has an additional interpreter contract: successful execution
 of an ordinary ARM64 pathname does not establish that descriptor-backed dispatch
 works under the same binfmt registration.
 
-Issue [#231](https://github.com/EpicBlackWolfZ/microfat/issues/231) records this
+Issue [#231](https://github.com/nodewright/microfat/issues/231) records this
 distinction for QEMU 10.2.2 on Linux 7.2.6 with an enabled `F`-only registration.
 The source-built qualification reproduces that configuration in private namespaces;
 its evidence records the exact kernel, emulator version and executable digest used.

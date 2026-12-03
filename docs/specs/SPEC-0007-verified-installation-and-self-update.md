@@ -4,7 +4,7 @@
 - **Status**: Normative
 - **Date**: 2026-11-28
 - **Related ADRs**: [`ADR-0008`](../adr/ADR-0008-verified-generation-installer-updater-and-homebrew-trust.md), [`ADR-0009`](../adr/ADR-0009-release-supply-chain-trust-cosign-and-modern-sboms.md)
-- **Related Issues**: [#203](https://github.com/EpicBlackWolfZ/microfat/issues/203), [#204](https://github.com/EpicBlackWolfZ/microfat/issues/204), [#205](https://github.com/EpicBlackWolfZ/microfat/issues/205), [#527](https://github.com/EpicBlackWolfZ/microfat/issues/527), [#528](https://github.com/EpicBlackWolfZ/microfat/issues/528), [#544](https://github.com/EpicBlackWolfZ/microfat/issues/544)
+- **Related Issues**: [#203](https://github.com/nodewright/microfat/issues/203), [#204](https://github.com/nodewright/microfat/issues/204), [#205](https://github.com/nodewright/microfat/issues/205), [#527](https://github.com/nodewright/microfat/issues/527), [#528](https://github.com/nodewright/microfat/issues/528), [#544](https://github.com/nodewright/microfat/issues/544)
 - **Verified By**: [`internal/install`](../../internal/install/transaction_test.go), [`internal/update`](../../internal/update/update_test.go), [`internal/tlsclient`](../../internal/tlsclient/transport_test.go), [`tests/e2e/managed_generation_test.go`](../../tests/e2e/managed_generation_test.go), `LAW-INSTALL-01`, `LAW-LEAN-06`
 
 The key words "MUST", "MUST NOT", "REQUIRED", "SHALL", "SHALL NOT", "SHOULD", "SHOULD NOT", "RECOMMENDED", "MAY", and "OPTIONAL" in this document are to be interpreted as described in RFC 2119.

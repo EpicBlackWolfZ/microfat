@@ -1,6 +1,6 @@
 # Runtime metadata observability recipes
 
-These applications use the supported `github.com/EpicBlackWolfZ/microfat/runtimeinfo`
+These applications use the supported `github.com/nodewright/microfat/runtimeinfo`
 accessor. Each is a separate module that uses the root module's Go version,
 with a local `replace` pointing three directories up to this checkout.
 Their pinned observability SDKs do not become dependencies of the core accessor

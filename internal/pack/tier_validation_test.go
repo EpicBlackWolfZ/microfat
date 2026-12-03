@@ -12,8 +12,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/EpicBlackWolfZ/microfat/internal/codec"
-	"github.com/EpicBlackWolfZ/microfat/internal/microarch"
+	"github.com/nodewright/microfat/internal/codec"
+	"github.com/nodewright/microfat/internal/microarch"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )

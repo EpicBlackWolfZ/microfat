@@ -6,9 +6,9 @@ import (
 	"math"
 	"slices"
 
-	benchmarkanalysis "github.com/EpicBlackWolfZ/microfat/benchmarks/analysis"
-	"github.com/EpicBlackWolfZ/microfat/benchmarks/compare"
-	"github.com/EpicBlackWolfZ/microfat/benchmarks/schema"
+	benchmarkanalysis "github.com/nodewright/microfat/benchmarks/analysis"
+	"github.com/nodewright/microfat/benchmarks/compare"
+	"github.com/nodewright/microfat/benchmarks/schema"
 )
 
 const (

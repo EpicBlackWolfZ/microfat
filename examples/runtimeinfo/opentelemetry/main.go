@@ -10,7 +10,7 @@ import (
 	"math"
 	"time"
 
-	"github.com/EpicBlackWolfZ/microfat/runtimeinfo"
+	"github.com/nodewright/microfat/runtimeinfo"
 	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/exporters/stdout/stdoutmetric"
 	"go.opentelemetry.io/otel/metric"

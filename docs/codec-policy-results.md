@@ -2,7 +2,7 @@
 
 Retain the existing deterministic `latency`, `balanced` and `size` policies.
 This is the bounded evaluation/disposition for
-[#42](https://github.com/EpicBlackWolfZ/microfat/issues/42). No replacement
+[#42](https://github.com/nodewright/microfat/issues/42). No replacement
 threshold, predictor, automatic dictionary search or new decoder is justified
 by this collection. Explicit overrides and forced-dictionary semantics remain
 unchanged. Retention does not establish that the defaults are optimal.
@@ -251,7 +251,7 @@ Required codec-specific peak-memory acceptance remains inconclusive for
 maintainer disposition; collection pass flags do not complete that acceptance.
 General memfd self-reexecution also remains explicitly unresolved.
 It does not establish a universal no-regression result, resolve
-[#230](https://github.com/EpicBlackWolfZ/microfat/issues/230), or authorize merge
+[#230](https://github.com/nodewright/microfat/issues/230), or authorize merge
 or release. Issue #42 stays open until the deliverable is reviewed and merged.
 
 ## Retained evidence and reproduction

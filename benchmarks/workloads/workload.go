@@ -6,7 +6,7 @@ import (
 	"context"
 	"time"
 
-	"github.com/EpicBlackWolfZ/microfat/benchmarks/schema"
+	"github.com/nodewright/microfat/benchmarks/schema"
 )
 
 // Execution modes.

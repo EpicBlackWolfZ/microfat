@@ -36,7 +36,7 @@ container_probe() {
         --connect-timeout 15 --max-time 180 --max-filesize 1048576 \
         --dump-header "${evidence}/bootstrap.headers" --write-out '%{url_effective}\n' \
         --output "${bootstrap}" \
-        "https://raw.githubusercontent.com/EpicBlackWolfZ/microfat/${tag}/scripts/install.sh" > "${evidence}/bootstrap.url"
+        "https://raw.githubusercontent.com/nodewright/microfat/${tag}/scripts/install.sh" > "${evidence}/bootstrap.url"
     actual=$(sha256sum < "${bootstrap}")
     read -r expected < /qualification-input/bootstrap.sha256
     [[ ${actual%% *} == "${expected}" ]] || fail 'public bootstrap differs from reviewed tagged source; it was not executed'
@@ -73,7 +73,7 @@ container_probe() {
     # An independently hash-checked public native helper is a baseline ELF payload for packing.
     curl --fail --silent --show-error --location --max-redirs 5 --proto '=https' --proto-redir '=https' --tlsv1.3 \
         --connect-timeout 15 --max-time 180 --max-filesize 268435456 --output "${helper}" \
-        "https://github.com/EpicBlackWolfZ/microfat/releases/download/${tag}/microfat-install_${version}_linux_${arch}"
+        "https://github.com/nodewright/microfat/releases/download/${tag}/microfat-install_${version}_linux_${arch}"
     actual=$(sha256sum < "${helper}")
     read -r expected < /qualification-input/helper.sha256
     [[ ${actual%% *} == "${expected}" ]] || fail 'public helper digest mismatch; it was not executed'

@@ -10,9 +10,9 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/EpicBlackWolfZ/microfat/internal/codec"
-	"github.com/EpicBlackWolfZ/microfat/internal/format"
-	"github.com/EpicBlackWolfZ/microfat/internal/pack"
+	"github.com/nodewright/microfat/internal/codec"
+	"github.com/nodewright/microfat/internal/format"
+	"github.com/nodewright/microfat/internal/pack"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )

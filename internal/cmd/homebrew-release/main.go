@@ -12,7 +12,7 @@ import (
 	"os/signal"
 	"syscall"
 
-	"github.com/EpicBlackWolfZ/microfat/internal/homebrew"
+	"github.com/nodewright/microfat/internal/homebrew"
 )
 
 type service struct {

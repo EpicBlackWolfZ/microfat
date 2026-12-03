@@ -11,9 +11,9 @@ import (
 	"time"
 
 	cdx "github.com/CycloneDX/cyclonedx-go"
-	"github.com/EpicBlackWolfZ/microfat/internal/format"
-	"github.com/EpicBlackWolfZ/microfat/internal/releasecheck"
-	"github.com/EpicBlackWolfZ/microfat/internal/sbom"
+	"github.com/nodewright/microfat/internal/format"
+	"github.com/nodewright/microfat/internal/releasecheck"
+	"github.com/nodewright/microfat/internal/sbom"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )

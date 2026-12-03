@@ -6,7 +6,7 @@ import (
 	"io"
 	"time"
 
-	"github.com/EpicBlackWolfZ/microfat/benchmarks/process"
+	"github.com/nodewright/microfat/benchmarks/process"
 )
 
 // RunProcess uses the benchmark process owner for bounded output and group cleanup.

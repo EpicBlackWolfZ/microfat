@@ -2,14 +2,14 @@
 
 ## Homebrew (Linux amd64 and arm64)
 
-The official shared repository is [EpicBlackWolfZ/homebrew-tap](https://github.com/EpicBlackWolfZ/homebrew-tap),
-which Homebrew addresses as `EpicBlackWolfZ/tap`.
+The official shared repository is [nodewright/homebrew-tap](https://github.com/nodewright/homebrew-tap),
+which Homebrew addresses as `nodewright/tap`.
 The authenticated v0.4.1 recipe and documented public install command passed on native amd64 and arm64.
 The [release acceptance record](releases/v0.4.1.md#release-acceptance) identifies the exact recipe and
 public checks. Install, upgrade, reinstall or remove the cask with:
 
 ```bash
-brew install --cask EpicBlackWolfZ/tap/microfat
+brew install --cask nodewright/tap/microfat
 brew upgrade --cask microfat
 brew reinstall --cask microfat
 brew uninstall --cask microfat
@@ -18,7 +18,7 @@ brew uninstall --cask microfat
 Use a current Homebrew with Linux cask support; native qualification uses the exact release and source
 commit in `HOMEBREW_SOURCE` in [the shared tool definitions](../.config/tool-versions.env).
 macOS and other architectures are rejected by the cask's platform requirements. Native macOS support
-remains [#17](https://github.com/EpicBlackWolfZ/microfat/issues/17).
+remains [#17](https://github.com/nodewright/microfat/issues/17).
 
 The cask selects the exact versioned Linux archive for your architecture using a fixed SHA-256 hash.
 All three executables stay together in Homebrew's versioned Caskroom, with links in `$(brew --prefix)/bin`.
@@ -71,7 +71,7 @@ Install without a source checkout using the versioned bootstrap:
 
 ```bash
 curl --fail --silent --show-error --location --proto '=https' --proto-redir '=https' \
-  https://raw.githubusercontent.com/EpicBlackWolfZ/microfat/v0.4.1/scripts/install.sh | bash -s --
+  https://raw.githubusercontent.com/nodewright/microfat/v0.4.1/scripts/install.sh | bash -s --
 ```
 
 Append installer arguments after `--`, such as

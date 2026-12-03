@@ -6,10 +6,10 @@ cask "microfat" do
   sha256 arm64_linux:  "{{.ARM64}}",
          x86_64_linux: "{{.AMD64}}"
 
-  url "https://github.com/EpicBlackWolfZ/microfat/releases/download/v#{version}/microfat_#{version}_linux_#{arch}.tar.gz"
+  url "https://github.com/nodewright/microfat/releases/download/v#{version}/microfat_#{version}_linux_#{arch}.tar.gz"
   name "microfat"
   desc "Microarchitecture-specialized Go executables"
-  homepage "https://github.com/EpicBlackWolfZ/microfat"
+  homepage "https://github.com/nodewright/microfat"
 
   depends_on arch: [:x86_64, :arm64]
   depends_on :linux

@@ -7,12 +7,12 @@ equivalence under the prespecified rule. Both mixed/v4 jobs stopped before
 timing because their hosts lack v4, providing **zero service observations**.
 No runtime fix is justified by this investigation. For `v0.4.0`, maintainer
 disposition accepts this explicitly inconclusive bounded report and closes
-[#230](https://github.com/EpicBlackWolfZ/microfat/issues/230) with its caveats
+[#230](https://github.com/nodewright/microfat/issues/230) with its caveats
 preserved (`release_eligible=false`).
 
 ## Frozen source and scope
 
-[Run 40139089920, attempt 1](https://github.com/EpicBlackWolfZ/microfat/actions/runs/40139089920)
+[Run 40139089920, attempt 1](https://github.com/nodewright/microfat/actions/runs/40139089920)
 used harness/protocol source `cedeb50c18901b1c7fcdf8550cb04126c5821def`.
 The [prospective protocol](hosted-p99-investigation.md) fixed four cohorts,
 all ten arms, 20 blocks per job, windows, margins, multiplicity and failure
@@ -179,10 +179,10 @@ All four original ZIP containers match GitHub's artifact SHA-256 metadata:
 
 | Cohort | Hosted artifact | Original ZIP SHA-256 |
 | --- | --- | --- |
-| memory32 / 0 | [12581410781](https://github.com/EpicBlackWolfZ/microfat/actions/runs/40139089920/artifacts/12581410781) | `9f5f0be8c3c258f26498f330a593c8f7455ef3e788e21d77a7609942ea9a57e0` |
-| memory32 / 1 | [12582460513](https://github.com/EpicBlackWolfZ/microfat/actions/runs/40139089920/artifacts/12582460513) | `cf3897dfb0760f1a8e1b7373a4524020dc7c3fcc3046ae68970a409bcd60c5e5` |
-| mixed4 / 0 | [12577093777](https://github.com/EpicBlackWolfZ/microfat/actions/runs/40139089920/artifacts/12577093777) | `0280bd119305fdf42fe07d1f393e7804c69f4c38ed9f07fbc80cf2e38a854638` |
-| mixed4 / 1 | [12577393411](https://github.com/EpicBlackWolfZ/microfat/actions/runs/40139089920/artifacts/12577393411) | `7b9d7ed544303987d859aa013ec22d96750e75caad0074de28054f019f28ed10` |
+| memory32 / 0 | [12581410781](https://github.com/nodewright/microfat/actions/runs/40139089920/artifacts/12581410781) | `9f5f0be8c3c258f26498f330a593c8f7455ef3e788e21d77a7609942ea9a57e0` |
+| memory32 / 1 | [12582460513](https://github.com/nodewright/microfat/actions/runs/40139089920/artifacts/12582460513) | `cf3897dfb0760f1a8e1b7373a4524020dc7c3fcc3046ae68970a409bcd60c5e5` |
+| mixed4 / 0 | [12577093777](https://github.com/nodewright/microfat/actions/runs/40139089920/artifacts/12577093777) | `0280bd119305fdf42fe07d1f393e7804c69f4c38ed9f07fbc80cf2e38a854638` |
+| mixed4 / 1 | [12577393411](https://github.com/nodewright/microfat/actions/runs/40139089920/artifacts/12577393411) | `7b9d7ed544303987d859aa013ec22d96750e75caad0074de28054f019f28ed10` |
 
 The ZIP files have 14-day hosted retention. Durable, checksummed repository
 archives retain every extracted artifact file, tool identities, logs, host
@@ -225,7 +225,7 @@ vulnerability tools, mandatory SBOM tests, default/minimal race suites,
 format/module checks, runtime metadata recipes and builds. Exact merged
 coverage is **18,308 / 19,080 statements = 95.953878%**. Focused investigation
 coverage is 96.3%, command coverage 100%.
-[Source CI at that head](https://github.com/EpicBlackWolfZ/microfat/actions/runs/40140850298)
+[Source CI at that head](https://github.com/nodewright/microfat/actions/runs/40140850298)
 passed all 40 checks, including `CI Complete` and every Codecov component.
 A tests-only follow-up to the frozen source covers unavailable source checkouts,
 corrupt Git indexes and unresolved relative paths after the Benchmark Harness
@@ -245,10 +245,10 @@ trials whose paired intervals span beyond the ±250 µs practical-equivalence
 margin without reproducing a causal launcher regression, and `mixed4` had zero
 timed observations because the assigned GitHub-hosted runners lacked `amd64_v4`.
 Maintainer review accepts this bounded report for `v0.4.0` and closes
-[#230](https://github.com/EpicBlackWolfZ/microfat/issues/230) without a
+[#230](https://github.com/nodewright/microfat/issues/230) without a
 speculative runtime change (`release_eligible=false` remains explicit). Any
 future follow-up (tracked under general tail-calibration research
-[#377](https://github.com/EpicBlackWolfZ/microfat/issues/377)) must use a
+[#377](https://github.com/nodewright/microfat/issues/377)) must use a
 separately frozen protocol with `v4`-capable hosts for `mixed4`, stronger
 precision/control planning for `memory32`, retained current pretrial failures,
 and explicit tool/host identity departures; it cannot silently replace these

@@ -4,7 +4,7 @@ import (
 	"fmt"
 	"testing"
 
-	"github.com/EpicBlackWolfZ/microfat/internal/microarch"
+	"github.com/nodewright/microfat/internal/microarch"
 )
 
 // arm64LevelFixture defines a test fixture representing Microfat's ARM64 ISA compatibility model

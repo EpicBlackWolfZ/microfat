@@ -6,7 +6,7 @@ import (
 	"errors"
 	"syscall"
 
-	"github.com/EpicBlackWolfZ/microfat/internal/codec"
+	"github.com/nodewright/microfat/internal/codec"
 )
 
 // Standard launcher execution stage names.

@@ -10,7 +10,7 @@ import (
 	"fmt"
 	"io"
 
-	"github.com/EpicBlackWolfZ/microfat/internal/codec"
+	"github.com/nodewright/microfat/internal/codec"
 )
 
 const (

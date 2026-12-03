@@ -15,8 +15,8 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/EpicBlackWolfZ/microfat/internal/install"
-	"github.com/EpicBlackWolfZ/microfat/internal/installrelease"
+	"github.com/nodewright/microfat/internal/install"
+	"github.com/nodewright/microfat/internal/installrelease"
 )
 
 const fixtureVersion = "0.3.0"

@@ -5,10 +5,10 @@ import (
 	"path/filepath"
 	"time"
 
-	"github.com/EpicBlackWolfZ/microfat/benchmarks/runner"
-	"github.com/EpicBlackWolfZ/microfat/benchmarks/workloads"
-	"github.com/EpicBlackWolfZ/microfat/benchmarks/workloads/baseline"
-	"github.com/EpicBlackWolfZ/microfat/internal/version"
+	"github.com/nodewright/microfat/benchmarks/runner"
+	"github.com/nodewright/microfat/benchmarks/workloads"
+	"github.com/nodewright/microfat/benchmarks/workloads/baseline"
+	"github.com/nodewright/microfat/internal/version"
 	"github.com/spf13/cobra"
 )
 

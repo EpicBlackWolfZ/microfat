@@ -5,7 +5,7 @@ import (
 	"math"
 	"testing"
 
-	"github.com/EpicBlackWolfZ/microfat/runtimeinfo"
+	"github.com/nodewright/microfat/runtimeinfo"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"go.opentelemetry.io/otel/metric"

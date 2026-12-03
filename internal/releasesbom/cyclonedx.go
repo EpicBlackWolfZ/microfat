@@ -14,14 +14,14 @@ import (
 	"time"
 
 	cdx "github.com/CycloneDX/cyclonedx-go"
-	"github.com/EpicBlackWolfZ/microfat"
-	"github.com/EpicBlackWolfZ/microfat/internal/releasecheck"
-	"github.com/EpicBlackWolfZ/microfat/internal/sbom"
+	"github.com/nodewright/microfat"
+	"github.com/nodewright/microfat/internal/releasecheck"
+	"github.com/nodewright/microfat/internal/sbom"
 )
 
 const (
 	archiveRef        = "archive-root"
-	projectURL        = "https://github.com/EpicBlackWolfZ/microfat"
+	projectURL        = "https://github.com/nodewright/microfat"
 	generatorName     = "microfat-release-sbom"
 	projectLicenseSHA = "ae380bc0d675e1d3bdf12ef3fe0c958f07365cf7bf20656ae95fce881e293f53"
 )

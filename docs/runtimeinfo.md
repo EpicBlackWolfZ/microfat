@@ -1,6 +1,6 @@
 # Runtime metadata for applications
 
-Import `github.com/EpicBlackWolfZ/microfat/runtimeinfo` and call `Read()` to collect
+Import `github.com/nodewright/microfat/runtimeinfo` and call `Read()` to collect
 informational launcher metadata and current Go runtime settings. The package uses
 only the Go standard library. Importing it and reading a snapshot do not tune the
 runtime, change the environment, open cache files or discover cgroups.

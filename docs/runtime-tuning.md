@@ -308,7 +308,7 @@ Simply add a blank import to your `main.go` or application entry point to auto-t
 package main
 
 import (
-	_ "github.com/EpicBlackWolfZ/microfat/runtimeinit/autoload"
+	_ "github.com/nodewright/microfat/runtimeinit/autoload"
 )
 
 func main() {
@@ -325,7 +325,7 @@ package main
 import (
 	"log"
 
-	"github.com/EpicBlackWolfZ/microfat/runtimeinit"
+	"github.com/nodewright/microfat/runtimeinit"
 )
 
 func main() {
@@ -349,7 +349,7 @@ For dynamic `GOGC` tuning based on steady-state live heap sizing:
 package main
 
 import (
-	"github.com/EpicBlackWolfZ/microfat/runtimeinit"
+	"github.com/nodewright/microfat/runtimeinit"
 )
 
 func main() {
@@ -374,7 +374,7 @@ package main
 import (
 	"log"
 
-	"github.com/EpicBlackWolfZ/microfat/runtimeinit"
+	"github.com/nodewright/microfat/runtimeinit"
 )
 
 func main() {
@@ -424,7 +424,7 @@ import (
 	"os"
 	"path/filepath"
 
-	"github.com/EpicBlackWolfZ/microfat/runtimeinit"
+	"github.com/nodewright/microfat/runtimeinit"
 )
 
 func main() {

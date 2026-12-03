@@ -2,8 +2,8 @@
 
 - **Status**: Accepted (Retroactive — v0.3)
 - **Date**: 2026-11-27
-- **Deciders**: Project Maintainer (@EpicBlackWolfZ)
-- **Related Issues**: [#203](https://github.com/EpicBlackWolfZ/microfat/issues/203), [#204](https://github.com/EpicBlackWolfZ/microfat/issues/204), [#205](https://github.com/EpicBlackWolfZ/microfat/issues/205), [#361](https://github.com/EpicBlackWolfZ/microfat/issues/361), [#520](https://github.com/EpicBlackWolfZ/microfat/issues/520), [#523](https://github.com/EpicBlackWolfZ/microfat/issues/523), [#544](https://github.com/EpicBlackWolfZ/microfat/issues/544), [#526](https://github.com/EpicBlackWolfZ/microfat/issues/526)
+- **Deciders**: Project Maintainer (@nodewright)
+- **Related Issues**: [#203](https://github.com/nodewright/microfat/issues/203), [#204](https://github.com/nodewright/microfat/issues/204), [#205](https://github.com/nodewright/microfat/issues/205), [#361](https://github.com/nodewright/microfat/issues/361), [#520](https://github.com/nodewright/microfat/issues/520), [#523](https://github.com/nodewright/microfat/issues/523), [#544](https://github.com/nodewright/microfat/issues/544), [#526](https://github.com/nodewright/microfat/issues/526)
 - **Related Specs**: [SPEC Index](../specs/README.md) (`SPEC-0007`), [Installation Ownership & Discovery Contract](../design/installation-discovery-contract.md), [Installation Guide](../installation.md), [Homebrew Maintenance](../homebrew.md)
 - **Supersedes**: None
 - **Superseded By**: None

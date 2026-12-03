@@ -215,13 +215,13 @@ func TestGenerateAndDeterministicMarshal(t *testing.T) {
 		BaselineData:   baselineData,
 		Products: []ProductSpec{
 			{
-				ID:         "https://github.com/EpicBlackWolfZ/microfat/releases/download/v0.5.0/microfat_0.5.0_linux_amd64.tar.gz",
+				ID:         "https://github.com/nodewright/microfat/releases/download/v0.5.0/microfat_0.5.0_linux_amd64.tar.gz",
 				PackageURL: "pkg:generic/microfat@0.5.0?arch=amd64",
 				SHA256:     strings.Repeat("a", 64),
 			},
 			{
 				// Duplicate product should be compacted deterministically.
-				ID:         "https://github.com/EpicBlackWolfZ/microfat/releases/download/v0.5.0/microfat_0.5.0_linux_amd64.tar.gz",
+				ID:         "https://github.com/nodewright/microfat/releases/download/v0.5.0/microfat_0.5.0_linux_amd64.tar.gz",
 				PackageURL: "pkg:generic/microfat@0.5.0?arch=amd64",
 				SHA256:     strings.Repeat("a", 64),
 			},

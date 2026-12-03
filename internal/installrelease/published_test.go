@@ -196,7 +196,7 @@ func TestPublishedRateLimitWebFallback(t *testing.T) {
 			case request.Method == http.MethodHead && request.URL.String() == latestReleaseURL:
 				return &http.Response{
 					StatusCode: http.StatusFound,
-					Header:     http.Header{redirectLocationHeader: []string{"/EpicBlackWolfZ/microfat/releases/tag/v" + wantVersion}},
+					Header:     http.Header{redirectLocationHeader: []string{"/nodewright/microfat/releases/tag/v" + wantVersion}},
 					Body:       http.NoBody,
 				}, nil
 			case request.Method == http.MethodHead && strings.HasPrefix(request.URL.String(), downloadURL+wantVersion+"/"):

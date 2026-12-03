@@ -4,7 +4,7 @@ package system
 
 import (
 	"context"
-	"github.com/EpicBlackWolfZ/microfat/benchmarks/process"
+	"github.com/nodewright/microfat/benchmarks/process"
 )
 
 func TraceExec(_ context.Context, _ process.Spec) ExecDiagnostic {

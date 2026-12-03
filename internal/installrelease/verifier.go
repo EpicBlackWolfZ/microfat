@@ -14,8 +14,8 @@ import (
 	"sync"
 	"time"
 
-	"github.com/EpicBlackWolfZ/microfat/internal/inputfile"
-	"github.com/EpicBlackWolfZ/microfat/internal/install"
+	"github.com/nodewright/microfat/internal/inputfile"
+	"github.com/nodewright/microfat/internal/install"
 )
 
 const verifierTimeout = time.Minute

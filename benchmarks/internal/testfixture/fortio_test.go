@@ -6,7 +6,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/EpicBlackWolfZ/microfat/benchmarks"
+	"github.com/nodewright/microfat/benchmarks"
 	"github.com/stretchr/testify/require"
 )
 

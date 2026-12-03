@@ -3,7 +3,7 @@ package microarch_test
 import (
 	"testing"
 
-	"github.com/EpicBlackWolfZ/microfat/internal/microarch"
+	"github.com/nodewright/microfat/internal/microarch"
 )
 
 func FuzzVariantLevelParsing(f *testing.F) {

@@ -14,7 +14,7 @@ import (
 	"strings"
 
 	cdx "github.com/CycloneDX/cyclonedx-go"
-	"github.com/EpicBlackWolfZ/microfat/internal/sbom"
+	"github.com/nodewright/microfat/internal/sbom"
 )
 
 var converterVersionPattern = regexp.MustCompile(`^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$`)
@@ -444,7 +444,9 @@ func checkModernSource(component cdx.Component, revision string) error {
 	}
 	if component.ExternalReferences != nil {
 		for _, ref := range *component.ExternalReferences {
-			if ref.Type == cdx.ERTypeVCS && ref.URL == "https://github.com/EpicBlackWolfZ/microfat/tree/"+revision {
+			if ref.Type == cdx.ERTypeVCS &&
+				(ref.URL == "https://github.com/nodewright/microfat/tree/"+revision ||
+					ref.URL == "https://github.com/EpicBlackWolfZ/microfat/tree/"+revision) {
 				return nil
 			}
 		}

@@ -7,10 +7,10 @@ import (
 	"path/filepath"
 	"time"
 
-	"github.com/EpicBlackWolfZ/microfat/benchmarks/analysis"
-	"github.com/EpicBlackWolfZ/microfat/benchmarks/env"
-	"github.com/EpicBlackWolfZ/microfat/benchmarks/schema"
-	"github.com/EpicBlackWolfZ/microfat/benchmarks/workloads"
+	"github.com/nodewright/microfat/benchmarks/analysis"
+	"github.com/nodewright/microfat/benchmarks/env"
+	"github.com/nodewright/microfat/benchmarks/schema"
+	"github.com/nodewright/microfat/benchmarks/workloads"
 )
 
 const (

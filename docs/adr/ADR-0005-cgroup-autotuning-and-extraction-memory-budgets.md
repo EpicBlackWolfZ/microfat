@@ -2,8 +2,8 @@
 
 - **Status**: Accepted (Retroactive — v0.1–v0.4)
 - **Date**: 2026-11-27
-- **Deciders**: Project Maintainer (@EpicBlackWolfZ)
-- **Related Issues**: [#479](https://github.com/EpicBlackWolfZ/microfat/pull/479), [#501](https://github.com/EpicBlackWolfZ/microfat/issues/501), [#523](https://github.com/EpicBlackWolfZ/microfat/issues/523), [#526](https://github.com/EpicBlackWolfZ/microfat/issues/526), [#573](https://github.com/EpicBlackWolfZ/microfat/issues/573)
+- **Deciders**: Project Maintainer (@nodewright)
+- **Related Issues**: [#479](https://github.com/nodewright/microfat/pull/479), [#501](https://github.com/nodewright/microfat/issues/501), [#523](https://github.com/nodewright/microfat/issues/523), [#526](https://github.com/nodewright/microfat/issues/526), [#573](https://github.com/nodewright/microfat/issues/573)
 - **Related Specs**: [SPEC Index](../specs/README.md) (`SPEC-0004`), [Runtime Tuning Guide](../runtime-tuning.md), [Cgroup Memory Verification](../design/cgroup-memory-verification.md)
 - **Supersedes**: None
 - **Superseded By**: None

@@ -10,8 +10,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/EpicBlackWolfZ/microfat"
-	"github.com/EpicBlackWolfZ/microfat/internal/format"
+	"github.com/nodewright/microfat"
+	"github.com/nodewright/microfat/internal/format"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )

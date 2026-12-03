@@ -8,11 +8,11 @@ import (
 	"testing"
 	"time"
 
-	"github.com/EpicBlackWolfZ/microfat/benchmarks/compare"
-	"github.com/EpicBlackWolfZ/microfat/benchmarks/internal/testfixture"
-	"github.com/EpicBlackWolfZ/microfat/benchmarks/report"
-	"github.com/EpicBlackWolfZ/microfat/benchmarks/schema"
-	"github.com/EpicBlackWolfZ/microfat/benchmarks/system"
+	"github.com/nodewright/microfat/benchmarks/compare"
+	"github.com/nodewright/microfat/benchmarks/internal/testfixture"
+	"github.com/nodewright/microfat/benchmarks/report"
+	"github.com/nodewright/microfat/benchmarks/schema"
+	"github.com/nodewright/microfat/benchmarks/system"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )

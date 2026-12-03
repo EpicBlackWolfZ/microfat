@@ -14,7 +14,7 @@ import (
 	"strings"
 	"text/tabwriter"
 
-	"github.com/EpicBlackWolfZ/microfat/benchmarks/schema"
+	"github.com/nodewright/microfat/benchmarks/schema"
 )
 
 const (

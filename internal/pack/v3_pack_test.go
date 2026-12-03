@@ -16,11 +16,11 @@ import (
 	"strconv"
 	"testing"
 
-	"github.com/EpicBlackWolfZ/microfat/internal/cache"
-	"github.com/EpicBlackWolfZ/microfat/internal/cgroup"
-	"github.com/EpicBlackWolfZ/microfat/internal/codec"
-	"github.com/EpicBlackWolfZ/microfat/internal/format"
-	"github.com/EpicBlackWolfZ/microfat/internal/microarch"
+	"github.com/nodewright/microfat/internal/cache"
+	"github.com/nodewright/microfat/internal/cgroup"
+	"github.com/nodewright/microfat/internal/codec"
+	"github.com/nodewright/microfat/internal/format"
+	"github.com/nodewright/microfat/internal/microarch"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )

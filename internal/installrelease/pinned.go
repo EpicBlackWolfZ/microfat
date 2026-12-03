@@ -7,8 +7,8 @@ import (
 	"path/filepath"
 	"strings"
 
-	"github.com/EpicBlackWolfZ/microfat"
-	"github.com/EpicBlackWolfZ/microfat/internal/install"
+	"github.com/nodewright/microfat"
+	"github.com/nodewright/microfat/internal/install"
 )
 
 // CosignVersion returns the reviewed verifier release from the shared tool pins.

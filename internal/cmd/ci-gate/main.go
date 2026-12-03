@@ -6,7 +6,7 @@ import (
 	"io"
 	"os"
 
-	"github.com/EpicBlackWolfZ/microfat/internal/cigate"
+	"github.com/nodewright/microfat/internal/cigate"
 )
 
 func run(args []string, input io.Reader, output io.Writer) int {

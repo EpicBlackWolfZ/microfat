@@ -360,7 +360,7 @@ func TestCoreDependsOnlyOnStandardLibrary(t *testing.T) {
 	command := exec.Command("go", "list", "-deps", "-f", "{{if not .Standard}}{{.ImportPath}}{{end}}", ".")
 	output, err := command.CombinedOutput()
 	require.NoError(t, err, "%s", output)
-	require.Equal(t, "github.com/EpicBlackWolfZ/microfat/runtimeinfo", strings.TrimSpace(string(output)))
+	require.Equal(t, "github.com/nodewright/microfat/runtimeinfo", strings.TrimSpace(string(output)))
 }
 
 func TestParsePreservesRawOverflow(t *testing.T) {

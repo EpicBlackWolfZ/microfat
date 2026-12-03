@@ -10,8 +10,8 @@ import (
 	"math"
 	"strings"
 
-	"github.com/EpicBlackWolfZ/microfat/internal/codec"
-	"github.com/EpicBlackWolfZ/microfat/internal/microarch"
+	"github.com/nodewright/microfat/internal/codec"
+	"github.com/nodewright/microfat/internal/microarch"
 )
 
 const (

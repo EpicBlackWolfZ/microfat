@@ -8,7 +8,7 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/EpicBlackWolfZ/microfat/internal/licensecheck"
+	"github.com/nodewright/microfat/internal/licensecheck"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )

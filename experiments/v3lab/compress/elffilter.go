@@ -7,7 +7,7 @@ import (
 	"fmt"
 	"sort"
 
-	"github.com/EpicBlackWolfZ/microfat/internal/format"
+	"github.com/nodewright/microfat/internal/format"
 )
 
 // ErrInvalidELFRange indicates an executable section range lies outside the ELF buffer.

@@ -5,7 +5,7 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/EpicBlackWolfZ/microfat/internal/install"
+	"github.com/nodewright/microfat/internal/install"
 	"github.com/stretchr/testify/require"
 )
 

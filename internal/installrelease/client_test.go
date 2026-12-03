@@ -20,8 +20,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/EpicBlackWolfZ/microfat/internal/format"
-	"github.com/EpicBlackWolfZ/microfat/internal/install"
+	"github.com/nodewright/microfat/internal/format"
+	"github.com/nodewright/microfat/internal/install"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -339,8 +339,8 @@ func TestResolveRateLimitWebFallback(t *testing.T) {
 	t.Parallel()
 	for _, status := range []int{http.StatusForbidden, http.StatusTooManyRequests} {
 		for _, location := range []string{
-			"https://github.com/EpicBlackWolfZ/microfat/releases/tag/v0.4.0",
-			"/EpicBlackWolfZ/microfat/releases/tag/v0.4.0",
+			"https://github.com/nodewright/microfat/releases/tag/v0.4.0",
+			"/nodewright/microfat/releases/tag/v0.4.0",
 		} {
 			name := fmt.Sprintf("http_%d_%s", status, location)
 			t.Run(name, func(t *testing.T) {
@@ -395,7 +395,7 @@ func TestResolveRateLimitWebFallback(t *testing.T) {
 			name: "disallowed_host",
 			response: &http.Response{
 				StatusCode: http.StatusFound,
-				Header:     http.Header{redirectLocationHeader: []string{"https://evil.example/EpicBlackWolfZ/microfat/releases/tag/v0.4.0"}},
+				Header:     http.Header{redirectLocationHeader: []string{"https://evil.example/nodewright/microfat/releases/tag/v0.4.0"}},
 				Body:       http.NoBody,
 			},
 			wantErr: "non-official latest release redirect",
@@ -404,7 +404,7 @@ func TestResolveRateLimitWebFallback(t *testing.T) {
 			name: "query_in_redirect",
 			response: &http.Response{
 				StatusCode: http.StatusFound,
-				Header:     http.Header{redirectLocationHeader: []string{"/EpicBlackWolfZ/microfat/releases/tag/v0.4.0?draft=1"}},
+				Header:     http.Header{redirectLocationHeader: []string{"/nodewright/microfat/releases/tag/v0.4.0?draft=1"}},
 				Body:       http.NoBody,
 			},
 			wantErr: "non-official latest release redirect",
@@ -413,7 +413,7 @@ func TestResolveRateLimitWebFallback(t *testing.T) {
 			name: "missing_tag_prefix",
 			response: &http.Response{
 				StatusCode: http.StatusFound,
-				Header:     http.Header{redirectLocationHeader: []string{"/EpicBlackWolfZ/microfat/releases"}},
+				Header:     http.Header{redirectLocationHeader: []string{"/nodewright/microfat/releases"}},
 				Body:       http.NoBody,
 			},
 			wantErr: "published stable tag",
@@ -422,7 +422,7 @@ func TestResolveRateLimitWebFallback(t *testing.T) {
 			name: "double_v_prefix",
 			response: &http.Response{
 				StatusCode: http.StatusFound,
-				Header:     http.Header{redirectLocationHeader: []string{"/EpicBlackWolfZ/microfat/releases/tag/vv0.4.0"}},
+				Header:     http.Header{redirectLocationHeader: []string{"/nodewright/microfat/releases/tag/vv0.4.0"}},
 				Body:       http.NoBody,
 			},
 			wantErr: "published stable tag",
@@ -431,7 +431,7 @@ func TestResolveRateLimitWebFallback(t *testing.T) {
 			name: "pre_policy_version",
 			response: &http.Response{
 				StatusCode: http.StatusFound,
-				Header:     http.Header{redirectLocationHeader: []string{"/EpicBlackWolfZ/microfat/releases/tag/v0.2.2"}},
+				Header:     http.Header{redirectLocationHeader: []string{"/nodewright/microfat/releases/tag/v0.2.2"}},
 				Body:       http.NoBody,
 			},
 			wantErr: "v0.2.3 and later",
@@ -440,7 +440,7 @@ func TestResolveRateLimitWebFallback(t *testing.T) {
 			name: "body_close_error",
 			response: &http.Response{
 				StatusCode: http.StatusFound,
-				Header:     http.Header{redirectLocationHeader: []string{"/EpicBlackWolfZ/microfat/releases/tag/v0.4.0"}},
+				Header:     http.Header{redirectLocationHeader: []string{"/nodewright/microfat/releases/tag/v0.4.0"}},
 				Body:       errCloseBody{},
 			},
 			wantErr: "body close failed",
@@ -478,4 +478,24 @@ func TestResolveRateLimitWebFallback(t *testing.T) {
 		require.NotNil(t, tr.TLSClientConfig)
 		assert.Equal(t, uint16(tls.VersionTLS13), tr.TLSClientConfig.MinVersion)
 	})
+}
+
+func TestIdentityDualEra(t *testing.T) {
+	t.Parallel()
+	cases := []struct {
+		version string
+		want    string
+	}{
+		{"0.2.3", "https://github.com/EpicBlackWolfZ/microfat/.github/workflows/release.yml@refs/tags/v0.2.3"},
+		{"0.4.0", "https://github.com/EpicBlackWolfZ/microfat/.github/workflows/release.yml@refs/tags/v0.4.0"},
+		{"0.4.1", "https://github.com/EpicBlackWolfZ/microfat/.github/workflows/release.yml@refs/tags/v0.4.1"},
+		{"0.5.0", "https://github.com/nodewright/microfat/.github/workflows/release.yml@refs/tags/v0.5.0"},
+		{"0.5.0-rc.1", "https://github.com/nodewright/microfat/.github/workflows/release.yml@refs/tags/v0.5.0-rc.1"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.version, func(t *testing.T) {
+			t.Parallel()
+			assert.Equal(t, tc.want, Identity(tc.version))
+		})
+	}
 }

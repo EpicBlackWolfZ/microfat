@@ -5,7 +5,7 @@ import (
 	"runtime/debug"
 	"testing"
 
-	"github.com/EpicBlackWolfZ/microfat/internal/format"
+	"github.com/nodewright/microfat/internal/format"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -79,9 +79,9 @@ func TestExtractArchiveInventory(t *testing.T) {
 		t.Parallel()
 		stubBI := &buildinfo.BuildInfo{
 			GoVersion: "go1.27.1",
-			Path:      "github.com/EpicBlackWolfZ/microfat/cmd/microfat-stub",
+			Path:      "github.com/nodewright/microfat/cmd/microfat-stub",
 			Main: debug.Module{
-				Path:    "github.com/EpicBlackWolfZ/microfat",
+				Path:    "github.com/nodewright/microfat",
 				Version: "v0.2.3",
 			},
 			Deps: []*debug.Module{
@@ -98,9 +98,9 @@ func TestExtractArchiveInventory(t *testing.T) {
 
 		variantBI := &buildinfo.BuildInfo{
 			GoVersion: "go1.27.1",
-			Path:      "github.com/EpicBlackWolfZ/microfat/cmd/microfat",
+			Path:      "github.com/nodewright/microfat/cmd/microfat",
 			Main: debug.Module{
-				Path:    "github.com/EpicBlackWolfZ/microfat",
+				Path:    "github.com/nodewright/microfat",
 				Version: "v0.2.3",
 			},
 			Deps: []*debug.Module{

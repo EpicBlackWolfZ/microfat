@@ -11,8 +11,8 @@ import (
 	"path/filepath"
 	"strings"
 
-	"github.com/EpicBlackWolfZ/microfat/internal/format"
-	"github.com/EpicBlackWolfZ/microfat/internal/inputfile"
+	"github.com/nodewright/microfat/internal/format"
+	"github.com/nodewright/microfat/internal/inputfile"
 )
 
 type ArtifactKind string
@@ -113,7 +113,7 @@ func helperFacts(data []byte, name, arch string) (*ArchiveFacts, error) {
 	if err := validateRootExecutableISA(arch, ReleaseInstaller, exe); err != nil {
 		return nil, err
 	}
-	if bi.Path != "github.com/EpicBlackWolfZ/microfat/cmd/microfat-install" {
+	if !isAllowedInstallerMainPath(bi.Path) {
 		return nil, fmt.Errorf("wrong native installer main package")
 	}
 	settings := map[string]string{"GOOS": "linux", "GOARCH": arch, "CGO_ENABLED": "0"}
@@ -129,4 +129,9 @@ func helperFacts(data []byte, name, arch string) (*ArchiveFacts, error) {
 	}
 	return &ArchiveFacts{Kind: NativeHelper, ArchiveName: name, ArchiveSHA256: digest, TargetArch: arch,
 		Executables: map[string]*ExecutableFacts{ReleaseInstaller: exe}, EmbeddedVariants: map[string]*VariantFacts{}}, nil
+}
+
+func isAllowedInstallerMainPath(mainPath string) bool {
+	return mainPath == "github.com/nodewright/microfat/cmd/microfat-install" ||
+		mainPath == "github.com/EpicBlackWolfZ/microfat/cmd/microfat-install"
 }

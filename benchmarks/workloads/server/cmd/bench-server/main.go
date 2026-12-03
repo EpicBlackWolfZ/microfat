@@ -7,7 +7,7 @@ import (
 	"os/signal"
 	"syscall"
 
-	"github.com/EpicBlackWolfZ/microfat/benchmarks/workloads/server"
+	"github.com/nodewright/microfat/benchmarks/workloads/server"
 )
 
 var exit = os.Exit

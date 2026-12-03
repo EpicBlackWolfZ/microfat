@@ -5,9 +5,9 @@ import (
 	"os"
 	"strings"
 
-	"github.com/EpicBlackWolfZ/microfat/internal/cgroup"
-	"github.com/EpicBlackWolfZ/microfat/internal/format"
-	"github.com/EpicBlackWolfZ/microfat/runtimeinfo"
+	"github.com/nodewright/microfat/internal/cgroup"
+	"github.com/nodewright/microfat/internal/format"
+	"github.com/nodewright/microfat/runtimeinfo"
 )
 
 type doctorLookupEnv func(string) (string, bool)

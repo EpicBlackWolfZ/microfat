@@ -8,8 +8,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/EpicBlackWolfZ/microfat/internal/inputfile"
-	"github.com/EpicBlackWolfZ/microfat/internal/microarch"
+	"github.com/nodewright/microfat/internal/inputfile"
+	"github.com/nodewright/microfat/internal/microarch"
 )
 
 // Errors related to compiled artifact buildinfo validation.

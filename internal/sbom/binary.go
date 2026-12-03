@@ -21,7 +21,7 @@ const (
 	// FormatSPDX selects SPDX 3.0.1 JSON-LD output.
 	FormatSPDX = "spdx-json"
 
-	binaryProjectVCSURL = "https://github.com/EpicBlackWolfZ/microfat"
+	binaryProjectVCSURL = "https://github.com/nodewright/microfat"
 	sha256HexLen        = 64
 	uuidBytesPrefix     = 16
 	propPairSize        = 2
@@ -321,7 +321,9 @@ func buildStubComponent(stub StubInventory, libs map[string]cdx.Component) (cdx.
 	if ver != "" {
 		comp.PackageURL = "pkg:generic/" + url.PathEscape(name) + "@" + url.PathEscape(ver)
 	}
-	if stub.Commit != "" && (stub.Impl == "rust" || stub.MainModule == "github.com/EpicBlackWolfZ/microfat") {
+	if stub.Commit != "" && (stub.Impl == "rust" ||
+		stub.MainModule == "github.com/nodewright/microfat" ||
+		stub.MainModule == "github.com/EpicBlackWolfZ/microfat") {
 		comp.ExternalReferences = &[]cdx.ExternalReference{{
 			Type: cdx.ERTypeVCS,
 			URL:  binaryProjectVCSURL + "/tree/" + stub.Commit,

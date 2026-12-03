@@ -5,7 +5,7 @@ import (
 	"sort"
 	"strings"
 
-	"github.com/EpicBlackWolfZ/microfat/internal/microarch"
+	"github.com/nodewright/microfat/internal/microarch"
 )
 
 // Reserved target environment variable names controlled exclusively by the manifest.

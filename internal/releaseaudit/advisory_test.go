@@ -16,11 +16,11 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/EpicBlackWolfZ/microfat/benchmarks/process"
-	"github.com/EpicBlackWolfZ/microfat/internal/codec"
-	"github.com/EpicBlackWolfZ/microfat/internal/pack"
-	"github.com/EpicBlackWolfZ/microfat/internal/releasecheck"
-	"github.com/EpicBlackWolfZ/microfat/internal/testutil"
+	"github.com/nodewright/microfat/benchmarks/process"
+	"github.com/nodewright/microfat/internal/codec"
+	"github.com/nodewright/microfat/internal/pack"
+	"github.com/nodewright/microfat/internal/releasecheck"
+	"github.com/nodewright/microfat/internal/testutil"
 	"github.com/stretchr/testify/require"
 )
 
@@ -41,7 +41,9 @@ func TestPrepareAdvisoryAuthenticatesAndStagesBothArchitectures(t *testing.T) {
 		calls++
 		require.Equal(t, "cosign", spec.Path)
 		require.Contains(t, spec.Args, options.Source)
-		require.Contains(t, spec.Args, "https://github.com/"+Repository+"/.github/workflows/release.yml@refs/tags/v"+options.Version)
+		wantIdentity := "https://github.com/" + RepositoryForVersion(options.Version) +
+			"/.github/workflows/release.yml@refs/tags/v" + options.Version
+		require.Contains(t, spec.Args, wantIdentity)
 		require.Equal(t, []string{"KEEP=yes"}, spec.Env)
 		return Result{}, nil
 	}
@@ -133,7 +135,7 @@ func buildRustAdvisoryFixture(
 	t.Helper()
 	root := t.TempDir()
 	repoRoot := testutil.RepoRoot(t)
-	write(t, filepath.Join(root, "go.mod"), "module github.com/EpicBlackWolfZ/microfat/cmd/microfat-install\n")
+	write(t, filepath.Join(root, "go.mod"), "module github.com/nodewright/microfat/cmd/microfat-install\n")
 	write(t, filepath.Join(root, "main.go"), "package main\nfunc main() {}\n")
 	expected := make(map[string]map[string]string)
 	for _, arch := range []string{releasecheck.ArchAMD64, releasecheck.ArchARM64} {
@@ -258,7 +260,7 @@ func TestPrepareAdvisoryFailureBoundaries(t *testing.T) {
 func buildAdvisoryFixture(t *testing.T, options Options, contract *releasecheck.ReleaseContract) map[string]map[string]string {
 	t.Helper()
 	root := t.TempDir()
-	write(t, filepath.Join(root, "go.mod"), "module github.com/EpicBlackWolfZ/microfat/cmd/microfat-install\n")
+	write(t, filepath.Join(root, "go.mod"), "module github.com/nodewright/microfat/cmd/microfat-install\n")
 	write(t, filepath.Join(root, "main.go"), "package main\nfunc main() {}\n")
 	expected := make(map[string]map[string]string)
 	for _, arch := range []string{releasecheck.ArchAMD64, releasecheck.ArchARM64} {

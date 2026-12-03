@@ -14,7 +14,7 @@ import (
 
 const (
 	spdxSpecVersion      = "3.0.1"
-	spdxCreatedBy        = "https://github.com/EpicBlackWolfZ/microfat"
+	spdxCreatedBy        = "https://github.com/nodewright/microfat"
 	cdxPropExtType       = "extension_CdxPropertiesExtension"
 	cdxPropEntry         = "extension_CdxPropertyEntry"
 	spdxKeySPDXID        = "spdxId"

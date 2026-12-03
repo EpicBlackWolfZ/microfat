@@ -10,8 +10,8 @@ import (
 	"runtime"
 	"strings"
 
-	"github.com/EpicBlackWolfZ/microfat"
-	"github.com/EpicBlackWolfZ/microfat/internal/releasecheck"
+	"github.com/nodewright/microfat"
+	"github.com/nodewright/microfat/internal/releasecheck"
 )
 
 func Run(ctx context.Context, options Options, progress io.Writer, environment []string, execute Execute) error {

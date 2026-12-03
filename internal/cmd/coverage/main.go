@@ -7,7 +7,7 @@ import (
 	"io"
 	"os"
 
-	"github.com/EpicBlackWolfZ/microfat/internal/coveragegate"
+	"github.com/nodewright/microfat/internal/coveragegate"
 )
 
 func main() {

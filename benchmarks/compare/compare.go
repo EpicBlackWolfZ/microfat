@@ -8,8 +8,8 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/EpicBlackWolfZ/microfat/benchmarks/analysis"
-	"github.com/EpicBlackWolfZ/microfat/benchmarks/schema"
+	"github.com/nodewright/microfat/benchmarks/analysis"
+	"github.com/nodewright/microfat/benchmarks/schema"
 )
 
 const scheduleStream = uint64(0x853c49e6748fea9b)

@@ -13,12 +13,12 @@ import (
 	"strings"
 	"time"
 
-	"github.com/EpicBlackWolfZ/microfat/benchmarks/load"
-	"github.com/EpicBlackWolfZ/microfat/benchmarks/report"
-	"github.com/EpicBlackWolfZ/microfat/benchmarks/schema"
-	"github.com/EpicBlackWolfZ/microfat/benchmarks/system"
-	"github.com/EpicBlackWolfZ/microfat/benchmarks/workloads/server"
-	"github.com/EpicBlackWolfZ/microfat/internal/cgroup"
+	"github.com/nodewright/microfat/benchmarks/load"
+	"github.com/nodewright/microfat/benchmarks/report"
+	"github.com/nodewright/microfat/benchmarks/schema"
+	"github.com/nodewright/microfat/benchmarks/system"
+	"github.com/nodewright/microfat/benchmarks/workloads/server"
+	"github.com/nodewright/microfat/internal/cgroup"
 )
 
 const (

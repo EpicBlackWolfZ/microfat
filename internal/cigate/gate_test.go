@@ -19,7 +19,7 @@ func pipeline(t *testing.T, docs bool) map[string]Job {
 	jobs := map[string]Job{}
 	for _, name := range RequiredJobs() {
 		result := Success
-		if docs && name != "lint" && name != "gitleaks" {
+		if docs && name != "lint" && name != "gitleaks" && name != "codeql" {
 			result = Skipped
 		}
 		jobs[name] = Job{Result: result}

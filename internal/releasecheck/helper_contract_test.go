@@ -4,7 +4,7 @@ import (
 	"testing"
 
 	cdx "github.com/CycloneDX/cyclonedx-go"
-	"github.com/EpicBlackWolfZ/microfat/internal/sbom"
+	"github.com/nodewright/microfat/internal/sbom"
 	"github.com/stretchr/testify/require"
 )
 

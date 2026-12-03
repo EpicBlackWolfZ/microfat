@@ -12,7 +12,7 @@ import (
 	"strings"
 	"syscall"
 
-	"github.com/EpicBlackWolfZ/microfat/internal/licensecheck"
+	"github.com/nodewright/microfat/internal/licensecheck"
 )
 
 func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {

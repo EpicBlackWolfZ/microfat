@@ -9,7 +9,7 @@ import (
 	"io"
 	"strings"
 
-	"github.com/EpicBlackWolfZ/microfat/internal/inputfile"
+	"github.com/nodewright/microfat/internal/inputfile"
 )
 
 const (

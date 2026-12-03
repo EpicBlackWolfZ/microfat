@@ -4,7 +4,7 @@ IFS=$'\n\t'
 
 report=${ADVISORY_REPORT:-.work/advisory-scan}
 summary=${GITHUB_STEP_SUMMARY:-/dev/null}
-repository=EpicBlackWolfZ/microfat
+repository=nodewright/microfat
 status=0
 
 # Freeze current upstream Go and RustSec advisory snapshots so all scans use the same data.

@@ -6,8 +6,8 @@ import (
 	"testing"
 
 	cdx "github.com/CycloneDX/cyclonedx-go"
-	"github.com/EpicBlackWolfZ/microfat"
-	"github.com/EpicBlackWolfZ/microfat/internal/sbom"
+	"github.com/nodewright/microfat"
+	"github.com/nodewright/microfat/internal/sbom"
 	"github.com/stretchr/testify/require"
 )
 
@@ -73,4 +73,27 @@ func TestModernMetadataRejectsInvalidConverterIdentity(t *testing.T) {
 			require.Error(t, checkModernMetadata(meta))
 		})
 	}
+}
+
+func TestModernSourceDualEra(t *testing.T) {
+	t.Parallel()
+	const rev = "deadbeef"
+	for _, url := range []string{
+		"https://github.com/nodewright/microfat/tree/" + rev,
+		"https://github.com/EpicBlackWolfZ/microfat/tree/" + rev,
+	} {
+		comp := cdx.Component{
+			BOMRef: "microfat",
+			ExternalReferences: &[]cdx.ExternalReference{
+				{Type: cdx.ERTypeVCS, URL: url},
+			},
+		}
+		require.NoError(t, checkModernSource(comp, rev))
+	}
+	require.Error(t, checkModernSource(cdx.Component{
+		BOMRef: "microfat",
+		ExternalReferences: &[]cdx.ExternalReference{
+			{Type: cdx.ERTypeVCS, URL: "https://github.com/evil/microfat/tree/" + rev},
+		},
+	}, rev))
 }

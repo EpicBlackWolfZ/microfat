@@ -51,7 +51,8 @@ const (
 	// Explicit !cancelled() is required so GitHub Actions' implicit success() does not
 	// transitively skip codeql on push when upstream ancestors gitleaks/vulncheck are skipped.
 	ciCodeQLCondition = "!cancelled() && needs.lint.result == 'success' && " +
-		"needs.test.result == 'success' && needs.lint.outputs.run-code-checks == 'true'"
+		"((needs.lint.outputs.run-code-checks == 'true' && needs.test.result == 'success') || " +
+		"(needs.lint.outputs.run-code-checks == 'false' && needs.test.result == 'skipped'))"
 )
 
 type pullRequestTrigger struct {

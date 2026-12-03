@@ -11,12 +11,12 @@ import (
 	"strings"
 	"text/template"
 
-	"github.com/EpicBlackWolfZ/microfat"
-	"github.com/EpicBlackWolfZ/microfat/internal/installrelease"
+	"github.com/nodewright/microfat"
+	"github.com/nodewright/microfat/internal/installrelease"
 )
 
-const Repository = "EpicBlackWolfZ/microfat"
-const TapRepository = "EpicBlackWolfZ/homebrew-tap"
+const Repository = "nodewright/microfat"
+const TapRepository = "nodewright/homebrew-tap"
 const CaskPath = "Casks/microfat.rb"
 const firstVersion = "0.3.0"
 

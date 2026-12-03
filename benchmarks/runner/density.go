@@ -4,8 +4,8 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/EpicBlackWolfZ/microfat/benchmarks/schema"
-	"github.com/EpicBlackWolfZ/microfat/internal/cgroup"
+	"github.com/nodewright/microfat/benchmarks/schema"
+	"github.com/nodewright/microfat/internal/cgroup"
 )
 
 // Density names the applied limit used as denominator; host capacity is never substituted.

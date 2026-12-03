@@ -6,7 +6,7 @@ import (
 	"maps"
 	"slices"
 
-	"github.com/EpicBlackWolfZ/microfat/internal/format"
+	"github.com/nodewright/microfat/internal/format"
 )
 
 // ModuleDep represents a linked Go dependency module and any replacement.
@@ -104,7 +104,7 @@ func extractRustStubInventory(exeName string, prov *format.StubProvenance) *Bina
 		Identifier:        exeName,
 		BinaryName:        exeName,
 		MainPath:          "rust/crates/microfat-stub-" + prov.Profile,
-		MainModule:        "github.com/EpicBlackWolfZ/microfat",
+		MainModule:        "github.com/nodewright/microfat",
 		MainVersion:       prov.CrateVersion,
 		GoVersion:         "rustc" + prov.RustcVersion,
 		Settings:          settings,

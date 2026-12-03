@@ -4,7 +4,7 @@
 - **Status**: Draft | Normative
 - **Date**: YYYY-MM-DD
 - **Related ADRs**: `docs/adr/ADR-NNNN-slug.md`
-- **Related Issues**: [#NNNN](https://github.com/EpicBlackWolfZ/microfat/issues/NNNN)
+- **Related Issues**: [#NNNN](https://github.com/nodewright/microfat/issues/NNNN)
 - **Verified By**: Unit tests, E2E suites, Formal laws (`LAW-*`)
 
 The key words "MUST", "MUST NOT", "REQUIRED", "SHALL", "SHALL NOT", "SHOULD", "SHOULD NOT", "RECOMMENDED", "MAY", and "OPTIONAL" in this document are to be interpreted as described in RFC 2119.

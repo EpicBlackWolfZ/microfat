@@ -12,9 +12,9 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/EpicBlackWolfZ/microfat"
-	"github.com/EpicBlackWolfZ/microfat/benchmarks"
-	"github.com/EpicBlackWolfZ/microfat/benchmarks/system"
+	"github.com/nodewright/microfat"
+	"github.com/nodewright/microfat/benchmarks"
+	"github.com/nodewright/microfat/benchmarks/system"
 )
 
 const (

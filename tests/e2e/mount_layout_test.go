@@ -19,7 +19,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/EpicBlackWolfZ/microfat/tests/e2e/testdata/mountfixture"
+	"github.com/nodewright/microfat/tests/e2e/testdata/mountfixture"
 	"github.com/stretchr/testify/require"
 )
 

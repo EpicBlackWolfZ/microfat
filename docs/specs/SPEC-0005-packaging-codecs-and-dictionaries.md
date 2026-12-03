@@ -4,7 +4,7 @@
 - **Status**: Normative
 - **Date**: 2026-11-28
 - **Related ADRs**: [`ADR-0001`](../design/adr-0001-formal-verification-and-v3-lab.md), [`ADR-0002`](../adr/ADR-0002-format-v2-compact-binary-index-and-v1-removal.md), [`ADR-0006`](../adr/ADR-0006-compression-engine-codec-policy-and-shared-dictionaries.md)
-- **Related Issues**: [#410](https://github.com/EpicBlackWolfZ/microfat/issues/410), [#423](https://github.com/EpicBlackWolfZ/microfat/issues/423), [#518](https://github.com/EpicBlackWolfZ/microfat/issues/518), [#527](https://github.com/EpicBlackWolfZ/microfat/issues/527), [#528](https://github.com/EpicBlackWolfZ/microfat/issues/528)
+- **Related Issues**: [#410](https://github.com/nodewright/microfat/issues/410), [#423](https://github.com/nodewright/microfat/issues/423), [#518](https://github.com/nodewright/microfat/issues/518), [#527](https://github.com/nodewright/microfat/issues/527), [#528](https://github.com/nodewright/microfat/issues/528)
 - **Verified By**: [`internal/pack`](../../internal/pack/pack_test.go), [`internal/codec`](../../internal/codec/codec_test.go), [`formal/lean/Microfat/ElfFilter.lean`](../../formal/lean/Microfat/ElfFilter.lean), [`tests/e2e/abi_consistency_e2e_test.go`](../../tests/e2e/abi_consistency_e2e_test.go), `LAW-LEAN-04`, `LAW-KANI-04`, `LAW-KANI-06`, `LAW-PACK-01`, `LAW-SMT-04`
 
 The key words "MUST", "MUST NOT", "REQUIRED", "SHALL", "SHALL NOT", "SHOULD", "SHOULD NOT", "RECOMMENDED", "MAY", and "OPTIONAL" in this document are to be interpreted as described in RFC 2119.

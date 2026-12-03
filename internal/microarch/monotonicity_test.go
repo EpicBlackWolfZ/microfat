@@ -4,8 +4,8 @@ import (
 	"math/rand/v2"
 	"testing"
 
-	"github.com/EpicBlackWolfZ/microfat/internal/microarch"
-	"github.com/EpicBlackWolfZ/microfat/internal/testutil"
+	"github.com/nodewright/microfat/internal/microarch"
+	"github.com/nodewright/microfat/internal/testutil"
 )
 
 const (

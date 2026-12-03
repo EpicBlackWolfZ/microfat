@@ -22,8 +22,8 @@ for PR_NUM in "${PRS[@]}"; do
     HEAD_SHA="$(jq -r .headRefOid "${OUTPUT_DIR}/pr_${PR_NUM}.json")"
     echo "    Head SHA: ${HEAD_SHA}"
     
-    gh api "repos/EpicBlackWolfZ/microfat/commits/${HEAD_SHA}/check-runs?per_page=100" --paginate > "${OUTPUT_DIR}/check_runs_${PR_NUM}.json"
-    gh api "repos/EpicBlackWolfZ/microfat/commits/${HEAD_SHA}/status" > "${OUTPUT_DIR}/status_${PR_NUM}.json"
+    gh api "repos/nodewright/microfat/commits/${HEAD_SHA}/check-runs?per_page=100" --paginate > "${OUTPUT_DIR}/check_runs_${PR_NUM}.json"
+    gh api "repos/nodewright/microfat/commits/${HEAD_SHA}/status" > "${OUTPUT_DIR}/status_${PR_NUM}.json"
     
     if ! gh pr checks "${PR_NUM}" > "${OUTPUT_DIR}/pr_checks_${PR_NUM}.txt" 2>&1; then
         echo "    Notice: non-zero exit from gh pr checks ${PR_NUM}"

@@ -4,7 +4,7 @@
 - **Status**: Normative
 - **Date**: 2026-11-28
 - **Related ADRs**: [`ADR-0004`](../adr/ADR-0004-sealed-memfd-cache-first-dispatch-and-privilege-refusal.md), [`ADR-0007`](../adr/ADR-0007-executable-lifecycle-operations-and-advisory-locking.md)
-- **Related Issues**: [#365](https://github.com/EpicBlackWolfZ/microfat/issues/365), [#519](https://github.com/EpicBlackWolfZ/microfat/issues/519), [#520](https://github.com/EpicBlackWolfZ/microfat/issues/520), [#527](https://github.com/EpicBlackWolfZ/microfat/issues/527), [#528](https://github.com/EpicBlackWolfZ/microfat/issues/528)
+- **Related Issues**: [#365](https://github.com/nodewright/microfat/issues/365), [#519](https://github.com/nodewright/microfat/issues/519), [#520](https://github.com/nodewright/microfat/issues/520), [#527](https://github.com/nodewright/microfat/issues/527), [#528](https://github.com/nodewright/microfat/issues/528)
 - **Verified By**: [`internal/lifecycle`](../../internal/lifecycle/transaction_test.go), [`rust/crates/microfat-stub-full`](../../rust/crates/microfat-stub-full/src/trim.rs), [`tests/e2e/lifecycle_test.go`](../../tests/e2e/lifecycle_test.go), `LAW-LIFECYCLE-01`
 
 The key words "MUST", "MUST NOT", "REQUIRED", "SHALL", "SHALL NOT", "SHOULD", "SHOULD NOT", "RECOMMENDED", "MAY", and "OPTIONAL" in this document are to be interpreted as described in RFC 2119.

@@ -11,7 +11,7 @@ import (
 	"os/signal"
 	"syscall"
 
-	"github.com/EpicBlackWolfZ/microfat/internal/releaseaudit"
+	"github.com/nodewright/microfat/internal/releaseaudit"
 )
 
 func run(ctx context.Context, args []string, out io.Writer, execute releaseaudit.Execute) error {

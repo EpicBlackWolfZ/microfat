@@ -40,7 +40,7 @@ func expectedResult(name, event, code string) string {
 		}
 		return Skipped
 	}
-	if code == "false" && name != "lint" && name != "gitleaks" {
+	if code == "false" && name != "lint" && name != "gitleaks" && name != "codeql" {
 		return Skipped
 	}
 	return Success

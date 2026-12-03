@@ -3,7 +3,7 @@ package env
 import (
 	"os"
 
-	"github.com/EpicBlackWolfZ/microfat/benchmarks/schema"
+	"github.com/nodewright/microfat/benchmarks/schema"
 )
 
 func Runner() *schema.RunnerInfo {

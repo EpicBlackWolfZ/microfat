@@ -15,7 +15,7 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/EpicBlackWolfZ/microfat/benchmarks/process"
+	"github.com/nodewright/microfat/benchmarks/process"
 )
 
 const (

@@ -11,8 +11,8 @@ import (
 	"syscall"
 	"testing"
 
-	"github.com/EpicBlackWolfZ/microfat/internal/memfd"
-	"github.com/EpicBlackWolfZ/microfat/internal/microarch"
+	"github.com/nodewright/microfat/internal/memfd"
+	"github.com/nodewright/microfat/internal/microarch"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"golang.org/x/sys/unix"

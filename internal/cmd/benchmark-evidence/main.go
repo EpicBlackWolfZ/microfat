@@ -12,9 +12,9 @@ import (
 	"path/filepath"
 	"syscall"
 
-	"github.com/EpicBlackWolfZ/microfat/benchmarks/process"
-	"github.com/EpicBlackWolfZ/microfat/benchmarks/schema"
-	"github.com/EpicBlackWolfZ/microfat/internal/benchmarkevidence"
+	"github.com/nodewright/microfat/benchmarks/process"
+	"github.com/nodewright/microfat/benchmarks/schema"
+	"github.com/nodewright/microfat/internal/benchmarkevidence"
 )
 
 func run(args []string, env benchmarkevidence.Environment, execute benchmarkevidence.Execute, out io.Writer) error {

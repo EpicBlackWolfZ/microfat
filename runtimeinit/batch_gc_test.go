@@ -6,8 +6,8 @@ import (
 	"math"
 	"testing"
 
-	"github.com/EpicBlackWolfZ/microfat/internal/cgroup"
-	"github.com/EpicBlackWolfZ/microfat/internal/format"
+	"github.com/nodewright/microfat/internal/cgroup"
+	"github.com/nodewright/microfat/internal/format"
 	"github.com/stretchr/testify/require"
 )
 

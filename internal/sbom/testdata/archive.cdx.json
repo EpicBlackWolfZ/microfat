@@ -683,8 +683,8 @@
       "bom-ref": "module-336c2b04c8ef3d4205c93336c5f197956f17d8cc902c65b69f1f3209cfa76b09",
       "type": "library",
       "name": "github.com/klauspost/compress",
-      "version": "v1.20.0",
-      "purl": "pkg:golang/github.com/klauspost/compress@v1.20.0",
+      "version": "v1.20.5",
+      "purl": "pkg:golang/github.com/klauspost/compress@v1.20.5",
       "properties": [
         {
           "name": "microfat:module:path",
@@ -692,7 +692,7 @@
         },
         {
           "name": "microfat:module:version",
-          "value": "v1.20.0"
+          "value": "v1.20.5"
         },
         {
           "name": "microfat:component_type",
@@ -700,7 +700,7 @@
         },
         {
           "name": "microfat:module:sum",
-          "value": "h1:a3C1ke2ohxFymNlb2HWAHjDeKCI90scRskErZkR0ezA="
+          "value": "h1:rJj5VjH4xQxbnLphg6eqUcDxRFCw1jpMdDY9qXlrwSs="
         },
         {
           "name": "microfat:module:replace_sum",

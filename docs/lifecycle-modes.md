@@ -243,8 +243,8 @@ validated the tradeoff on your workload—default `auto` dispatch already discov
 entries without an execution-mode override. `microfat` performs no automatic cache retention,
 eviction, or physical disk quota enforcement.
 
-In the bounded prewarm study ([#388](https://github.com/EpicBlackWolfZ/microfat/pull/388),
-[pinned results](https://github.com/EpicBlackWolfZ/microfat/blob/43d7a121c78aab5ecb36f87bbab5e25e8f46d789/experiments/research380/RESULTS.md))
+In the bounded prewarm study ([#388](https://github.com/nodewright/microfat/pull/388),
+[pinned results](https://github.com/nodewright/microfat/blob/43d7a121c78aab5ecb36f87bbab5e25e8f46d789/experiments/research380/RESULTS.md))
 across 1,200 confirmation episodes and 4,000 verified launches of `actionlint` and `Fortio` on one
 native `amd64` desktop (descriptive, non-IID), foreground medians improved and `Fortio` 20 ms
 short-command SLO misses fell from 100/100 to 0/100, while derived deployment-to-first-ready

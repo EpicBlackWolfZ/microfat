@@ -3,8 +3,8 @@
 package main
 
 import (
-	"github.com/EpicBlackWolfZ/microfat/internal/cgroup"
-	"github.com/EpicBlackWolfZ/microfat/internal/lifecycle"
+	"github.com/nodewright/microfat/internal/cgroup"
+	"github.com/nodewright/microfat/internal/lifecycle"
 )
 
 func probeMemfd() MemfdReport {

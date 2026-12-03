@@ -14,8 +14,8 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/EpicBlackWolfZ/microfat/internal/releasesbom"
-	"github.com/EpicBlackWolfZ/microfat/internal/version"
+	"github.com/nodewright/microfat/internal/releasesbom"
+	"github.com/nodewright/microfat/internal/version"
 )
 
 func parseArgs(args []string) (archive, output, format string, err error) {

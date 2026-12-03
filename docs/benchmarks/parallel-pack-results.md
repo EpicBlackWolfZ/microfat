@@ -9,16 +9,16 @@ All 24 paired blocks per cell remain in their original VM cohort.
 
 ## Campaigns
 
-The [initial dispatch, attempt 1](https://github.com/EpicBlackWolfZ/microfat/actions/runs/43744390450/attempts/1)
+The [initial dispatch, attempt 1](https://github.com/nodewright/microfat/actions/runs/43744390450/attempts/1)
 at `7f118cf646a78a2ca07c86c4a61e6bba3f5ff29c` stopped in preflight on all 16
 VMs. The harness failed to decode the pinned corpus manifest's lowercase
 variant fields and reported missing corpus variants. It recorded zero worker
 attempts and all 18,432 planned pairs were missing. This dispatch contributes
 no timing or resource observations.
 
-The [measurement dispatch, attempt 1](https://github.com/EpicBlackWolfZ/microfat/actions/runs/43745098495/attempts/1)
+The [measurement dispatch, attempt 1](https://github.com/nodewright/microfat/actions/runs/43745098495/attempts/1)
 used Go 1.27.4 and source `831c22d865606b89a5a1b59c8d9e15d7a44e3583`. The
-[manifest fix](https://github.com/EpicBlackWolfZ/microfat/pull/458) corrected
+[manifest fix](https://github.com/nodewright/microfat/pull/458) corrected
 harness decoding while preserving the protocol, frozen schedule, and
 production Pack code. All 16 archives matched the GitHub-reported SHA-256.
 Replay checked the preserved schedule, arm inputs, control readbacks, and
@@ -76,11 +76,11 @@ reported one worker. The killed workers left no worker count.
 All successful attempts under finite memory caps that reported at least two
 outer workers stayed within their caps. The default-only OOMs still violate
 the frozen acceptance rule. See
-[production admission](https://github.com/EpicBlackWolfZ/microfat/blob/831c22d865606b89a5a1b59c8d9e15d7a44e3583/internal/pack/parallel.go).
+[production admission](https://github.com/nodewright/microfat/blob/831c22d865606b89a5a1b59c8d9e15d7a44e3583/internal/pack/parallel.go).
 
 The maintainer accepted the documented limits for v0.4.0. The release retains
 production admission with the failures under the tested memory caps recorded
-in [#423](https://github.com/EpicBlackWolfZ/microfat/issues/423).
+in [#423](https://github.com/nodewright/microfat/issues/423).
 
 ## Results by VM
 

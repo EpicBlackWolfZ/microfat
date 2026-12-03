@@ -11,10 +11,10 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/EpicBlackWolfZ/microfat/internal/format"
-	"github.com/EpicBlackWolfZ/microfat/internal/microarch"
-	"github.com/EpicBlackWolfZ/microfat/internal/releaseaudit"
-	"github.com/EpicBlackWolfZ/microfat/internal/releasecheck"
+	"github.com/nodewright/microfat/internal/format"
+	"github.com/nodewright/microfat/internal/microarch"
+	"github.com/nodewright/microfat/internal/releaseaudit"
+	"github.com/nodewright/microfat/internal/releasecheck"
 )
 
 func (c *controller) cliLineage() (Lineage, error) {

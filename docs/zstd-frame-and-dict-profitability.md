@@ -6,7 +6,7 @@ raw `opts.CompressionLevel` dictionary training) and ship explicit opt-in
 complete-byte dictionary profitability gating (`--dict-profitable`, manifest
 `compression.dict_profitable`, `pack.Options.DictProfitable`). This is the
 bounded `v0.4.0` evaluation and deliverable for
-[#409](https://github.com/EpicBlackWolfZ/microfat/issues/409).
+[#409](https://github.com/nodewright/microfat/issues/409).
 
 Known-size Zstd frame/window alternatives (`ResetContentSize`, `32 MiB`/`64 MiB`
 windows, and `EncodeAll` single-segment frames) and `"best"` trainer-level

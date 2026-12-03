@@ -12,8 +12,8 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/EpicBlackWolfZ/microfat/benchmarks/process"
-	"github.com/EpicBlackWolfZ/microfat/internal/p99investigation"
+	"github.com/nodewright/microfat/benchmarks/process"
+	"github.com/nodewright/microfat/internal/p99investigation"
 )
 
 func run(ctx context.Context, args []string, execute p99investigation.Execute) error {

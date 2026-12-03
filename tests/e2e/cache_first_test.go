@@ -14,7 +14,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/EpicBlackWolfZ/microfat/runtimeinfo"
+	"github.com/nodewright/microfat/runtimeinfo"
 	"github.com/stretchr/testify/require"
 	"golang.org/x/sys/unix"
 )

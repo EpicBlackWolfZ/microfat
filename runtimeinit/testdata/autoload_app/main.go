@@ -4,7 +4,7 @@ import (
 	"fmt"
 	"runtime/debug"
 
-	_ "github.com/EpicBlackWolfZ/microfat/runtimeinit/autoload"
+	_ "github.com/nodewright/microfat/runtimeinit/autoload"
 )
 
 func main() {

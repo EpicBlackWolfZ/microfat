@@ -169,10 +169,10 @@ func TestCheckRepositoryAndModuleVersions(t *testing.T) {
 	assert.Equal(t, []string{licApache20, licMIT}, report.RustAllowed)
 
 	err = CheckModuleVersions(t.Context(), repoRoot, "go", map[string]string{
-		"github.com/spf13/cobra":             "v1.10.2",
-		"github.com/klauspost/compress":      "v1.20.5",
-		"github.com/EpicBlackWolfZ/microfat": "(devel)",
-		"example.com/empty":                  "",
+		"github.com/spf13/cobra":         "v1.10.2",
+		"github.com/klauspost/compress":  "v1.20.5",
+		"github.com/nodewright/microfat": "(devel)",
+		"example.com/empty":              "",
 	})
 	require.NoError(t, err)
 
@@ -223,7 +223,7 @@ case "$*" in
       exit 0
     fi
     if [[ "$PWD" == *"/benchmarks/testdata"* ]]; then
-      printf '{"Path":"github.com/EpicBlackWolfZ/microfat/benchmarks/testdata","Main":true}\n'
+      printf '{"Path":"github.com/nodewright/microfat/benchmarks/testdata","Main":true}\n'
       printf '{"Path":"example.com/unexpected-isolated","Version":"v0.1.0"}\n'
       exit 0
     fi

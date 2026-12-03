@@ -4,7 +4,7 @@
 - **Status**: Normative
 - **Date**: 2026-11-28
 - **Related ADRs**: [`ADR-0001`](../design/adr-0001-formal-verification-and-v3-lab.md), [`ADR-0003`](../adr/ADR-0003-dual-tier-cpu-probing-and-arm64-dag-selection.md)
-- **Related Issues**: [#523](https://github.com/EpicBlackWolfZ/microfat/issues/523), [#527](https://github.com/EpicBlackWolfZ/microfat/issues/527), [#528](https://github.com/EpicBlackWolfZ/microfat/issues/528)
+- **Related Issues**: [#523](https://github.com/nodewright/microfat/issues/523), [#527](https://github.com/nodewright/microfat/issues/527), [#528](https://github.com/nodewright/microfat/issues/528)
 - **Verified By**: [`internal/microarch`](../../internal/microarch/compatibility_test.go), [`internal/conformance`](../../internal/conformance/conformance_test.go), [`rust/crates/microfat-stub-core/src/microarch.rs`](../../rust/crates/microfat-stub-core/src/microarch.rs), [`formal/lean/Microfat/Microarch.lean`](../../formal/lean/Microfat/Microarch.lean), [`formal/smt/microarch_dag.smt2`](../../formal/smt/microarch_dag.smt2), `LAW-LEAN-02`, `LAW-KANI-02`, `LAW-SMT-03`, `LAW-MICROARCH-01`
 
 The key words "MUST", "MUST NOT", "REQUIRED", "SHALL", "SHALL NOT", "SHOULD", "SHOULD NOT", "RECOMMENDED", "MAY", and "OPTIONAL" in this document are to be interpreted as described in RFC 2119.

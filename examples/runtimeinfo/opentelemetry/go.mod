@@ -1,9 +1,9 @@
-module github.com/EpicBlackWolfZ/microfat/examples/runtimeinfo/opentelemetry
+module github.com/nodewright/microfat/examples/runtimeinfo/opentelemetry
 
 go 1.27.4
 
 require (
-	github.com/EpicBlackWolfZ/microfat v0.0.0
+	github.com/nodewright/microfat v0.0.0
 	github.com/stretchr/testify v1.12.1
 	go.opentelemetry.io/otel v1.47.0
 	go.opentelemetry.io/otel/exporters/stdout/stdoutmetric v1.47.0
@@ -24,4 +24,4 @@ require (
 	golang.org/x/sys v0.50.0 // indirect
 )
 
-replace github.com/EpicBlackWolfZ/microfat => ../../..
+replace github.com/nodewright/microfat => ../../..

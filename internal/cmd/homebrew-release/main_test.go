@@ -10,7 +10,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/EpicBlackWolfZ/microfat/internal/homebrew"
+	"github.com/nodewright/microfat/internal/homebrew"
 	"github.com/stretchr/testify/require"
 )
 

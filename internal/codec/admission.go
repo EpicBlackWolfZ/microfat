@@ -6,8 +6,8 @@ import (
 	"runtime/debug"
 	"sync"
 
-	"github.com/EpicBlackWolfZ/microfat/internal/cgroup"
 	"github.com/klauspost/compress/zstd"
+	"github.com/nodewright/microfat/internal/cgroup"
 )
 
 const (

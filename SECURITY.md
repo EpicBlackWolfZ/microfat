@@ -26,11 +26,11 @@ If you discover a potential security vulnerability, memory safety flaw, or privi
 ### Responsible Disclosure Process:
 
 1. **GitHub Private Vulnerability Reporting (Preferred)**:
-   - Submit a private report via [GitHub Security Advisories](https://github.com/EpicBlackWolfZ/microfat/security/advisories/new).
+   - Submit a private report via [GitHub Security Advisories](https://github.com/nodewright/microfat/security/advisories/new).
    - Provide reproduction steps, potential impact, affected CPU architectures/cgroup configurations, and suggested fixes (if available).
 
 2. **Direct Maintainer Contact**:
-   - If GitHub Advisories is inaccessible, contact the project maintainer directly via GitHub profile: [@EpicBlackWolfZ](https://github.com/EpicBlackWolfZ).
+   - If GitHub Advisories is inaccessible, contact the project maintainer directly via GitHub profile: [@nodewright](https://github.com/nodewright).
 
 ### What to Include in Your Report:
 - **Vulnerability Description**: Clear explanation of the attack vector (e.g., ELF parser corruption, payload trailer spoofing, `memfd_create` FD leak).

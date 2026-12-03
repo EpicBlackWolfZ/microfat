@@ -12,7 +12,7 @@ import (
 	"path/filepath"
 	"slices"
 
-	"github.com/EpicBlackWolfZ/microfat/internal/releaseworkflow"
+	"github.com/nodewright/microfat/internal/releaseworkflow"
 )
 
 const (

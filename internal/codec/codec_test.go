@@ -8,8 +8,8 @@ import (
 	"math/rand/v2"
 	"testing"
 
-	"github.com/EpicBlackWolfZ/microfat/internal/codec"
-	"github.com/EpicBlackWolfZ/microfat/internal/testutil"
+	"github.com/nodewright/microfat/internal/codec"
+	"github.com/nodewright/microfat/internal/testutil"
 
 	"github.com/stretchr/testify/require"
 )

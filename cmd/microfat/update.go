@@ -6,8 +6,8 @@ import (
 	"errors"
 	"fmt"
 
-	"github.com/EpicBlackWolfZ/microfat/internal/update"
-	"github.com/EpicBlackWolfZ/microfat/internal/version"
+	"github.com/nodewright/microfat/internal/update"
+	"github.com/nodewright/microfat/internal/version"
 	"github.com/spf13/cobra"
 )
 

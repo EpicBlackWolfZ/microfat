@@ -3,8 +3,8 @@ package runner
 import (
 	"testing"
 
-	"github.com/EpicBlackWolfZ/microfat/benchmarks/schema"
-	"github.com/EpicBlackWolfZ/microfat/benchmarks/system"
+	"github.com/nodewright/microfat/benchmarks/schema"
+	"github.com/nodewright/microfat/benchmarks/system"
 	"github.com/stretchr/testify/assert"
 )
 

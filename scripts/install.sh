@@ -11,12 +11,12 @@ microfat_bootstrap() (
     readonly cosign_amd64='v3.1.6@318a99ade4156a0c4113aa983b46c0a0830fa7896a096c63121ee47b610a94c6'
     # renovate: datasource=github-release-attachments depName=sigstore/cosign
     readonly cosign_arm64='v3.1.6@bbb2ebc765f483cf9fac42da8763dddc2b55b350ee12ea0c44a520a6d6d52334'
-    readonly repository='https://github.com/EpicBlackWolfZ/microfat'
+    readonly repository='https://github.com/nodewright/microfat'
     readonly issuer='https://token.actions.githubusercontent.com'
     readonly metadata_limit=1048576
     readonly executable_limit=268435456
     local arch cosign='' pin='' cosign_pin='' cosign_version staging_parent='' stage='' arg checksum_line expected='' actual
-    local asset verifier_info owner mode links parent
+    local asset verifier_info owner mode links parent signer_repository
     local -a forwarded=()
 
     fail() { printf 'microfat bootstrap: %s\n' "$*" >&2; exit 1; }
@@ -145,8 +145,13 @@ microfat_bootstrap() (
     download "${repository}/releases/download/v${helper_version}/checksums.txt" "${stage}/checksums.txt" "${metadata_limit}"
     download "${repository}/releases/download/v${helper_version}/checksums.txt.sig" "${stage}/checksums.txt.sig" "${metadata_limit}"
     # Ambient verifier options must not change the fixed publisher policy.
+    # Helper releases prior to 0.5.0 were signed under EpicBlackWolfZ/microfat.
+    signer_repository=${repository}
+    if [[ ${helper_version} == '0.4.1' ]]; then
+        signer_repository='https://github.com/EpicBlackWolfZ/microfat'
+    fi
     for arg in ${!COSIGN_@} ${!SIGSTORE_@}; do unset "${arg}"; done
-    "${cosign}" verify-blob --certificate-identity "${repository}/.github/workflows/release.yml@refs/tags/v${helper_version}" \
+    "${cosign}" verify-blob --certificate-identity "${signer_repository}/.github/workflows/release.yml@refs/tags/v${helper_version}" \
         --certificate-oidc-issuer "${issuer}" --bundle "${stage}/checksums.txt.sig" "${stage}/checksums.txt" ||
         fail 'helper signature verification failed (staging must permit execution; use --staging-dir if necessary)'
     local checksum_pattern='^([[:xdigit:]]{64}) [ *](.+)$'

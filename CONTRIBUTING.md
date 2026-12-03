@@ -12,8 +12,9 @@ All participants in the `microfat` community are expected to adhere to the [Code
 
 ## 2. Community Channels
 
-- **Discussions & Ideas**: Use [GitHub Discussions](https://github.com/EpicBlackWolfZ/microfat/discussions) for general questions, architecture ideas, and RFC proposals.
-- **Bug Reports & Feature Requests**: Use [GitHub Issues](https://github.com/EpicBlackWolfZ/microfat/issues/new/choose) and select the appropriate issue form.
+- **Discussions & Ideas**: Use [GitHub Discussions](https://github.com/nodewright/microfat/discussions) for general questions, architecture ideas, and RFC proposals.
+- **Roadmap & Research Planning**: Multi-phase planning, benchmark investigations, and future research work live in [GitHub Projects](https://github.com/nodewright/microfat/projects) rather than open GitHub Issues.
+- **Bugs, Features & Accessibility**: Use [GitHub Issues](https://github.com/nodewright/microfat/issues/new/choose) for actionable bugs, focused feature requests, or [accessibility barriers](ACCESSIBILITY.md).
 
 ---
 
@@ -22,7 +23,7 @@ All participants in the `microfat` community are expected to adhere to the [Code
 - **Go Toolchain**: use the exact patch in `go.mod`; CI and qualification builds read that requirement directly.
 - **Tool versions**: [`.config/tool-versions.env`](.config/tool-versions.env) pins Task, GoReleaser, linters, scanners,
   signing tools and SBOM converters for local setup and CI. See [dependency updates](docs/dependency-updates.md).
-- **Git**: Working copy cloned from `https://github.com/EpicBlackWolfZ/microfat`.
+- **Git**: Working copy cloned from `https://github.com/nodewright/microfat`.
 - **Required for `task all`**:
   - `golangci-lint` (use the shared pin)
   - `shellcheck` (use the shared pin)
@@ -45,7 +46,7 @@ binary explicitly with `task all GO=/absolute/path/to/pinned-go/bin/go`.
 
 ```bash
 # Clone the repository
-git clone https://github.com/EpicBlackWolfZ/microfat.git
+git clone https://github.com/nodewright/microfat.git
 cd microfat
 
 # Install the exact Task version using Go module checksum verification
@@ -239,14 +240,19 @@ actionable finding; review the candidate scan after tooling migrations.
 ## 7. Branch Protection & Contribution Flow
 
 > [!NOTE]
-> Direct pushes to `main` and tag overwrites on `v*` are blocked by Repository Rulesets. All contributions must be submitted through Pull Requests.
+> Direct pushes to `main` and tag overwrites on `v*` are blocked by Repository Rulesets. All contributions must be submitted through Pull Requests. The `main` ruleset requires **at least 1 approving review**, **CODEOWNERS review (`@nodewright`)**, **approval of the most recent push**, **dismissal of stale reviews on push**, **resolved conversation threads**, **squash-only merges**, **required web commit signoff**, and **PR-scoped** maintainer bypass (`bypass_mode: pull_request`).
+
+### Commit Signoff & Verification
+
+- Sign off every commit (`Signed-off-by: Name <email>`) using `git commit -s` (or the GitHub web commit signoff setting enabled on the repository).
+- Cryptographically signing commits and tags with SSH or GPG (`Verified` badge on GitHub) is strongly encouraged for maintainers and contributors.
 
 ### Step-by-Step Contribution Flow:
 
-1. **Fork the Repository**: Create a fork of `EpicBlackWolfZ/microfat` on GitHub.
+1. **Fork the Repository**: Create a fork of `nodewright/microfat` on GitHub.
 2. **Create a Topic Branch**:
    ```bash
-   git checkout -b feat/my-awesome-feature
+   git checkout -s -b feat/my-awesome-feature
    ```
 3. **Develop & Test Locally**: Implement your changes and verify with `task all`:
    ```bash
@@ -254,24 +260,25 @@ actionable finding; review the candidate scan after tooling migrations.
    ```
 4. **Push & Open a Pull Request**:
    - Push your branch to your fork.
-   - Open a PR against `main`.
+   - Open a PR against `main`, making sure every commit carries a DCO `Signed-off-by:` trailer (`git commit -s`).
    - Fill out the PR description template.
 5. **Keep Branches Up-to-Date**:
    - If `main` advances, use the 1-click **Update branch** button in the GitHub PR interface.
 6. **Code Review & Resolution**:
-   - Address any reviewer comments. All conversation threads must be resolved before merging.
+   - Address any reviewer comments. All conversation threads must be resolved and the latest push must be approved before merging.
 7. **Merge**:
-   - Once required checks are satisfied and reviews are complete, the maintainer can merge the PR.
+   - Once required checks are satisfied and reviews are complete, squash-merge the PR.
 
 ## 8. Engineering Governance & Documentation-only pull requests
 
 Starting in `v0.5.0` ([ADR-0012](docs/adr/ADR-0012-engineering-governance-and-docs-as-code.md)), architectural decisions belong in [ADRs](docs/adr/README.md), normative contracts in [SPECs](docs/specs/README.md), and formal proof obligations in [the verification ledger](docs/verification/README.md). Behavioral changes require red-to-green TDD evidence, and all documentation is validated as code via `task lint-docs`.
 
 The required CI workflow runs on every pull request to `main`. PR title validation, secret scanning,
-change-classification regression checks, and `task lint-docs` (`id: docs-gate`) also run for
-documentation-only changes. A nonempty diff limited to root Markdown files, Markdown under `docs/`,
-and `LICENSE` skips Go lint, tests, developer runtime checks, vulnerability analysis, benchmarks,
-CodeQL and snapshots at the step/job level, so required statuses finish instead of remaining pending.
+lightweight **CodeQL (`actions`)** scanning, change-classification regression checks, and `task lint-docs`
+(`id: docs-gate`) also run for documentation-only changes. A nonempty diff limited to root Markdown files,
+Markdown under `docs/`, and `LICENSE` skips Go lint, unit/E2E tests, developer runtime checks, vulnerability
+analysis, benchmarks, Go/Rust CodeQL analysis, and snapshots at the step/job level while still running
+`CodeQL (actions)` so required SAST and CI statuses finish cleanly instead of remaining skipped or pending.
 Other paths, mixed changes and empty diffs run code checks.
 
 Classification uses the complete Git diff of the PR merge result against its first parent, with

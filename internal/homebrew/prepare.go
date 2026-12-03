@@ -12,10 +12,10 @@ import (
 	"slices"
 	"time"
 
-	"github.com/EpicBlackWolfZ/microfat/benchmarks/process"
-	"github.com/EpicBlackWolfZ/microfat/internal/installrelease"
-	"github.com/EpicBlackWolfZ/microfat/internal/releaseaudit"
-	"github.com/EpicBlackWolfZ/microfat/internal/releasecheck"
+	"github.com/nodewright/microfat/benchmarks/process"
+	"github.com/nodewright/microfat/internal/installrelease"
+	"github.com/nodewright/microfat/internal/releaseaudit"
+	"github.com/nodewright/microfat/internal/releasecheck"
 )
 
 type release struct {

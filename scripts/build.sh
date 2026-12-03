@@ -18,7 +18,7 @@ case "${ARCH}" in
     amd64|arm64) ;;
     *) echo "Unsupported build architecture: ${ARCH}" >&2; exit 1 ;;
 esac
-LDFLAGS="${LDFLAGS:--s -w -X github.com/EpicBlackWolfZ/microfat/internal/version.Version=${VERSION:-dev} -X github.com/EpicBlackWolfZ/microfat/internal/version.Commit=${COMMIT:-none} -X github.com/EpicBlackWolfZ/microfat/internal/version.Date=${DATE:-unknown} -X github.com/EpicBlackWolfZ/microfat/internal/version.BuiltBy=task -X github.com/EpicBlackWolfZ/microfat/internal/version.Vendor=EpicBlackWolfZ}"
+LDFLAGS="${LDFLAGS:--s -w -X github.com/nodewright/microfat/internal/version.Version=${VERSION:-dev} -X github.com/nodewright/microfat/internal/version.Commit=${COMMIT:-none} -X github.com/nodewright/microfat/internal/version.Date=${DATE:-unknown} -X github.com/nodewright/microfat/internal/version.BuiltBy=task -X github.com/nodewright/microfat/internal/version.Vendor=nodewright}"
 mkdir -p "${BIN_DIR}"
 "${GO}" build -ldflags="${LDFLAGS}" -o "${BIN_DIR}/microfat${SUFFIX}" ./cmd/microfat
 

@@ -2,4 +2,4 @@
 
 package main
 
-import _ "github.com/EpicBlackWolfZ/microfat/runtimeinit/autoload"
+import _ "github.com/nodewright/microfat/runtimeinit/autoload"
