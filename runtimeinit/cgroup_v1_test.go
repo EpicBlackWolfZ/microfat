@@ -34,9 +34,14 @@ func TestAutoTune_CgroupV1CPUOnlyFilesystem(t *testing.T) {
 		wantPolicy   CPUPolicy
 		wantCPUApply bool
 	}{
-		{name: "DefaultStatic", wantPolicy: CPUPolicyStatic, wantCPUApply: true},
+		{name: "DefaultNative", wantPolicy: CPUPolicyNative},
+		{name: "StaticOption", policy: CPUPolicyStatic, wantPolicy: CPUPolicyStatic, wantCPUApply: true},
 		{
-			name: "ExplicitGOMAXPROCS", env: map[string]string{"GOMAXPROCS": "7"},
+			name: "StaticEnvironment", env: map[string]string{format.EnvCPUPolicy: string(CPUPolicyStatic)},
+			wantPolicy: CPUPolicyStatic, wantCPUApply: true,
+		},
+		{
+			name: "ExplicitGOMAXPROCSStatic", policy: CPUPolicyStatic, env: map[string]string{"GOMAXPROCS": "7"},
 			wantPolicy: CPUPolicyStatic,
 		},
 		{name: "NativeOption", policy: CPUPolicyNative, wantPolicy: CPUPolicyNative},

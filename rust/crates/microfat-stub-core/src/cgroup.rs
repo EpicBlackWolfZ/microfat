@@ -7,6 +7,10 @@ use vstd::prelude::*;
 /// Minimum memory headroom reserved for non-heap allocations (64 MiB).
 pub const DEFAULT_MIN_HEADROOM_BYTES: i64 = 64 * 1024 * 1024;
 
+/// Live safety margin added to non-reclaimable cgroup usage (`anon + shmem`) before
+/// tightening cold `memfd` extraction ceilings beyond `DEFAULT_MIN_HEADROOM_BYTES` (8 MiB).
+pub const LIVE_MEMFD_SAFETY_MARGIN_BYTES: i64 = 8 * 1024 * 1024;
+
 /// Maximum sliding window size allowed for the Zstd decoder (128 MiB).
 pub const DEFAULT_ZSTD_MAX_WINDOW: i64 = 128 * 1024 * 1024;
 
@@ -118,6 +122,59 @@ pub const fn retained_memory_limit(limit: i64, retained: i64) -> i64 {
         0
     } else {
         limit - retained
+    }
+}
+
+/// Tightens a finite cgroup memory ceiling for cold `memfd` extraction when live
+/// non-reclaimable memory (`anon + shmem`) plus `safety_margin` exceeds `min_headroom`.
+/// Matches `internal/cgroup.LiveExtractionCeiling` (`LAW-VERUS-11`).
+#[cfg_attr(verus_keep_ghost, verus_spec(
+    result =>
+        ensures
+            result >= 0,
+            ceiling >= 0 ==> result <= ceiling,
+            (ceiling <= 0 || non_reclaimable < 0 || min_headroom < 0 || safety_margin < 0
+                || (non_reclaimable as int) + (safety_margin as int) > i64::MAX as int)
+                ==> result == 0,
+            (ceiling > 0 && non_reclaimable >= 0 && min_headroom >= 0 && safety_margin >= 0
+                && (non_reclaimable as int) + (safety_margin as int) <= (min_headroom as int))
+                ==> result == ceiling,
+            (ceiling > 0 && non_reclaimable >= 0 && min_headroom >= 0 && safety_margin >= 0
+                && (non_reclaimable as int) + (safety_margin as int) > (min_headroom as int)
+                && (non_reclaimable as int) + (safety_margin as int) <= i64::MAX as int
+                && (non_reclaimable as int) + (safety_margin as int) - (min_headroom as int) < (ceiling as int))
+                ==> result as int == (ceiling as int) - ((non_reclaimable as int) + (safety_margin as int) - (min_headroom as int)),
+            (ceiling > 0 && non_reclaimable >= 0 && min_headroom >= 0 && safety_margin >= 0
+                && (non_reclaimable as int) + (safety_margin as int) > (min_headroom as int)
+                && (non_reclaimable as int) + (safety_margin as int) <= i64::MAX as int
+                && (non_reclaimable as int) + (safety_margin as int) - (min_headroom as int) >= (ceiling as int))
+                ==> result == 0,
+))]
+pub const fn live_extraction_ceiling(
+    ceiling: i64,
+    non_reclaimable: i64,
+    min_headroom: i64,
+    safety_margin: i64,
+) -> i64 {
+    if ceiling <= 0
+        || non_reclaimable < 0
+        || min_headroom < 0
+        || safety_margin < 0
+        || non_reclaimable > i64::MAX - safety_margin
+    {
+        0
+    } else {
+        let live_need = non_reclaimable + safety_margin;
+        if live_need <= min_headroom {
+            ceiling
+        } else {
+            let extra = live_need - min_headroom;
+            if extra >= ceiling {
+                0
+            } else {
+                ceiling - extra
+            }
+        }
     }
 }
 
@@ -248,8 +305,8 @@ mod parsers_and_policy {
 
     pub fn resolve_cpu_policy(raw: Option<&[u8]>) -> CpuPolicy {
         match raw.map(trim_ascii_ws) {
-            Some(v) if v.eq_ignore_ascii_case(b"native") => CpuPolicy::Native,
-            _ => CpuPolicy::Static,
+            Some(v) if v.eq_ignore_ascii_case(b"static") => CpuPolicy::Static,
+            _ => CpuPolicy::Native,
         }
     }
 
@@ -538,7 +595,7 @@ mod parsers_and_policy {
         }
     }
 
-    /// Parses cgroup v2 `memory.max` / `memory.high` contents (`"max"` -> `Some(None)`).
+    /// Parses cgroup v2 `memory.max` / `memory.high` / `memory.current` contents (`"max"` -> `Some(None)`).
     pub fn parse_cgroup_v2_memory_bytes(raw: &[u8]) -> Option<Option<i64>> {
         let trimmed = trim_ascii_ws(raw);
         if trimmed.is_empty() {
@@ -549,6 +606,100 @@ mod parsers_and_policy {
         }
         let val = u64_to_i64(parse_u64_ascii(trimmed)?)?;
         Some(Some(val))
+    }
+
+    /// Splits a single `memory.stat` line into `(key, value_bytes)` slices.
+    pub fn parse_memory_stat_line(raw_line: &[u8]) -> Option<(&[u8], &[u8])> {
+        let line = trim_ascii_ws(raw_line);
+        if line.is_empty() {
+            return None;
+        }
+        let mut sep = None;
+        for (i, &b) in line.iter().enumerate() {
+            if matches!(b, b' ' | b'\t') {
+                sep = Some(i);
+                break;
+            }
+        }
+        let idx = sep?;
+        let key = &line[..idx];
+        let val = trim_ascii_ws(&line[idx + 1..]);
+        if key.is_empty() || val.is_empty() {
+            return None;
+        }
+        Some((key, val))
+    }
+
+    /// Parses cgroup v2 `memory.stat` non-reclaimable usage (`anon + shmem`), ignoring reclaimable `file` cache.
+    pub fn parse_cgroup_v2_memory_stat_non_reclaimable(raw: &[u8]) -> Option<i64> {
+        let mut anon = 0i64;
+        let mut shmem = 0i64;
+        let mut saw_anon = false;
+        let mut saw_shmem = false;
+
+        for raw_line in raw.split(|&b| b == b'\n') {
+            let Some((key, val_bytes)) = parse_memory_stat_line(raw_line) else {
+                continue;
+            };
+            if key == b"anon" {
+                anon = u64_to_i64(parse_u64_ascii(val_bytes)?)?;
+                saw_anon = true;
+            } else if key == b"shmem" {
+                shmem = u64_to_i64(parse_u64_ascii(val_bytes)?)?;
+                saw_shmem = true;
+            }
+        }
+        if !saw_anon && !saw_shmem {
+            return None;
+        }
+        Some(anon.saturating_add(shmem))
+    }
+
+    /// Parses cgroup v1 `memory.stat` non-reclaimable usage (`total_rss + total_shmem`, fallback `rss + shmem`).
+    pub fn parse_cgroup_v1_memory_stat_non_reclaimable(raw: &[u8]) -> Option<i64> {
+        let mut total_rss = 0i64;
+        let mut total_shmem = 0i64;
+        let mut rss = 0i64;
+        let mut shmem = 0i64;
+        let mut saw_total = false;
+        let mut saw_local = false;
+
+        for raw_line in raw.split(|&b| b == b'\n') {
+            let Some((key, val_bytes)) = parse_memory_stat_line(raw_line) else {
+                continue;
+            };
+            if key == b"total_rss" {
+                total_rss = u64_to_i64(parse_u64_ascii(val_bytes)?)?;
+                saw_total = true;
+            } else if key == b"total_shmem" {
+                total_shmem = u64_to_i64(parse_u64_ascii(val_bytes)?)?;
+                saw_total = true;
+            } else if key == b"rss" {
+                rss = u64_to_i64(parse_u64_ascii(val_bytes)?)?;
+                saw_local = true;
+            } else if key == b"shmem" {
+                shmem = u64_to_i64(parse_u64_ascii(val_bytes)?)?;
+                saw_local = true;
+            }
+        }
+        if saw_total {
+            Some(total_rss.saturating_add(total_shmem))
+        } else if saw_local {
+            Some(rss.saturating_add(shmem))
+        } else {
+            None
+        }
+    }
+
+    /// Caps non-reclaimable stat totals by `memory.current` / `memory.usage_in_bytes` when readable.
+    pub const fn cap_non_reclaimable_by_current(non_reclaimable: i64, current: Option<i64>) -> i64 {
+        if non_reclaimable <= 0 {
+            return 0;
+        }
+        match current {
+            Some(cur) if cur >= 0 && cur < non_reclaimable => cur,
+            _ => non_reclaimable,
+        }
     }
 
     /// Parses cgroup v2 `cpu.max` (`"<quota> <period>"` or `"max <period>"`).
@@ -887,8 +1038,12 @@ mod tests {
         assert_eq!(zstd_decoder_memory(256, 256, 0, 512), Some(512));
         assert_eq!(zstd_decoder_memory(256, 256, 1, 512), None);
 
-        assert_eq!(resolve_cpu_policy(None), CpuPolicy::Static);
+        assert_eq!(resolve_cpu_policy(None), CpuPolicy::Native);
+        assert_eq!(resolve_cpu_policy(Some(b"")), CpuPolicy::Native);
+        assert_eq!(resolve_cpu_policy(Some(b"invalid")), CpuPolicy::Native);
         assert_eq!(resolve_cpu_policy(Some(b" NATIVE ")), CpuPolicy::Native);
+        assert_eq!(resolve_cpu_policy(Some(b" static ")), CpuPolicy::Static);
+        assert_eq!(resolve_cpu_policy(Some(b"STATIC")), CpuPolicy::Static);
         assert_eq!(
             parse_gc_profile(Some(b"latency-critical")),
             GcProfile::LatencyCritical
@@ -1079,6 +1234,94 @@ mod tests {
             admit_v3_decode_workers(4, 10, 32 * MB, MB, 8 * MB, 12 * MB, 64 * MB, Some(104 * MB)),
             None
         );
+
+        // Live extraction ceiling & memory.stat non-reclaimable parsers.
+        assert_eq!(
+            live_extraction_ceiling(
+                0,
+                0,
+                DEFAULT_MIN_HEADROOM_BYTES,
+                LIVE_MEMFD_SAFETY_MARGIN_BYTES
+            ),
+            0
+        );
+        assert_eq!(
+            live_extraction_ceiling(
+                256 * MB,
+                -1,
+                DEFAULT_MIN_HEADROOM_BYTES,
+                LIVE_MEMFD_SAFETY_MARGIN_BYTES
+            ),
+            0
+        );
+        assert_eq!(
+            live_extraction_ceiling(256 * MB, i64::MAX, DEFAULT_MIN_HEADROOM_BYTES, 1),
+            0
+        );
+        assert_eq!(
+            live_extraction_ceiling(
+                256 * MB,
+                56 * MB,
+                DEFAULT_MIN_HEADROOM_BYTES,
+                LIVE_MEMFD_SAFETY_MARGIN_BYTES
+            ),
+            256 * MB
+        );
+        assert_eq!(
+            live_extraction_ceiling(
+                400 * MB,
+                200 * MB,
+                DEFAULT_MIN_HEADROOM_BYTES,
+                LIVE_MEMFD_SAFETY_MARGIN_BYTES
+            ),
+            256 * MB
+        );
+        assert_eq!(
+            live_extraction_ceiling(
+                256 * MB,
+                312 * MB,
+                DEFAULT_MIN_HEADROOM_BYTES,
+                LIVE_MEMFD_SAFETY_MARGIN_BYTES
+            ),
+            0
+        );
+
+        assert_eq!(
+            parse_cgroup_v2_memory_stat_non_reclaimable(
+                b"anon 1048576\nfile 536870912\nshmem 2097152\nslab 65536\n"
+            ),
+            Some(3_145_728)
+        );
+        assert_eq!(
+            parse_cgroup_v2_memory_stat_non_reclaimable(b"file 536870912\n"),
+            None
+        );
+        assert_eq!(
+            parse_cgroup_v2_memory_stat_non_reclaimable(b"anon bad\n"),
+            None
+        );
+        assert_eq!(
+            parse_cgroup_v1_memory_stat_non_reclaimable(
+                b"rss 100\nshmem 50\ntotal_rss 4096\ntotal_shmem 2048\n"
+            ),
+            Some(6144)
+        );
+        assert_eq!(
+            parse_cgroup_v1_memory_stat_non_reclaimable(b"rss 100\nshmem 50\n"),
+            Some(150)
+        );
+        assert_eq!(
+            parse_cgroup_v1_memory_stat_non_reclaimable(b"cache 1000\n"),
+            None
+        );
+        assert_eq!(
+            parse_cgroup_v1_memory_stat_non_reclaimable(b"total_rss bad\n"),
+            None
+        );
+        assert_eq!(cap_non_reclaimable_by_current(0, Some(10)), 0);
+        assert_eq!(cap_non_reclaimable_by_current(500, Some(200)), 200);
+        assert_eq!(cap_non_reclaimable_by_current(500, Some(800)), 500);
+        assert_eq!(cap_non_reclaimable_by_current(500, None), 500);
     }
 }
 
@@ -1274,6 +1517,84 @@ mod kani_proofs {
                 (Some(c), Some(bv)) if c < UNLIMITED_CGROUP_V1_THRESHOLD && c < bv
             );
             assert!(extra_worker < 0 || base.is_none() || finite_too_small);
+        }
+    }
+
+    #[kani::proof]
+    fn verify_live_extraction_ceiling_bounds_and_monotonicity() {
+        let ceiling: i64 = kani::any();
+        let non_reclaimable: i64 = kani::any();
+        let min_headroom: i64 = kani::any();
+        let safety_margin: i64 = kani::any();
+
+        let got = live_extraction_ceiling(ceiling, non_reclaimable, min_headroom, safety_margin);
+        assert!(got >= 0);
+        if ceiling >= 0 {
+            assert!(got <= ceiling);
+        }
+
+        let valid = ceiling > 0
+            && non_reclaimable >= 0
+            && min_headroom >= 0
+            && safety_margin >= 0
+            && (non_reclaimable as i128) + (safety_margin as i128) <= (i64::MAX as i128);
+        if !valid {
+            assert_eq!(got, 0);
+        } else {
+            let live_need = (non_reclaimable as i128) + (safety_margin as i128);
+            if live_need <= (min_headroom as i128) {
+                assert_eq!(got, ceiling);
+            } else {
+                let extra = live_need - (min_headroom as i128);
+                if extra >= (ceiling as i128) {
+                    assert_eq!(got, 0);
+                } else {
+                    assert_eq!(got as i128, (ceiling as i128) - extra);
+                }
+            }
+        }
+    }
+
+    #[kani::proof]
+    #[kani::unwind(10)]
+    fn verify_memory_stat_parsers_no_panic() {
+        let buf: [u8; 8] = kani::any();
+        let len: usize = kani::any();
+        kani::assume(len <= buf.len());
+        let slice = &buf[..len];
+
+        let parsed = parse_memory_stat_line(slice);
+        kani::cover!(parsed.is_some());
+        kani::cover!(parsed.is_none());
+        if let Some((key, val)) = parsed {
+            assert!(!key.is_empty() && !val.is_empty());
+            assert!(key.len() + val.len() < len);
+        }
+
+        let non_recl: i64 = kani::any();
+        let current: Option<i64> = kani::any();
+        let capped = cap_non_reclaimable_by_current(non_recl, current);
+        assert!(capped >= 0);
+        if non_recl > 0 {
+            assert!(capped <= non_recl);
+        } else {
+            assert_eq!(capped, 0);
+        }
+    }
+
+    #[kani::proof]
+    #[kani::unwind(12)]
+    fn verify_resolve_cpu_policy_defaults_native() {
+        let buf: [u8; 10] = kani::any();
+        let len: usize = kani::any();
+        kani::assume(len <= buf.len());
+        let is_some: bool = kani::any();
+        let input = if is_some { Some(&buf[..len]) } else { None };
+        let got = resolve_cpu_policy(input);
+        kani::cover!(got == CpuPolicy::Static);
+        kani::cover!(got == CpuPolicy::Native);
+        if !is_some {
+            assert_eq!(got, CpuPolicy::Native);
         }
     }
 }

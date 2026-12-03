@@ -25,6 +25,7 @@ const (
 	cpuQuotaObserve   = "observe"
 	cpuQuotaOption    = "option"
 	cpuQuotaNative    = string(runtimeinit.CPUPolicyNative)
+	cpuQuotaStatic    = string(runtimeinit.CPUPolicyStatic)
 	cpuQuotaFixture   = "./testdata/cpu_quota_reporter"
 	cpuQuotaMemory    = int64(1 << 30)
 	cpuQuotaInitial   = int64(150000)
@@ -76,9 +77,12 @@ func cpuQuotaProducts(t *testing.T) (string, string, map[string]string) {
 func cpuQuotaCases(reporter, autoload string, fat map[string]string) []cpuQuotaCase {
 	cases := []cpuQuotaCase{
 		{name: "go-native-control", path: reporter, mode: cpuQuotaObserve, initial: 2, raised: 3, lowered: 2},
+		{name: "runtimeinit-default", path: reporter, mode: "environment", initial: 2, raised: 3, lowered: 2, memory: true},
 		{name: "runtimeinit-option", path: reporter, mode: cpuQuotaOption, initial: 2, raised: 3, lowered: 2, memory: true},
 		{name: "runtimeinit-environment", path: reporter, mode: "environment", policy: cpuQuotaNative,
 			initial: 2, raised: 3, lowered: 2, memory: true},
+		{name: "runtimeinit-static", path: reporter, mode: "environment", policy: cpuQuotaStatic,
+			initial: 1, raised: 1, lowered: 1, memory: true},
 		{name: "runtimeinit-repeated", path: reporter, mode: "repeated", initial: 2, raised: 3, lowered: 2, memory: true},
 		{name: "runtimeinit-explicit", path: reporter, mode: cpuQuotaOption, maxProcs: "4",
 			initial: 4, raised: 4, lowered: 4, memory: true},
@@ -90,23 +94,25 @@ func cpuQuotaCases(reporter, autoload string, fat map[string]string) []cpuQuotaC
 			initial: 2, raised: 2, lowered: 2, memory: true},
 		{name: "runtimeinit-quota-default-disabled", path: reporter, mode: cpuQuotaOption, godebug: "containermaxprocs=0,updatemaxprocs=1",
 			initial: cpuQuotaMinCPUs, raised: cpuQuotaMinCPUs, lowered: cpuQuotaMinCPUs, memory: true},
-		{name: "runtimeinit-autoload", path: autoload, mode: "autoload", policy: cpuQuotaNative,
+		{name: "runtimeinit-autoload", path: autoload, mode: "autoload",
 			initial: 2, raised: 3, lowered: 2, memory: true},
 	}
 	for _, profile := range []string{launcherFullProfile, launcherMinimalProfile} {
 		for _, mode := range []string{execModeMemfd, execModeCache} {
 			prefix := profile + "/" + mode
 			cases = append(cases,
+				cpuQuotaCase{name: prefix + "/default", path: fat[profile], mode: cpuQuotaObserve, execMode: mode,
+					initial: 2, raised: 3, lowered: 2, memory: true},
 				cpuQuotaCase{name: prefix + "/native", path: fat[profile], mode: cpuQuotaObserve, execMode: mode, policy: cpuQuotaNative,
 					initial: 2, raised: 3, lowered: 2, memory: true},
-				cpuQuotaCase{name: prefix + "/native-runtimeinit", path: fat[profile], mode: "repeated", execMode: mode, policy: cpuQuotaNative,
+				cpuQuotaCase{name: prefix + "/native-runtimeinit", path: fat[profile], mode: "repeated", execMode: mode,
 					initial: 2, raised: 3, lowered: 2, memory: true},
-				cpuQuotaCase{name: prefix + "/static", path: fat[profile], mode: cpuQuotaObserve, execMode: mode,
+				cpuQuotaCase{name: prefix + "/static", path: fat[profile], mode: cpuQuotaObserve, execMode: mode, policy: cpuQuotaStatic,
 					initial: 1, raised: 1, lowered: 1, memory: true},
 				cpuQuotaCase{name: prefix + "/explicit", path: fat[profile], mode: cpuQuotaObserve, execMode: mode,
-					policy: cpuQuotaNative, maxProcs: "4", initial: 4, raised: 4, lowered: 4, memory: true},
+					maxProcs: "4", initial: 4, raised: 4, lowered: 4, memory: true},
 				cpuQuotaCase{name: prefix + "/dry-run", path: fat[profile], mode: cpuQuotaObserve, execMode: mode,
-					policy: cpuQuotaNative, initial: 2, raised: 3, lowered: 2, dryRun: true})
+					initial: 2, raised: 3, lowered: 2, dryRun: true})
 		}
 	}
 	return cases
@@ -151,8 +157,11 @@ func cpuQuotaEnv(tc cpuQuotaCase, phase, cache string) []string {
 		godebug = cpuQuotaGODEBUG
 	}
 	env = append(env, "GODEBUG="+godebug, "MICROFAT_CPU_QUOTA_FIXTURE="+tc.mode, "MICROFAT_CPU_QUOTA_PHASE="+phase,
-		"MICROFAT_CPU_POLICY="+tc.policy, "MICROFAT_EXEC_MODE="+tc.execMode, "MICROFAT_GC_PROFILE=latency_critical",
+		"MICROFAT_EXEC_MODE="+tc.execMode, "MICROFAT_GC_PROFILE=latency_critical",
 		"MICROFAT_CACHE_DIR="+cache)
+	if tc.policy != "" {
+		env = append(env, "MICROFAT_CPU_POLICY="+tc.policy)
+	}
 	if tc.maxProcs != "" {
 		env = append(env, "GOMAXPROCS="+tc.maxProcs)
 	}
@@ -281,7 +290,7 @@ func assertCPUQuotaState(t *testing.T, tc cpuQuotaCase, state cpuQuotaObservatio
 	} else if tc.execMode == execModeCache {
 		require.NotContains(t, state.Executable, "memfd:")
 	}
-	if tc.policy == cpuQuotaNative || tc.mode == cpuQuotaOption || tc.mode == "repeated" || tc.mode == "dry-run" {
+	if tc.policy != cpuQuotaStatic || tc.mode == cpuQuotaOption || tc.mode == "repeated" || tc.mode == "dry-run" {
 		require.Equal(t, tc.maxProcs, state.EnvMaxProcs, "native mode injected GOMAXPROCS")
 	}
 	if tc.godebug != "" {

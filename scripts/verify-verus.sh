@@ -36,8 +36,8 @@ fi
 
 verus_out="$(verus --crate-type=lib rust/crates/microfat-stub-core/src/lib.rs 2>&1)"
 printf '%s\n' "${verus_out}"
-if ! grep -Fq 'verification results:: 20 verified, 0 errors' <<< "${verus_out}"; then
-    echo 'Verus verification did not report 20 verified, 0 errors' >&2
+if ! grep -Fq 'verification results:: 21 verified, 0 errors' <<< "${verus_out}"; then
+    echo 'Verus verification did not report 21 verified, 0 errors' >&2
     exit 1
 fi
 
@@ -78,4 +78,4 @@ if ! grep -Fq 'postcondition not satisfied' <<< "${proto_mutant_out}"; then
     echo 'Verus protocol mutant failed, but not on expected postcondition violation' >&2
     exit 1
 fi
-printf 'Verus %s verified 20/20 contracts, confirmed %s dual-build, and rejected 2 mutants.\n' "${verus_ver}" "${RUST_VERSION}"
+printf 'Verus %s verified 21/21 contracts, confirmed %s dual-build, and rejected 2 mutants.\n' "${verus_ver}" "${RUST_VERSION}"

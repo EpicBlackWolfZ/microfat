@@ -128,6 +128,7 @@ pub fn plan_v3_extraction(
     self_fd: libc::c_int,
     mapped: Option<&MappedFile>,
     index: &V3ValidatedIndex<'_>,
+    for_memfd: bool,
 ) -> Result<V3ExtractionPlan, &'static str> {
     let payload_i64 = i64::try_from(index.selected.uncompressed_size)
         .map_err(|_| "payload size overflows i64")?;
@@ -221,9 +222,9 @@ pub fn plan_v3_extraction(
     let cpu_cap = limits
         .and_then(|l| compute_gomaxprocs(l.quota_us, l.period_us))
         .map_or_else(online_cpu_count, |q| usize::try_from(q).unwrap_or(1).max(1));
-    let ceiling_opt = limits.and_then(|l| l.effective_memory_limit);
+    let ceiling_opt = limits.and_then(|l| l.extraction_ceiling(for_memfd));
 
-    let workers = admit_v3_decode_workers(
+    let workers = match admit_v3_decode_workers(
         cpu_cap,
         unique_blocks,
         payload_i64,
@@ -232,8 +233,28 @@ pub fn plan_v3_extraction(
         extra_worker,
         DEFAULT_MIN_HEADROOM_BYTES,
         ceiling_opt,
-    )
-    .ok_or("estimated extraction memory exceeds cgroup ceiling")?;
+    ) {
+        Some(w) => w,
+        None => {
+            if for_memfd
+                && limits.is_some_and(|l| l.live_memfd_tightened())
+                && admit_v3_decode_workers(
+                    cpu_cap,
+                    unique_blocks,
+                    payload_i64,
+                    dict_i64,
+                    base_decoder,
+                    extra_worker,
+                    DEFAULT_MIN_HEADROOM_BYTES,
+                    limits.and_then(|l| l.effective_memory_limit),
+                )
+                .is_some()
+            {
+                return Err("estimated extraction memory exceeds live cgroup headroom");
+            }
+            return Err("estimated extraction memory exceeds cgroup ceiling");
+        }
+    };
 
     Ok(V3ExtractionPlan {
         zstd_max_window,
@@ -813,17 +834,48 @@ mod tests {
             )
             .unwrap();
 
-            let limits = Some(CgroupLimits {
+            let base_limits = CgroupLimits {
                 version: 2,
                 memory_limit: Some(256 * 1024 * 1024),
                 memory_high: None,
                 effective_memory_limit: Some(256 * 1024 * 1024),
+                live_memfd_ceiling: Some(256 * 1024 * 1024),
                 quota_us: 400_000,
                 period_us: 100_000,
-            });
-            let plan = plan_v3_extraction(limits, src_fd.as_raw_fd(), mapped.as_ref(), &validated)
-                .unwrap();
+            };
+            let plan = plan_v3_extraction(
+                Some(base_limits),
+                src_fd.as_raw_fd(),
+                mapped.as_ref(),
+                &validated,
+                true,
+            )
+            .unwrap();
             assert!(plan.workers >= 2);
+
+            let tight_limits = Some(CgroupLimits {
+                live_memfd_ceiling: Some(32 * 1024 * 1024),
+                ..base_limits
+            });
+            assert_eq!(
+                plan_v3_extraction(
+                    tight_limits,
+                    src_fd.as_raw_fd(),
+                    mapped.as_ref(),
+                    &validated,
+                    true,
+                )
+                .unwrap_err(),
+                "estimated extraction memory exceeds live cgroup headroom"
+            );
+            assert!(plan_v3_extraction(
+                tight_limits,
+                src_fd.as_raw_fd(),
+                mapped.as_ref(),
+                &validated,
+                false,
+            )
+            .is_ok());
             let dict = load_verified_v3_dict(src_fd.as_raw_fd(), mapped.as_ref(), validated.dict);
             assert!(dict.is_some());
 

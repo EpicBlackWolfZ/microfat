@@ -1,4 +1,4 @@
-package e2e
+package e2e_test
 
 import (
 	"os"
@@ -18,7 +18,11 @@ const (
 	runnerExitCodeUsageError      = 64
 	runnerExitCodeSelfTestFailure = 99
 	runnerExitCodeMemfdDenied     = 42
+	runnerExitCodeCloneDenied     = 42 // 40 + EPERM(1) + EPERM(1)
+	runnerExitCodeCloneAllowed    = 84 // 40 + EINVAL(22) + EINVAL(22)
+	cloneProbeExpectedOutput      = "CLONE_PROBE\n"
 	testSimulatedTID              = 1337
+	blockThreadsStressRuns        = 10
 )
 
 func TestClassifySeccompResult(t *testing.T) {
@@ -236,5 +240,30 @@ func main() {
 		assert.Equal(t, runnerExitCodeSelfTestFailure, exitErr.ExitCode())
 		assert.Contains(t, string(runOut), "prctl seccomp fallback failed on thread 42")
 		assert.NoFileExists(t, markerFile)
+	})
+
+	t.Run("BlockThreadsExecutesSingleThreadedAndDeniesClone", func(t *testing.T) {
+		cloneProbeBin := filepath.Join(tempDir, "clone-probe")
+		writeStaticCloneProbeLinuxELF(t, currentHostArch, cloneProbeBin)
+
+		directOut, err := exec.Command(cloneProbeBin).CombinedOutput()
+		var exitErr *exec.ExitError
+		require.Error(t, err)
+		require.ErrorAs(t, err, &exitErr)
+		assert.Equal(t, runnerExitCodeCloneAllowed, exitErr.ExitCode(), "direct output: %s", string(directOut))
+		assert.Equal(t, cloneProbeExpectedOutput, string(directOut))
+
+		for i := range blockThreadsStressRuns {
+			cmd := exec.Command(runnerBin, seccomp.FlagBlockThreads, cloneProbeBin)
+			runOut, runErr := cmd.CombinedOutput()
+			require.Error(t, runErr, "iteration %d failed unexpectedly without exit error: %s", i, string(runOut))
+			var blockExit *exec.ExitError
+			require.ErrorAs(t, runErr, &blockExit)
+			assert.Equal(t, runnerExitCodeCloneDenied, blockExit.ExitCode(), "iteration %d output: %s", i, string(runOut))
+			assert.Equal(t, cloneProbeExpectedOutput, string(runOut))
+		}
+
+		trueOut, err := exec.Command(runnerBin, seccomp.FlagBlockThreads, "/bin/true").CombinedOutput()
+		require.NoError(t, err, "single-threaded /bin/true failed under --block-threads: %s", string(trueOut))
 	})
 }

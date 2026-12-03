@@ -62,17 +62,17 @@ func defaultConfig() *config {
 		liveHeapEstimateBytes: 0,
 		explicitGOGC:          nil,
 		dryRun:                false,
-		cpuPolicy:             CPUPolicyStatic,
+		cpuPolicy:             CPUPolicyNative,
 	}
 }
 
 // WithCPUPolicy chooses CPU tuning independently of memory and GC tuning.
-// CPUPolicyNative leaves GOMAXPROCS untouched, preserving Go's automatic CPU updates
-// when enabled by the application and runtime. MICROFAT_CPU_POLICY overrides this option.
-// Invalid policies use the default static policy.
+// CPUPolicyNative (the default) leaves GOMAXPROCS untouched, preserving Go's automatic
+// CPU updates when enabled by the application and runtime. MICROFAT_CPU_POLICY overrides
+// this option. Invalid policies use the default native policy.
 func WithCPUPolicy(policy CPUPolicy) Option {
 	return func(c *config) {
-		c.cpuPolicy = cgroup.ResolveCPUPolicy(string(policy), CPUPolicyStatic)
+		c.cpuPolicy = cgroup.ResolveCPUPolicy(string(policy), CPUPolicyNative)
 	}
 }
 

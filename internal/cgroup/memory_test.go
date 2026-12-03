@@ -128,3 +128,37 @@ func TestZstdDecoderMemoryBounds(t *testing.T) {
 		})
 	}
 }
+
+func TestLiveExtractionCeiling(t *testing.T) {
+	t.Parallel()
+	const (
+		mib      int64 = 1024 * 1024
+		headroom int64 = DefaultMinHeadroomBytes
+		margin   int64 = DefaultLiveMemfdSafetyMarginBytes
+	)
+	for _, tc := range []struct {
+		name                                               string
+		ceiling, nonReclaimable, minHeadroom, safetyMargin int64
+		want                                               int64
+	}{
+		{"zero_ceiling", 0, 0, headroom, margin, 0},
+		{"negative_ceiling", -1, 0, headroom, margin, 0},
+		{"negative_non_reclaimable", 256 * mib, -1, headroom, margin, 0},
+		{"negative_headroom", 256 * mib, 0, -1, margin, 0},
+		{"negative_margin", 256 * mib, 0, headroom, -1, 0},
+		{"overflow_non_reclaimable_plus_margin", 256 * mib, math.MaxInt64, headroom, 1, 0},
+		{"below_headroom_preserves_ceiling", 256 * mib, 16 * mib, headroom, margin, 256 * mib},
+		{"exact_headroom_boundary_preserves", 256 * mib, 56 * mib, headroom, margin, 256 * mib},
+		{"one_byte_over_headroom_tightens", 256 * mib, 56*mib + 1, headroom, margin, 256*mib - 1},
+		{"high_pressure_tightens_ceiling", 400 * mib, 200 * mib, headroom, margin, 256 * mib},
+		{"exact_exhaustion_returns_zero", 256 * mib, 312 * mib, headroom, margin, 0},
+		{"over_exhaustion_returns_zero", 256 * mib, 400 * mib, headroom, margin, 0},
+		{"max_int64_ceiling_no_overflow", math.MaxInt64, headroom, headroom, margin, math.MaxInt64 - margin},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			got := LiveExtractionCeiling(tc.ceiling, tc.nonReclaimable, tc.minHeadroom, tc.safetyMargin)
+			require.Equal(t, tc.want, got)
+		})
+	}
+}

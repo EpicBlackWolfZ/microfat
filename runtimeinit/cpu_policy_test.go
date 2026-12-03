@@ -30,16 +30,16 @@ func TestWithCPUPolicy(t *testing.T) {
 	}{
 		{name: "Static", policy: CPUPolicyStatic, want: CPUPolicyStatic},
 		{name: "Native", policy: CPUPolicyNative, want: CPUPolicyNative},
-		{name: "NormalizedNative", policy: " NATIVE ", want: CPUPolicyNative},
-		{name: "EmptyDefaultsToStatic", want: CPUPolicyStatic},
-		{name: "InvalidDefaultsToStatic", policy: "other", want: CPUPolicyStatic},
+		{name: "NormalizedStatic", policy: " STATIC ", want: CPUPolicyStatic},
+		{name: "EmptyDefaultsToNative", want: CPUPolicyNative},
+		{name: "InvalidDefaultsToNative", policy: "other", want: CPUPolicyNative},
 	}
 
 	for _, tc := range testCases {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			cfg := defaultConfig()
-			assert.Equal(t, CPUPolicyStatic, cfg.cpuPolicy)
+			assert.Equal(t, CPUPolicyNative, cfg.cpuPolicy)
 			WithCPUPolicy(tc.policy)(cfg)
 			assert.Equal(t, tc.want, cfg.cpuPolicy)
 		})
@@ -59,9 +59,14 @@ func TestAutoTune_CPUPolicy(t *testing.T) {
 		wantCPUPlan   bool
 		wantCPUSetter bool
 	}{
-		{name: "DefaultStatic", wantPolicy: CPUPolicyStatic, wantCPUPlan: true, wantCPUSetter: true},
+		{name: "DefaultNative", wantPolicy: CPUPolicyNative},
+		{name: "StaticOption", policy: CPUPolicyStatic, wantPolicy: CPUPolicyStatic, wantCPUPlan: true, wantCPUSetter: true},
 		{name: "NativeOption", policy: CPUPolicyNative, wantPolicy: CPUPolicyNative},
 		{name: "NativeEnvironment", envPolicy: string(CPUPolicyNative), wantPolicy: CPUPolicyNative},
+		{
+			name: "StaticEnvironment", envPolicy: string(CPUPolicyStatic),
+			wantPolicy: CPUPolicyStatic, wantCPUPlan: true, wantCPUSetter: true,
+		},
 		{
 			name: "NativeEnvironmentOverridesStatic", policy: CPUPolicyStatic,
 			envPolicy: string(CPUPolicyNative), wantPolicy: CPUPolicyNative,
@@ -70,28 +75,22 @@ func TestAutoTune_CPUPolicy(t *testing.T) {
 			name: "StaticEnvironmentOverridesNative", policy: CPUPolicyNative, envPolicy: "static",
 			wantPolicy: CPUPolicyStatic, wantCPUPlan: true, wantCPUSetter: true,
 		},
-		{name: "NormalizedEnvironment", envPolicy: " NaTiVe \t", wantPolicy: CPUPolicyNative},
-		{name: "InvalidEnvironmentPreservesNative", policy: CPUPolicyNative, envPolicy: "other", wantPolicy: CPUPolicyNative},
+		{name: "NormalizedEnvironmentStatic", envPolicy: " StAtIc \t", wantPolicy: CPUPolicyStatic, wantCPUPlan: true, wantCPUSetter: true},
 		{
-			name: "InvalidEnvironmentPreservesStaticDefault", envPolicy: "other",
+			name: "InvalidEnvironmentPreservesStatic", policy: CPUPolicyStatic, envPolicy: "other",
 			wantPolicy: CPUPolicyStatic, wantCPUPlan: true, wantCPUSetter: true,
 		},
+		{name: "InvalidEnvironmentPreservesNativeDefault", envPolicy: "other", wantPolicy: CPUPolicyNative},
 		{
-			name: "StaticRespectsExplicitGOMAXPROCS", maxProcsEnv: "7",
+			name: "StaticRespectsExplicitGOMAXPROCS", policy: CPUPolicyStatic, maxProcsEnv: "7",
 			wantPolicy: CPUPolicyStatic,
 		},
 		{
-			name: "NativeRespectsExplicitGOMAXPROCS", policy: CPUPolicyNative, maxProcsEnv: "7",
+			name: "NativeRespectsExplicitGOMAXPROCS", maxProcsEnv: "7",
 			wantPolicy: CPUPolicyNative,
 		},
-		{
-			name: "NativeDryRun", policy: CPUPolicyNative, dryRun: true,
-			wantPolicy: CPUPolicyNative,
-		},
-		{
-			name: "DefaultStaticDryRun", dryRun: true,
-			wantPolicy: CPUPolicyStatic, wantCPUPlan: true,
-		},
+		{name: "DefaultNativeDryRun", dryRun: true, wantPolicy: CPUPolicyNative},
+		{name: "StaticDryRun", policy: CPUPolicyStatic, dryRun: true, wantPolicy: CPUPolicyStatic, wantCPUPlan: true},
 		{
 			name: "NativeExplicitGOMAXPROCSDryRun", envPolicy: string(CPUPolicyNative), maxProcsEnv: "7", dryRun: true,
 			wantPolicy: CPUPolicyNative,
@@ -145,7 +144,7 @@ func TestAutoTune_CPUPolicyNativeRepeatedInitialization(t *testing.T) {
 	useZeroRetainedExecutableMemory(t)
 	limits := cpuPolicyTestLimits()
 	withIsolatedEnv(t, nil, &limits, nil, func(_ *int64, maxProcs, _ *int, _ *bytes.Buffer) {
-		initial := AutoTune()
+		initial := AutoTune(WithCPUPolicy(CPUPolicyStatic))
 		require.True(t, initial.MaxProcsApplied)
 		require.Equal(t, cpuPolicyTestCPUs, *maxProcs)
 

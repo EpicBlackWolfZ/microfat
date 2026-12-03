@@ -483,6 +483,113 @@ func writeStaticSingleThreadedLinuxELF(t testing.TB, arch, outPath string) {
 	}
 }
 
+// writeStaticCloneProbeLinuxELF writes a self-contained static ELF binary for amd64 or arm64
+// that emits "CLONE_PROBE\n", probes SYS_clone and SYS_clone3, and exits with 40 + errno(clone) + errno(clone3).
+func writeStaticCloneProbeLinuxELF(t testing.TB, arch, outPath string) {
+	t.Helper()
+	const (
+		elfHeaderSize   = 64
+		phdrSize        = 56
+		textOffset      = elfHeaderSize + phdrSize // 0x78
+		baseVAddr       = uint64(0x400000)
+		textVAddr       = baseVAddr + textOffset
+		pageAlign       = uint64(0x1000)
+		msgOffset       = 0x60
+		probeTotalBytes = 0x100 - textOffset // 0x88 -> total ELF size 0x100
+		msgText         = "CLONE_PROBE\n"
+	)
+
+	var machine elf.Machine
+	var code []byte
+	switch arch {
+	case archAMD64:
+		machine = elf.EM_X86_64
+		code = []byte{
+			0xb8, 0x01, 0x00, 0x00, 0x00, // mov eax, 1 (SYS_write)
+			0xbf, 0x01, 0x00, 0x00, 0x00, // mov edi, 1
+			0x48, 0x8d, 0x35, 0x4f, 0x00, 0x00, 0x00, // lea rsi, [rip+0x4f] -> text+0x60
+			0xba, 0x0c, 0x00, 0x00, 0x00, // mov edx, 12
+			0x0f, 0x05, // syscall
+			0xb8, 0x38, 0x00, 0x00, 0x00, // mov eax, 56 (SYS_clone)
+			0xbf, 0x00, 0x00, 0x01, 0x00, // mov edi, 0x10000 (CLONE_THREAD without CLONE_SIGHAND)
+			0x31, 0xf6, // xor esi, esi
+			0x31, 0xd2, // xor edx, edx
+			0x45, 0x31, 0xd2, // xor r10d, r10d
+			0x45, 0x31, 0xc0, // xor r8d, r8d
+			0x0f, 0x05, // syscall
+			0xf7, 0xd8, // neg eax
+			0x89, 0xc3, // mov ebx, eax
+			0xb8, 0xb3, 0x01, 0x00, 0x00, // mov eax, 435 (SYS_clone3)
+			0x31, 0xff, // xor edi, edi
+			0x31, 0xf6, // xor esi, esi
+			0x0f, 0x05, // syscall
+			0xf7, 0xd8, // neg eax
+			0x8d, 0x7c, 0x18, 0x28, // lea edi, [rax+rbx+40]
+			0xb8, 0xe7, 0x00, 0x00, 0x00, // mov eax, 231 (SYS_exit_group)
+			0x0f, 0x05, // syscall
+		}
+	case archARM64:
+		machine = elf.EM_AARCH64
+		code = []byte{
+			0x20, 0x00, 0x80, 0xd2, // mov x0, #1
+			0xe1, 0x02, 0x00, 0x10, // adr x1, .+0x5c -> text+0x60
+			0x82, 0x01, 0x80, 0xd2, // mov x2, #12
+			0x08, 0x08, 0x80, 0xd2, // mov x8, #64 (SYS_write)
+			0x01, 0x00, 0x00, 0xd4, // svc #0
+			0x20, 0x00, 0xa0, 0xd2, // movz x0, #1, lsl #16 (0x10000 = CLONE_THREAD)
+			0x01, 0x00, 0x80, 0xd2, // mov x1, #0
+			0x02, 0x00, 0x80, 0xd2, // mov x2, #0
+			0x03, 0x00, 0x80, 0xd2, // mov x3, #0
+			0x04, 0x00, 0x80, 0xd2, // mov x4, #0
+			0x88, 0x1b, 0x80, 0xd2, // mov x8, #220 (SYS_clone)
+			0x01, 0x00, 0x00, 0xd4, // svc #0
+			0xf3, 0x03, 0x00, 0xcb, // neg x19, x0
+			0x00, 0x00, 0x80, 0xd2, // mov x0, #0
+			0x01, 0x00, 0x80, 0xd2, // mov x1, #0
+			0x68, 0x36, 0x80, 0xd2, // mov x8, #435 (SYS_clone3)
+			0x01, 0x00, 0x00, 0xd4, // svc #0
+			0x60, 0x02, 0x00, 0xcb, // sub x0, x19, x0 -> (-r1) + (-r2)
+			0x00, 0xa0, 0x00, 0x91, // add x0, x0, #40
+			0xc8, 0x0b, 0x80, 0xd2, // mov x8, #94 (SYS_exit_group)
+			0x01, 0x00, 0x00, 0xd4, // svc #0
+		}
+	default:
+		t.Fatalf("unsupported arch %q for synthetic clone probe ELF", arch)
+	}
+
+	buf := make([]byte, textOffset+probeTotalBytes)
+	buf[0], buf[1], buf[2], buf[3] = elf.ELFMAG[0], elf.ELFMAG[1], elf.ELFMAG[2], elf.ELFMAG[3]
+	buf[4] = byte(elf.ELFCLASS64)
+	buf[5] = byte(elf.ELFDATA2LSB)
+	buf[6] = byte(elf.EV_CURRENT)
+	le := binary.LittleEndian
+	le.PutUint16(buf[16:18], uint16(elf.ET_EXEC))
+	le.PutUint16(buf[18:20], uint16(machine))
+	le.PutUint32(buf[20:24], uint32(elf.EV_CURRENT))
+	le.PutUint64(buf[24:32], textVAddr)
+	le.PutUint64(buf[32:40], elfHeaderSize)
+	le.PutUint16(buf[52:54], elfHeaderSize)
+	le.PutUint16(buf[54:56], phdrSize)
+	le.PutUint16(buf[56:58], 1)
+
+	ph := buf[elfHeaderSize : elfHeaderSize+phdrSize]
+	le.PutUint32(ph[0:4], uint32(elf.PT_LOAD))
+	le.PutUint32(ph[4:8], uint32(elf.PF_R|elf.PF_X))
+	le.PutUint64(ph[8:16], 0)
+	le.PutUint64(ph[16:24], baseVAddr)
+	le.PutUint64(ph[24:32], baseVAddr)
+	le.PutUint64(ph[32:40], uint64(len(buf)))
+	le.PutUint64(ph[40:48], uint64(len(buf)))
+	le.PutUint64(ph[48:56], pageAlign)
+
+	copy(buf[textOffset:], code)
+	copy(buf[textOffset+msgOffset:], msgText)
+
+	if err := os.WriteFile(outPath, buf, defaultFilePerm); err != nil {
+		t.Fatalf("writing static clone probe ELF %s: %v", outPath, err)
+	}
+}
+
 func assertSelectedMatchesExecuted(t testing.TB, stdout, stderr, expectedVariant string) {
 	t.Helper()
 	expectedOutput := "golden:variant=" + expectedVariant

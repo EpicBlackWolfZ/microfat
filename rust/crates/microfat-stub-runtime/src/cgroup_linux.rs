@@ -3,8 +3,11 @@
 use alloc::vec::Vec;
 
 use microfat_stub_core::cgroup::{
-    effective_memory_limit, parse_cgroup_v1_cpu_quota_and_period, parse_cgroup_v1_memory_bytes,
-    parse_cgroup_v2_cpu_max, parse_cgroup_v2_memory_bytes, parse_proc_cgroup_slices,
+    cap_non_reclaimable_by_current, effective_memory_limit, live_extraction_ceiling,
+    parse_cgroup_v1_cpu_quota_and_period, parse_cgroup_v1_memory_bytes,
+    parse_cgroup_v1_memory_stat_non_reclaimable, parse_cgroup_v2_cpu_max,
+    parse_cgroup_v2_memory_bytes, parse_cgroup_v2_memory_stat_non_reclaimable,
+    parse_proc_cgroup_slices, DEFAULT_MIN_HEADROOM_BYTES, LIVE_MEMFD_SAFETY_MARGIN_BYTES,
     UNLIMITED_CGROUP_V1_THRESHOLD,
 };
 
@@ -16,11 +19,32 @@ pub struct CgroupLimits {
     pub memory_limit: Option<i64>,
     pub memory_high: Option<i64>,
     pub effective_memory_limit: Option<i64>,
+    pub live_memfd_ceiling: Option<i64>,
     pub quota_us: i64,
     pub period_us: i64,
 }
 
 impl CgroupLimits {
+    #[inline]
+    pub const fn extraction_ceiling(&self, for_memfd: bool) -> Option<i64> {
+        if for_memfd {
+            match self.live_memfd_ceiling {
+                Some(v) => Some(v),
+                None => self.effective_memory_limit,
+            }
+        } else {
+            self.effective_memory_limit
+        }
+    }
+
+    #[inline]
+    pub const fn live_memfd_tightened(&self) -> bool {
+        match (self.live_memfd_ceiling, self.effective_memory_limit) {
+            (Some(live), Some(eff)) => live < eff,
+            _ => false,
+        }
+    }
+
     #[inline]
     pub const fn constraining_limit(&self) -> &'static str {
         let has_high =
@@ -110,6 +134,33 @@ fn append_subpath(dir_rel: &[u8], file: &[u8]) -> Vec<u8> {
     out
 }
 
+fn compute_level_live_ceiling(
+    base: &[u8],
+    dir_rel: &[u8],
+    level_ceiling: i64,
+    current_file: &[u8],
+    parse_stat: fn(&[u8]) -> Option<i64>,
+) -> i64 {
+    let stat_c = path_join_cstr(base, &append_subpath(dir_rel, b"memory.stat"));
+    let Ok(stat_bytes) = read_nul_bounded(&stat_c, 16 * 1024) else {
+        return level_ceiling;
+    };
+    let Some(non_recl) = parse_stat(&stat_bytes) else {
+        return level_ceiling;
+    };
+    let cur_c = path_join_cstr(base, &append_subpath(dir_rel, current_file));
+    let cur_opt = read_nul_bounded(&cur_c, 128)
+        .ok()
+        .and_then(|b| parse_cgroup_v2_memory_bytes(&b).flatten());
+    let used = cap_non_reclaimable_by_current(non_recl, cur_opt);
+    live_extraction_ceiling(
+        level_ceiling,
+        used,
+        DEFAULT_MIN_HEADROOM_BYTES,
+        LIVE_MEMFD_SAFETY_MARGIN_BYTES,
+    )
+}
+
 pub fn resolve_cgroup_limits_custom(root: &[u8], proc_path_nul: &[u8]) -> Option<CgroupLimits> {
     let root_c = path_join_cstr(root, b"");
     if !cstr_exists(&root_c) {
@@ -129,6 +180,7 @@ pub fn resolve_cgroup_limits_custom(root: &[u8], proc_path_nul: &[u8]) -> Option
         }
         let mut min_max: Option<i64> = None;
         let mut min_high: Option<i64> = None;
+        let mut min_live_memfd: Option<i64> = None;
         let mut min_quota_ratio: Option<(i64, i64)> = None;
         let mut cur: Option<&[u8]> = Some(rel.as_slice());
 
@@ -137,16 +189,32 @@ pub fn resolve_cgroup_limits_custom(root: &[u8], proc_path_nul: &[u8]) -> Option
             if !cstr_exists(&path_join_cstr(root, dir_rel)) {
                 return None;
             }
+            let mut level_max: Option<i64> = None;
+            let mut level_high: Option<i64> = None;
             let max_c = path_join_cstr(root, &append_subpath(dir_rel, b"memory.max"));
             if let Ok(bytes) = read_nul_bounded(&max_c, 128) {
                 if let Some(Some(v)) = parse_cgroup_v2_memory_bytes(&bytes) {
+                    level_max = Some(v);
                     min_max = Some(min_max.map_or(v, |m| m.min(v)));
                 }
             }
             let high_c = path_join_cstr(root, &append_subpath(dir_rel, b"memory.high"));
             if let Ok(bytes) = read_nul_bounded(&high_c, 128) {
                 if let Some(Some(v)) = parse_cgroup_v2_memory_bytes(&bytes) {
+                    level_high = Some(v);
                     min_high = Some(min_high.map_or(v, |m| m.min(v)));
+                }
+            }
+            if let Some(level_ceiling) = effective_memory_limit(level_max, level_high) {
+                if level_ceiling < UNLIMITED_CGROUP_V1_THRESHOLD {
+                    let level_live = compute_level_live_ceiling(
+                        root,
+                        dir_rel,
+                        level_ceiling,
+                        b"memory.current",
+                        parse_cgroup_v2_memory_stat_non_reclaimable,
+                    );
+                    min_live_memfd = Some(min_live_memfd.map_or(level_live, |m| m.min(level_live)));
                 }
             }
             let cpu_c = path_join_cstr(root, &append_subpath(dir_rel, b"cpu.max"));
@@ -170,6 +238,7 @@ pub fn resolve_cgroup_limits_custom(root: &[u8], proc_path_nul: &[u8]) -> Option
             memory_limit: min_max,
             memory_high: min_high,
             effective_memory_limit: effective_memory_limit(min_max, min_high),
+            live_memfd_ceiling: min_live_memfd,
             quota_us,
             period_us,
         });
@@ -190,6 +259,7 @@ pub fn resolve_cgroup_limits_custom(root: &[u8], proc_path_nul: &[u8]) -> Option
     };
 
     let mut eff_mem: Option<i64> = None;
+    let mut min_live_memfd: Option<i64> = None;
     if let Some(ref mrel) = v1_mem_rel {
         if !mem_base.is_empty() && validate_rel_cgroup_path(mrel) {
             let mut cur: Option<&[u8]> = Some(mrel.as_slice());
@@ -201,6 +271,15 @@ pub fn resolve_cgroup_limits_custom(root: &[u8], proc_path_nul: &[u8]) -> Option
                 if let Ok(bytes) = read_nul_bounded(&mc, 128) {
                     if let Some(Some(v)) = parse_cgroup_v1_memory_bytes(&bytes) {
                         eff_mem = Some(eff_mem.map_or(v, |m| m.min(v)));
+                        let level_live = compute_level_live_ceiling(
+                            &mem_base,
+                            r,
+                            v,
+                            b"memory.usage_in_bytes",
+                            parse_cgroup_v1_memory_stat_non_reclaimable,
+                        );
+                        min_live_memfd =
+                            Some(min_live_memfd.map_or(level_live, |m| m.min(level_live)));
                     }
                 }
                 cur = parent_rel_slice(r);
@@ -256,6 +335,7 @@ pub fn resolve_cgroup_limits_custom(root: &[u8], proc_path_nul: &[u8]) -> Option
         memory_limit: eff_mem,
         memory_high: None,
         effective_memory_limit: eff_mem,
+        live_memfd_ceiling: min_live_memfd,
         quota_us,
         period_us,
     })
@@ -323,6 +403,91 @@ mod tests {
             compute_gomaxprocs(v1_lim.quota_us, v1_lim.period_us),
             Some(3)
         );
+
+        let _ = fs::remove_dir_all(&dir);
+        let _ = fs::remove_dir_all(&v1_dir);
+    }
+
+    #[test]
+    fn audits_live_memory_stat_without_false_positive_on_page_cache() {
+        const MB: i64 = 1024 * 1024;
+        let dir = make_temp_dir("v2-live");
+        let root = dir.join("sys_fs_cgroup");
+        let parent = root.join("app.slice");
+        let leaf = parent.join("svc");
+        fs::create_dir_all(&leaf).unwrap();
+        fs::write(root.join("cgroup.controllers"), b"memory cpu\n").unwrap();
+        fs::write(parent.join("memory.max"), format!("{}\n", 400 * MB)).unwrap();
+        fs::write(leaf.join("memory.max"), format!("{}\n", 512 * MB)).unwrap();
+
+        // High reclaimable page cache (`file`) with small non-reclaimable `anon + shmem`
+        // must NOT reduce `live_memfd_ceiling` below static `effective_memory_limit`.
+        fs::write(
+            parent.join("memory.stat"),
+            format!("anon {}\nfile {}\nshmem {}\n", 8 * MB, 360 * MB, 4 * MB),
+        )
+        .unwrap();
+        fs::write(parent.join("memory.current"), format!("{}\n", 372 * MB)).unwrap();
+        fs::write(leaf.join("memory.stat"), b"anon 1048576\nfile 1048576\n").unwrap();
+        fs::write(leaf.join("memory.current"), b"2097152\n").unwrap();
+
+        let proc_cg = dir.join("proc_self_cgroup");
+        fs::write(&proc_cg, b"0::/app.slice/svc\n").unwrap();
+        let proc_c = bytes_to_cstr(proc_cg.as_os_str().as_bytes()).unwrap();
+
+        let lim = resolve_cgroup_limits_custom(root.as_os_str().as_bytes(), &proc_c).unwrap();
+        assert_eq!(lim.effective_memory_limit, Some(400 * MB));
+        assert_eq!(lim.live_memfd_ceiling, Some(400 * MB));
+        assert!(!lim.live_memfd_tightened());
+        assert_eq!(lim.extraction_ceiling(true), Some(400 * MB));
+        assert_eq!(lim.extraction_ceiling(false), Some(400 * MB));
+
+        // High non-reclaimable pressure at ancestor (`anon + shmem = 200 MiB`) tightens
+        // cold memfd ceiling: 400 - (200 + 8 - 64) = 256 MiB.
+        fs::write(
+            parent.join("memory.stat"),
+            format!("anon {}\nfile {}\nshmem {}\n", 150 * MB, 50 * MB, 50 * MB),
+        )
+        .unwrap();
+        fs::write(parent.join("memory.current"), format!("{}\n", 250 * MB)).unwrap();
+        let pressured = resolve_cgroup_limits_custom(root.as_os_str().as_bytes(), &proc_c).unwrap();
+        assert_eq!(pressured.effective_memory_limit, Some(400 * MB));
+        assert_eq!(pressured.live_memfd_ceiling, Some(256 * MB));
+        assert!(pressured.live_memfd_tightened());
+        assert_eq!(pressured.extraction_ceiling(true), Some(256 * MB));
+        assert_eq!(pressured.extraction_ceiling(false), Some(400 * MB));
+
+        // Stale kernel stat total above `memory.current` is capped by `memory.current`.
+        fs::write(parent.join("memory.current"), format!("{}\n", 120 * MB)).unwrap();
+        let capped = resolve_cgroup_limits_custom(root.as_os_str().as_bytes(), &proc_c).unwrap();
+        assert_eq!(capped.live_memfd_ceiling, Some(336 * MB));
+
+        // Cgroup v1 hierarchical `total_rss + total_shmem` tightening.
+        let v1_dir = make_temp_dir("v1-live");
+        let v1_mem = v1_dir.join("memory").join("docker").join("c1");
+        fs::create_dir_all(&v1_mem).unwrap();
+        fs::write(
+            v1_mem.join("memory.limit_in_bytes"),
+            format!("{}\n", 400 * MB),
+        )
+        .unwrap();
+        fs::write(
+            v1_mem.join("memory.stat"),
+            format!(
+                "total_rss {}\ntotal_shmem {}\ncache {}\n",
+                180 * MB,
+                20 * MB,
+                100 * MB
+            ),
+        )
+        .unwrap();
+        let v1_proc = v1_dir.join("proc_cg");
+        fs::write(&v1_proc, b"5:memory:/docker/c1\n").unwrap();
+        let v1_proc_c = bytes_to_cstr(v1_proc.as_os_str().as_bytes()).unwrap();
+        let v1_lim =
+            resolve_cgroup_limits_custom(v1_dir.as_os_str().as_bytes(), &v1_proc_c).unwrap();
+        assert_eq!(v1_lim.live_memfd_ceiling, Some(256 * MB));
+        assert!(v1_lim.live_memfd_tightened());
 
         let _ = fs::remove_dir_all(&dir);
         let _ = fs::remove_dir_all(&v1_dir);

@@ -14,14 +14,15 @@ func TestResolveCPUPolicy(t *testing.T) {
 		fallback CPUPolicy
 		want     CPUPolicy
 	}{
-		{name: "default", want: CPUPolicyStatic},
+		{name: "default", want: CPUPolicyNative},
+		{name: "option static", fallback: CPUPolicyStatic, want: CPUPolicyStatic},
 		{name: "option native", fallback: CPUPolicyNative, want: CPUPolicyNative},
 		{name: "environment native", env: "native", fallback: CPUPolicyStatic, want: CPUPolicyNative},
 		{name: "environment static", env: "static", fallback: CPUPolicyNative, want: CPUPolicyStatic},
-		{name: "normalized environment", env: " Native \t", want: CPUPolicyNative},
-		{name: "invalid environment preserves option", env: "invalid", fallback: CPUPolicyNative, want: CPUPolicyNative},
-		{name: "invalid fallback defaults", fallback: "invalid", want: CPUPolicyStatic},
-		{name: "normalized fallback", fallback: " NATIVE ", want: CPUPolicyNative},
+		{name: "normalized environment static", env: " StAtIc \t", want: CPUPolicyStatic},
+		{name: "invalid environment preserves option", env: "invalid", fallback: CPUPolicyStatic, want: CPUPolicyStatic},
+		{name: "invalid fallback defaults native", fallback: "invalid", want: CPUPolicyNative},
+		{name: "normalized fallback static", fallback: " STATIC ", want: CPUPolicyStatic},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {

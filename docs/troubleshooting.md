@@ -334,7 +334,7 @@ launches extract once per invocation; explicit cache mode or prewarming can reta
 payload for later launches. Hashing, selection, tuning and normal ELF startup still have a cost.
 
 ### Q2: Why does `runtime.NumCPU()` still return the host core count?
-`runtime.NumCPU()` reports the logical CPUs available at startup, without translating cgroup CPU bandwidth into a core count. Microfat's default `static` policy sets `GOMAXPROCS` from the floor-rounded quota at startup (e.g. `2` for `cpu: 2000m`). Use `MICROFAT_CPU_POLICY=native` to preserve Go's container-aware default and quota/affinity updates when the application's runtime enables them. Explicit environment values, prior setters, and `GODEBUG` settings still take precedence; see the [CPU policy caveats](runtime-tuning.md#b-gomaxprocs-cpu-quota). Throttling remains possible under either policy.
+`runtime.NumCPU()` reports the logical CPUs available at startup, without translating cgroup CPU bandwidth into a core count. Microfat's default `native` policy leaves `GOMAXPROCS` to Go 1.25+'s container-aware default and quota/affinity updates when enabled by the application's runtime. Use `MICROFAT_CPU_POLICY=static` to pin `GOMAXPROCS` from the floor-rounded quota at startup (e.g. `2` for `cpu: 2000m`). Explicit environment values, prior setters, and `GODEBUG` settings still take precedence; see the [CPU policy caveats](runtime-tuning.md#b-gomaxprocs-cpu-quota). Throttling remains possible under either policy.
 
 ### Q3: How do I eliminate startup overhead entirely for CLI tools?
 Use Raw Native ELF mode:

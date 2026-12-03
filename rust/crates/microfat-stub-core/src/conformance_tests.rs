@@ -5,8 +5,8 @@ use std::collections::BTreeMap;
 use std::path::Path;
 
 use crate::cgroup::{
-    compute_gomemlimit, effective_memory_limit, extraction_memory, retained_memory_limit,
-    zstd_decoder_memory,
+    compute_gomemlimit, effective_memory_limit, extraction_memory, live_extraction_ceiling,
+    retained_memory_limit, zstd_decoder_memory,
 };
 use crate::elffilter::{transform_arm64, transform_x86_64};
 use crate::format::{parse_and_select_v2_index, FormatError};
@@ -397,6 +397,21 @@ fn lean_conformance_cgroup_math() {
         let max_dec = obj["max_decoder"].as_u64() as i64;
         let exp = obj["expected"].as_opt_i64();
         assert_eq!(zstd_decoder_memory(win, max_win, ovh, max_dec), exp);
+    }
+
+    let live_cases = root["cgroup_live_extraction_ceiling"].as_arr();
+    assert!(!live_cases.is_empty());
+    for entry in live_cases {
+        let obj = entry.as_obj();
+        let ceil = obj["ceiling"].as_u64() as i64;
+        let non_recl = obj["non_reclaimable"].as_u64() as i64;
+        let min_head = obj["min_headroom"].as_u64() as i64;
+        let margin = obj["safety_margin"].as_u64() as i64;
+        let exp = obj["expected"].as_u64() as i64;
+        assert_eq!(
+            live_extraction_ceiling(ceil, non_recl, min_head, margin),
+            exp
+        );
     }
 }
 

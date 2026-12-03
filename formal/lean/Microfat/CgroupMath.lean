@@ -301,4 +301,71 @@ theorem zstdDecoderMemory_monotone {w1 w2 maxWindow overhead maxDecoder t1 t2 : 
   rcases (zstdDecoderMemory_iff w2 maxWindow overhead maxDecoder t2).1 h2 with ⟨_, _, _, rfl, _, _⟩
   omega
 
+/-! ### Live Non-Reclaimable Memfd Headroom Ceiling (`LiveExtractionCeiling`) -/
+
+abbrev liveMemfdSafetyMarginBytes : Nat := 8 * 1024 * 1024
+
+def liveExtractionCeiling (ceiling nonReclaimable minHeadroom safetyMargin : Nat) : Nat :=
+  if ceiling = 0 ∨ nonReclaimable > maxInt64Nat - safetyMargin then 0
+  else
+    let liveNeed := nonReclaimable + safetyMargin
+    if liveNeed ≤ minHeadroom then ceiling
+    else
+      let extra := liveNeed - minHeadroom
+      if extra ≥ ceiling then 0 else ceiling - extra
+
+theorem liveExtractionCeiling_le_ceiling (ceiling nonReclaimable minHeadroom safetyMargin : Nat) :
+    liveExtractionCeiling ceiling nonReclaimable minHeadroom safetyMargin ≤ ceiling := by
+  simp only [liveExtractionCeiling]
+  split
+  · omega
+  · split
+    · exact Nat.le_refl _
+    · split <;> omega
+
+theorem liveExtractionCeiling_preserves_below_headroom
+    (ceiling nonReclaimable minHeadroom safetyMargin : Nat)
+    (hc : ceiling > 0)
+    (hov : nonReclaimable + safetyMargin ≤ maxInt64Nat)
+    (hhead : nonReclaimable + safetyMargin ≤ minHeadroom) :
+    liveExtractionCeiling ceiling nonReclaimable minHeadroom safetyMargin = ceiling := by
+  simp only [liveExtractionCeiling]
+  have h1 : ¬(ceiling = 0 ∨ nonReclaimable > maxInt64Nat - safetyMargin) := by omega
+  simp only [h1, ↓reduceIte, hhead]
+
+theorem liveExtractionCeiling_exact_above_headroom
+    (ceiling nonReclaimable minHeadroom safetyMargin : Nat)
+    (hc : ceiling > 0)
+    (hov : nonReclaimable + safetyMargin ≤ maxInt64Nat)
+    (hhead : nonReclaimable + safetyMargin > minHeadroom) :
+    let extra := nonReclaimable + safetyMargin - minHeadroom
+    liveExtractionCeiling ceiling nonReclaimable minHeadroom safetyMargin =
+      if extra < ceiling then ceiling - extra else 0 := by
+  dsimp only
+  simp only [liveExtractionCeiling]
+  have h1 : ¬(ceiling = 0 ∨ nonReclaimable > maxInt64Nat - safetyMargin) := by omega
+  have h2 : ¬(nonReclaimable + safetyMargin ≤ minHeadroom) := by omega
+  simp only [h1, ↓reduceIte, h2]
+  split <;> split <;> omega
+
+theorem liveExtractionCeiling_antitone_usage
+    (ceiling u1 u2 minHeadroom safetyMargin : Nat)
+    (hle : u1 ≤ u2)
+    (hov2 : u2 + safetyMargin ≤ maxInt64Nat) :
+    liveExtractionCeiling ceiling u2 minHeadroom safetyMargin ≤
+    liveExtractionCeiling ceiling u1 minHeadroom safetyMargin := by
+  simp only [liveExtractionCeiling]
+  by_cases hc : ceiling = 0
+  · simp [hc]
+  · have hno1 : ¬(ceiling = 0 ∨ u1 > maxInt64Nat - safetyMargin) := by omega
+    have hno2 : ¬(ceiling = 0 ∨ u2 > maxInt64Nat - safetyMargin) := by omega
+    simp only [hno1, hno2, ↓reduceIte]
+    by_cases h1 : u1 + safetyMargin ≤ minHeadroom <;>
+      by_cases h2 : u2 + safetyMargin ≤ minHeadroom <;>
+      simp only [h1, h2, ↓reduceIte]
+    · exact Nat.le_refl _
+    · split <;> omega
+    · omega
+    · split <;> split <;> omega
+
 end Microfat.CgroupMath

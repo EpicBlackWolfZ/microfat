@@ -21,7 +21,7 @@ When running standard Go applications inside Docker or Kubernetes containers:
    - Under sudden spikes in allocation, the Linux kernel OOM killer terminates the container before Go reaches its GC threshold.
 2. **CPU Parallelism and Quotas (`GOMAXPROCS`)**:
    - `runtime.NumCPU()` reports the logical CPUs available at process startup, without converting a cgroup CPU bandwidth quota into a CPU count. With unrestricted affinity, this may be the host count.
-   - Go 1.25 introduced a container-aware default `GOMAXPROCS` and periodic updates. Microfat's default `static` policy deliberately applies its existing startup quota calculation instead; `native` preserves the application's Go CPU behavior while retaining memory and GC tuning.
+   - Go 1.25 introduced a container-aware default `GOMAXPROCS` and periodic updates. Microfat's default `native` policy preserves the application's Go CPU behavior while retaining memory and GC tuning; `MICROFAT_CPU_POLICY=static` opts into Microfat's floor-rounded startup quota calculation (`max(1, floor(quota / period))`).
    - CPU throttling depends on workload and quota. Neither policy guarantees lower latency or better throughput. See the [Go 1.25 runtime changes](https://go.dev/doc/go1.25#runtime).
 
 ---
@@ -46,8 +46,8 @@ flowchart TD
     
     V2 --> CPUPolicy{"CPU policy"}
     V1 --> CPUPolicy
-    CPUPolicy -->|"static (default)"| CalcCPU["Calculate GOMAXPROCS (floor quota, min 1)"]
-    CPUPolicy -->|"native"| NativeCPU["Preserve application Go CPU behavior"]
+    CPUPolicy -->|"native (default)"| NativeCPU["Preserve application Go CPU behavior"]
+    CPUPolicy -->|"static"| CalcCPU["Calculate GOMAXPROCS (floor quota, min 1)"]
     
     CalcMem --> CheckEnv{"Are variables already set?"}
     CalcCPU --> CheckEnv
@@ -81,11 +81,19 @@ $$\text{GOMEMLIMIT} = \min(\text{ratioBudget}, \text{headroomBudget})$$
 It does not bound total process or container memory. See the [Go GC guide](https://go.dev/doc/gc-guide#Memory_limit).
 
 Before cold extraction, the launcher estimates payload storage, dictionary bytes, decoder working
-memory, a copy buffer and 64 MiB headroom. Zstd currently uses its conservative 512 MiB decoder allowance;
-LZ4 uses a 12 MiB buffer allowance. These are planning estimates, not measured process-memory bounds.
+memory, a copy buffer and 64 MiB headroom. Zstd uses its window-accurate allowance (`<= 264 MiB` for
+the maximum `128 MiB` frame window, or its `512 MiB` fallback when uninspectable); LZ4 uses a 12 MiB
+buffer allowance. On cold `memfd` extraction, the finite container ceiling is also tightened via
+`LiveExtractionCeiling` (`live_extraction_ceiling`) whenever live non-reclaimable cgroup memory
+(`memory.stat` `anon + shmem` on v2; `total_rss + total_shmem` or fallback `rss + shmem` on v1,
+capped by `memory.current` / `memory.usage_in_bytes` when lower) plus an `8 MiB` safety margin
+exceeds the `64 MiB` headroom reserve. Reclaimable `file` page cache is excluded so normal cache-heavy
+containers do not trigger false rejections, and warm cache hits / disk cache materialization retain
+their static effective ceiling. These are planning estimates, not measured process-memory bounds.
 An insufficient detected ceiling rejects cold extraction. Auto mode may use an already validated warm
-cache entry; explicit memfd fails rather than changing execution mode. Cache extraction and page pressure
-are included in the estimate too. Missing/unlimited cgroups cannot establish sufficient headroom.
+cache entry; explicit memfd fails rather than changing execution mode, and a failed cold `memfd`
+budget check never materializes disk cache. Missing/unlimited cgroups cannot establish sufficient
+headroom.
 
 The launcher derives payload size from the validated manifest. `runtimeinit` independently inspects
 its executable descriptor and seals; it never trusts inherited selected-size metadata for budgeting.
@@ -99,18 +107,19 @@ Given a CFS quota $Q$ and period $P$:
 $$\text{CPU Quota} = \frac{Q}{P}$$
 $$\text{GOMAXPROCS} = \max(1, \lfloor \text{CPU Quota} \rfloor)$$
 
-The default `static` policy uses this floor calculation, with a minimum of one CPU. The launcher
-injects `GOMAXPROCS` before starting the payload; `runtimeinit` uses a positive
-`runtime.GOMAXPROCS` setter unless an explicit environment setting already exists. Both disable
-Go's automatic CPU updates. Microfat applies this policy at startup or a subsequent explicit
-`AutoTune` call; it does not watch changing quotas or affinity. An inherited launcher setting
-continues to take precedence during later initialization.
-
-Select `MICROFAT_CPU_POLICY=native` to preserve the application's Go CPU policy while continuing
-memory and GC tuning. Native mode neither injects `GOMAXPROCS`, calls its positive setter, nor
-calls `runtime.SetDefaultGOMAXPROCS`. It preserves explicit `GOMAXPROCS`, `GODEBUG`, and prior
+The default `native` policy leaves `GOMAXPROCS` untouched, preserving the application's Go CPU policy
+(for Go 1.25+, container-aware defaults and periodic quota/affinity updates when enabled) while
+continuing memory and GC tuning. Native mode neither injects `GOMAXPROCS`, calls its positive setter,
+nor calls `runtime.SetDefaultGOMAXPROCS`. It preserves explicit `GOMAXPROCS`, `GODEBUG`, and prior
 runtime setters, including settings made by other libraries. Switching from static to native
 after a setter has run does not restore automatic adaptation.
+
+Select `MICROFAT_CPU_POLICY=static` (or `runtimeinit.WithCPUPolicy(runtimeinit.CPUPolicyStatic)`) to opt
+into this floor calculation, with a minimum of one CPU. The launcher injects `GOMAXPROCS` before
+starting the payload; `runtimeinit` uses a positive `runtime.GOMAXPROCS` setter unless an explicit
+environment setting already exists. Both disable Go's automatic CPU updates. Microfat applies this
+policy at startup or a subsequent explicit `AutoTune` call; it does not watch changing quotas or
+affinity. An inherited launcher setting continues to take precedence during later initialization.
 
 For an application built with Go 1.25 or newer, the native default considers logical CPUs,
 affinity, and Linux cgroup CPU bandwidth. It rounds fractional quota up and normally uses at
@@ -142,8 +151,8 @@ Microfat strictly adheres to the following precedence order:
 1. **Explicit User / Kubernetes Environment Variables (Highest Priority)**:
    - If `GOMEMLIMIT` or `GOMAXPROCS` is already present in the environment (e.g. via Kubernetes deployment manifest or CLI), Microfat **never** overrides it.
 2. **Independent CPU Policy**:
-   - `MICROFAT_CPU_POLICY=static` is the default. `native` preserves Go's CPU policy without disabling memory or GC tuning, for both full and minimal launchers and for `runtimeinit/autoload`.
-   - Programmatic callers can use `runtimeinit.WithCPUPolicy(runtimeinit.CPUPolicyNative)`. A valid environment policy overrides this option; an invalid environment policy falls back to the valid option, or the static default. Invalid options also use the static default.
+   - `MICROFAT_CPU_POLICY=native` is the default, preserving Go 1.25+ CPU adaptation without disabling memory or GC tuning, for both full and minimal launchers and for `runtimeinit/autoload`. Set `MICROFAT_CPU_POLICY=static` to opt into a fixed floor-rounded quota.
+   - Programmatic callers can use `runtimeinit.WithCPUPolicy(runtimeinit.CPUPolicyStatic)`. A valid environment policy overrides this option; an invalid environment policy falls back to the valid option, or the native default. Invalid options also use the native default.
    - Policy values accept surrounding whitespace and case-insensitive `static`/`native`. Native mode does not rewrite operator settings or enable Go behavior that the application has disabled.
 3. **Custom Memory Ratio**:
    - Set `MICROFAT_MEM_RATIO=0.85` to allocate 85% of memory instead of 90%.

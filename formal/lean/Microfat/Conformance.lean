@@ -444,6 +444,26 @@ def renderZstdCase (t : Nat × Nat × Nat × Nat) : String :=
   "\"expected\": " ++ jsonOptNat (zstdDecoderMemory win maxWin ovh maxDec) ++
   "}"
 
+def liveExtractionCeilingCases : List (Nat × Nat × Nat × Nat) :=
+  [ (0, 0, mib 64, mib 8)
+  , (mib 256, mib 16, mib 64, mib 8)
+  , (mib 256, mib 56, mib 64, mib 8)
+  , (mib 256, mib 56 + 1, mib 64, mib 8)
+  , (mib 400, mib 200, mib 64, mib 8)
+  , (mib 256, mib 312, mib 64, mib 8)
+  , (mib 256, CgroupMath.maxInt64Nat, mib 64, 1)
+  ]
+
+def renderLiveExtractionCeilingCase (t : Nat × Nat × Nat × Nat) : String :=
+  let (ceil, nonRecl, minHead, margin) := t
+  "{" ++
+  "\"ceiling\": " ++ toString ceil ++ ", " ++
+  "\"non_reclaimable\": " ++ toString nonRecl ++ ", " ++
+  "\"min_headroom\": " ++ toString minHead ++ ", " ++
+  "\"safety_margin\": " ++ toString margin ++ ", " ++
+  "\"expected\": " ++ toString (liveExtractionCeiling ceil nonRecl minHead margin) ++
+  "}"
+
 def x86InputBytes : List UInt8 :=
   [ 0x55, 0xE8, 0x10, 0x00, 0x00, 0x00, 0x48, 0x8D, 0x05, 0x20, 0x01, 0x00, 0x00
   , 0x0F, 0x84, 0x08, 0x00, 0x00, 0x00, 0x48, 0x8D, 0x00, 0xE8
@@ -636,6 +656,7 @@ def renderAll : String :=
   "  \"cgroup_effective_memory\": " ++ jsonArray (effectiveCases.map renderEffectiveCase) ++ ",\n" ++
   "  \"cgroup_gomemlimit\": " ++ jsonArray (gomemlimitCases.map renderGomemlimitCase) ++ ",\n" ++
   "  \"cgroup_zstd_decoder_memory\": " ++ jsonArray (zstdDecoderCases.map renderZstdCase) ++ ",\n" ++
+  "  \"cgroup_live_extraction_ceiling\": " ++ jsonArray (liveExtractionCeilingCases.map renderLiveExtractionCeilingCase) ++ ",\n" ++
   "  \"elf_filter\": " ++ jsonArray elfCases ++ "\n" ++
   "}"
 

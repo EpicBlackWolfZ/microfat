@@ -70,7 +70,7 @@ func run() error {
 		runtime.GOMAXPROCS(manualMaxProcs)
 		results = append(results, runtimeinit.AutoTune(opts...))
 	case "static-then-native":
-		results = append(results, runtimeinit.AutoTune(), runtimeinit.AutoTune(opts...))
+		results = append(results, runtimeinit.AutoTune(runtimeinit.WithCPUPolicy(runtimeinit.CPUPolicyStatic)), runtimeinit.AutoTune(opts...))
 	case "dry-run":
 		opts = append(opts, runtimeinit.WithDryRun(true))
 		results = append(results, runtimeinit.AutoTune(opts...))

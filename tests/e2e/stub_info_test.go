@@ -185,17 +185,19 @@ func TestLauncherInfoMatchesProspectiveRuntimeEnvironment(t *testing.T) {
 		inherited bool
 	}{
 		{name: "ConfiguredTuning", env: []string{"MICROFAT_MEM_RATIO=0.5", "MICROFAT_GC_PROFILE=latency_critical"},
+			autotune: stubInfoEnabled, cpuPolicy: stubInfoNativeCPU},
+		{name: "StaticCPU", env: []string{"MICROFAT_CPU_POLICY=static"},
 			autotune: stubInfoEnabled, cpuPolicy: stubInfoStaticCPU},
 		{name: "NativeCPU", env: []string{"MICROFAT_CPU_POLICY=native"},
 			autotune: stubInfoEnabled, cpuPolicy: stubInfoNativeCPU},
 		{name: "AutotuneDisabled", env: []string{"MICROFAT_AUTOTUNE=false"},
-			autotune: stubInfoDisabled, cpuPolicy: stubInfoStaticCPU},
-		{name: "DryRun", env: []string{"MICROFAT_DRY_RUN=true"}, autotune: stubInfoDryRun, cpuPolicy: stubInfoStaticCPU},
-		{name: "ExplicitOverrides", inherited: true, autotune: stubInfoEnabled, cpuPolicy: stubInfoStaticCPU},
+			autotune: stubInfoDisabled, cpuPolicy: stubInfoNativeCPU},
+		{name: "DryRun", env: []string{"MICROFAT_DRY_RUN=true"}, autotune: stubInfoDryRun, cpuPolicy: stubInfoNativeCPU},
+		{name: "ExplicitOverrides", inherited: true, autotune: stubInfoEnabled, cpuPolicy: stubInfoNativeCPU},
 		{name: "DisabledExplicitOverrides", env: []string{"MICROFAT_AUTOTUNE=0"},
-			inherited: true, autotune: stubInfoDisabled, cpuPolicy: stubInfoStaticCPU},
+			inherited: true, autotune: stubInfoDisabled, cpuPolicy: stubInfoNativeCPU},
 		{name: "DryRunExplicitOverrides", env: []string{"MICROFAT_DRY_RUN=1"},
-			inherited: true, autotune: stubInfoDryRun, cpuPolicy: stubInfoStaticCPU},
+			inherited: true, autotune: stubInfoDryRun, cpuPolicy: stubInfoNativeCPU},
 	}
 	for _, mode := range []string{execModeCache, execModeMemfd} {
 		for _, tt := range tests {
@@ -252,6 +254,7 @@ func TestLauncherHelpDescribesCacheFirstAuto(t *testing.T) {
 	before := cacheTreeSnapshot(t, root)
 	stdout := runStubInfoProcess(t, env, "--microfat:help")
 	require.Contains(t, stdout, "auto (default, cache-first)")
+	require.Contains(t, stdout, "native (default, Go 1.25+ adaptation)")
 	require.Contains(t, stdout, "memfd or cache")
 	require.NotContains(t, stdout, "memfd (default)")
 	require.NotContains(t, stdout, stubInfoPayloadTag, "help must not execute the application")

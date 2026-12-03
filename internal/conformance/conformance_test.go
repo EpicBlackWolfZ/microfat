@@ -30,6 +30,7 @@ type conformanceVectors struct {
 	CgroupEffectiveMemory   []effectiveCase      `json:"cgroup_effective_memory"`
 	CgroupGOMEMLIMIT        []gomemlimitCase     `json:"cgroup_gomemlimit"`
 	CgroupZstdDecoderMemory []zstdDecoderMemCase `json:"cgroup_zstd_decoder_memory"`
+	CgroupLiveCeiling       []liveCeilingCase    `json:"cgroup_live_extraction_ceiling"`
 	ElfFilter               []elfFilterCase      `json:"elf_filter"`
 }
 
@@ -117,6 +118,14 @@ type zstdDecoderMemCase struct {
 	Overhead   int64  `json:"overhead"`
 	MaxDecoder int64  `json:"max_decoder"`
 	Expected   *int64 `json:"expected"`
+}
+
+type liveCeilingCase struct {
+	Ceiling        int64 `json:"ceiling"`
+	NonReclaimable int64 `json:"non_reclaimable"`
+	MinHeadroom    int64 `json:"min_headroom"`
+	SafetyMargin   int64 `json:"safety_margin"`
+	Expected       int64 `json:"expected"`
 }
 
 func loadVectors(t *testing.T) conformanceVectors {
@@ -360,6 +369,12 @@ func TestLeanConformanceCgroupMath(t *testing.T) {
 			require.NoError(t, err)
 			assert.Equal(t, *tc.Expected, got)
 		}
+	}
+
+	require.NotEmpty(t, vectors.CgroupLiveCeiling)
+	for _, tc := range vectors.CgroupLiveCeiling {
+		got := cgroup.LiveExtractionCeiling(tc.Ceiling, tc.NonReclaimable, tc.MinHeadroom, tc.SafetyMargin)
+		assert.Equal(t, tc.Expected, got)
 	}
 }
 

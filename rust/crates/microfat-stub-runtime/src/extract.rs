@@ -930,6 +930,7 @@ pub fn check_extraction_budget(
     mapped: Option<&MappedFile>,
     variant: &SelectedVariant<'_>,
     dict: Option<DictMeta>,
+    for_memfd: bool,
 ) -> Result<u64, &'static str> {
     let payload_i64 =
         i64::try_from(variant.uncompressed_size).map_err(|_| "payload size overflows i64")?;
@@ -961,7 +962,7 @@ pub fn check_extraction_budget(
     let Some(lim) = limits else {
         return Ok(zstd_max_window);
     };
-    let Some(ceiling) = lim.effective_memory_limit else {
+    let Some(ceiling) = lim.extraction_ceiling(for_memfd) else {
         return Ok(zstd_max_window);
     };
     if ceiling >= UNLIMITED_CGROUP_V1_THRESHOLD {
@@ -976,6 +977,12 @@ pub fn check_extraction_budget(
     )
     .ok_or("extraction memory budget overflow")?;
     if estimate > ceiling {
+        if for_memfd
+            && lim.live_memfd_tightened()
+            && lim.effective_memory_limit.is_some_and(|e| estimate <= e)
+        {
+            return Err("estimated extraction memory exceeds live cgroup headroom");
+        }
         return Err("estimated extraction memory exceeds cgroup ceiling");
     }
     Ok(zstd_max_window)
@@ -1177,5 +1184,38 @@ mod tests {
                 "unexpected zstd error message without classification keyword: {msg}"
             );
         }
+    }
+
+    #[test]
+    fn check_extraction_budget_enforces_live_memfd_headroom_only_on_memfd_path() {
+        const MB: u64 = 1024 * 1024;
+        let variant = SelectedVariant {
+            level: b"v3",
+            offset: 0,
+            compressed_size: 1024,
+            uncompressed_size: 40 * MB,
+            sha256: [0; 32],
+            compression: Compression::Lz4,
+            rank: 3,
+        };
+        let limits = CgroupLimits {
+            version: 2,
+            memory_limit: Some((150 * MB) as i64),
+            memory_high: None,
+            effective_memory_limit: Some((150 * MB) as i64),
+            live_memfd_ceiling: Some((100 * MB) as i64),
+            quota_us: 200_000,
+            period_us: 100_000,
+        };
+        let err = check_extraction_budget(Some(limits), -1, None, &variant, None, true)
+            .expect_err("tightened live headroom must reject cold memfd extraction");
+        assert_eq!(
+            err,
+            "estimated extraction memory exceeds live cgroup headroom"
+        );
+        assert!(
+            check_extraction_budget(Some(limits), -1, None, &variant, None, false).is_ok(),
+            "cache materialization keeps static effective ceiling"
+        );
     }
 }

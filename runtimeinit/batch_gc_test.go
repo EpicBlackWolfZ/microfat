@@ -58,7 +58,7 @@ func TestBatchGCEffectiveRuntimeCeiling(t *testing.T) {
 			env := map[string]string{"GOMEMLIMIT": tc.userLimit, "GOGC": tc.userGC, format.EnvGCProfile: "batch_etl"}
 			limits := &cgroup.Limits{CgroupVersion: cgroup.VersionV2, MemoryLimitBytes: tc.limit, CPUs: 1}
 			withIsolatedEnv(t, env, limits, nil, func(mem *int64, cpus *int, gc *int, _ *bytes.Buffer) {
-				opts := []Option{WithDryRun(tc.dryRun)}
+				opts := []Option{WithDryRun(tc.dryRun), WithCPUPolicy(CPUPolicyStatic)}
 				if tc.explicitOption {
 					opts = append(opts, WithGOGC(-1))
 				}
