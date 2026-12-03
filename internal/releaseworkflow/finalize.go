@@ -20,6 +20,10 @@ const (
 	slsaProvenanceAsset = "slsa-provenance.sigstore.json"
 )
 
+func openVEXAsset(version string) string {
+	return fmt.Sprintf("microfat_%s.openvex.json", strings.TrimPrefix(version, "v"))
+}
+
 type Command func(...string) ([]byte, error)
 type Environment func(string) string
 
@@ -53,6 +57,9 @@ func ValidateAssets(release Release) error {
 	version := strings.TrimPrefix(release.TagName, "v")
 	if releasecheck.UsesSLSAProvenance(version) {
 		required = append(required, slsaProvenanceAsset)
+	}
+	if releasecheck.UsesTR03183SBOM(version) {
+		required = append(required, openVEXAsset(version))
 	}
 	contract, err := releasecheck.NewReleaseContract(version)
 	if err != nil {

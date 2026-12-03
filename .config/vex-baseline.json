@@ -1,0 +1,44 @@
+{
+  "@context": "https://openvex.dev/ns/v0.2.0",
+  "@id": "https://github.com/EpicBlackWolfZ/microfat/security/vex/baseline",
+  "author": "EpicBlackWolfZ",
+  "role": "Project Maintainer & Security Contact",
+  "timestamp": "2026-12-03T00:00:00Z",
+  "version": 1,
+  "tooling": "https://github.com/EpicBlackWolfZ/microfat",
+  "statements": [
+    {
+      "@id": "https://github.com/EpicBlackWolfZ/microfat/security/vex/baseline#GO-2026-6865",
+      "vulnerability": {
+        "@id": "https://pkg.go.dev/vuln/GO-2026-6865",
+        "name": "GO-2026-6865",
+        "description": "Panic on two-block frames in github.com/klauspost/compress",
+        "aliases": [
+          "CVE-2026-116591",
+          "GHSA-fpmh-frq8-7rj8"
+        ]
+      },
+      "timestamp": "2026-12-03T00:00:00Z",
+      "products": [
+        {
+          "@id": "https://github.com/EpicBlackWolfZ/microfat",
+          "identifiers": {
+            "purl": "pkg:golang/github.com/EpicBlackWolfZ/microfat"
+          },
+          "subcomponents": [
+            {
+              "identifiers": {
+                "purl": "pkg:golang/github.com/klauspost/compress@v1.20.0"
+              }
+            }
+          ]
+        }
+      ],
+      "status": "not_affected",
+      "supplier": "EpicBlackWolfZ",
+      "justification": "vulnerable_code_not_present",
+      "impact_statement": "Shipped releases build against github.com/klauspost/compress v1.20.5 (patched in v1.20.2); v1.20.0 exists only inside the frozen historical test fixture internal/sbom/testdata/archive.cdx.json.",
+      "status_notes": "Baseline triage recorded for OpenSSF Scorecard and static fixture scanners; non-shipped test fixtures do not represent shipped runtime code."
+    }
+  ]
+}

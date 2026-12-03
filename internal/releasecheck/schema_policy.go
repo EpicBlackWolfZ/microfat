@@ -36,6 +36,11 @@ func UsesSLSAProvenance(version string) bool {
 	return UsesRustStubs(version)
 }
 
+// UsesTR03183SBOM selects v0.5.0+ releases enforcing BSI TR-03183-2 and NTIA SBOM completeness.
+func UsesTR03183SBOM(version string) bool {
+	return UsesRustStubs(version)
+}
+
 func versionAtLeast(version string, minor, patch int) bool {
 	const versionParts = 3
 	base, _, _ := strings.Cut(strings.TrimPrefix(version, "v"), "-")

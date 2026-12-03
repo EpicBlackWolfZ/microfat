@@ -6,12 +6,13 @@
 
 ## 1. Supported Versions
 
-The release streams marked supported below receive security updates and bug fixes. Use the latest patch in your stream.
+Security updates, signed patch releases, BSI TR-03183-2 SBOMs, and OpenVEX v0.2.0 advisories (`microfat_<version>.openvex.json`) follow explicit support windows and end-of-life (EOL) guarantees:
 
-| Version | Supported | Notes |
-| :--- | :--- | :--- |
-| `v0.4.x` | :white_check_mark: | Current active release stream |
-| `< v0.4.0` | :x: | End of life |
+| Version Stream | Supported | Support Window & EOL Policy | Notes |
+| :--- | :--- | :--- | :--- |
+| `v0.5.x` (`main` pre-release / GA) | :white_check_mark: Active Support | Minimum 12 months from `v0.5.0` GA, or 6 months after `v0.6.0` GA (whichever is later) | Primary release stream with Rust launcher stubs, SLSA v1.0 Build L2 provenance, BSI TR-03183-2 SBOMs, and OpenVEX v0.2.0 advisories |
+| `v0.4.x` (`v0.4.1` latest) | :warning: Maintenance Only | Critical security fixes until `v0.5.0` GA + 90 days, then EOL | Existing signed baseline; migrate to `v0.5.x` during the 90-day transition window |
+| `< v0.4.0` (`v0.3.x`, `v0.2.x`, `v0.1.x`) | :x: End of Life (EOL) | Unsupported (no security fixes or backports) | Historical release artifacts remain immutable; upgrade to `v0.4.1` or `v0.5.x` |
 
 ---
 
@@ -57,6 +58,8 @@ their tested scope, not proof that a program is free of vulnerabilities.
 - **Git Secrets Detection**: **`gitleaks`** audits all repository commits and PR diffs in CI pipelines.
 - **Release Immutability**: Published immutable releases lock their assets; an active tag ruleset separately protects release tags. All assets must be attached while the release is still a draft.
 - **Security Standards Compliance Matrix**: Evidence-backed alignment and `v0.5.0` targets across NIST SSDF, SLSA, EU CRA, BSI TR-02102/TR-03183-2, RFC 8446, NIST FIPS 180-4, and downstream frameworks are tracked in [`docs/security-standards-compliance.md`](docs/security-standards-compliance.md).
+- **NIST SSDF Self-Attestation**: Formal SP 800-218 v1.1 practice mapping is published in [`docs/nist-ssdf-self-attestation.md`](docs/nist-ssdf-self-attestation.md).
+- **Vulnerability Response Playbook & RCA Template**: Actively exploited vulnerability handling (24h/72h/14d ENISA/CSIRT readiness workflow), OpenVEX v0.2.0 publishing (`.config/vex-baseline.json` and per-release `microfat_<version>.openvex.json`), and post-incident `RV.3.3` reviews are defined in [`docs/vulnerability-response-playbook.md`](docs/vulnerability-response-playbook.md) and [`docs/templates/security-rca-template.md`](docs/templates/security-rca-template.md).
 
 ---
 

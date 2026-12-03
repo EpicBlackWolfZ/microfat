@@ -77,6 +77,8 @@ func TestSLSAProvenanceRequiredForV050(t *testing.T) {
 	}
 	require.ErrorContains(t, ValidateAssets(release), slsaProvenanceAsset)
 	release.Assets = append(release.Assets, Asset{Name: slsaProvenanceAsset, Size: 1})
+	require.ErrorContains(t, ValidateAssets(release), openVEXAsset("0.5.0"))
+	release.Assets = append(release.Assets, Asset{Name: openVEXAsset("0.5.0"), Size: 1})
 	require.NoError(t, ValidateAssets(release))
 	for index := range release.Assets {
 		changed := release

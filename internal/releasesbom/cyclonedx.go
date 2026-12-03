@@ -16,6 +16,7 @@ import (
 	cdx "github.com/CycloneDX/cyclonedx-go"
 	"github.com/EpicBlackWolfZ/microfat"
 	"github.com/EpicBlackWolfZ/microfat/internal/releasecheck"
+	"github.com/EpicBlackWolfZ/microfat/internal/sbom"
 )
 
 const (
@@ -105,15 +106,18 @@ func metadata(meta Metadata, root cdx.Component) *cdx.Metadata {
 		{Type: cdx.ComponentTypeApplication, Name: "cdxgen cdx-convert", Version: converterVersion,
 			ExternalReferences: &[]cdx.ExternalReference{{Type: cdx.ERTypeVCS, URL: "https://github.com/cdxgen/cdxgen/tree/v" + converterVersion}}},
 	}
-	return &cdx.Metadata{Timestamp: meta.Created.UTC().Format(time.RFC3339), Component: &root,
-		Tools: &cdx.ToolsChoice{Components: &tools},
+	return &cdx.Metadata{Timestamp: meta.Created.UTC().Format(time.RFC3339), Authors: sbom.MetadataAuthors(),
+		Component: &root, Supplier: sbom.MetadataSupplier(), Tools: &cdx.ToolsChoice{Components: &tools},
 		Properties: properties("microfat:generator:commit", meta.Commit,
+			sbom.CreatorContactProperty, sbom.DefaultSecurityContactURL,
 			"microfat:inventory:source", "verified release artifact bytes, Go build information, and Rust stub provenance"),
 	}
 }
 
 func (b *cdxBuilder) root() (cdx.Component, error) {
 	root := product(archiveRef, cdx.ComponentTypeFile, b.facts.ArchiveName, b.version, b.facts.ArchiveSHA256)
+	root.Supplier = sbom.FirstPartySupplier()
+	root.ExternalReferences = &[]cdx.ExternalReference{{Type: cdx.ERTypeWebsite, URL: projectURL}}
 	root.Properties = properties("microfat:target_arch", b.facts.TargetArch,
 		"microfat:release_version", b.version, "microfat:component_type", "file")
 	if b.facts.Kind == releasecheck.NativeHelper {
@@ -166,6 +170,7 @@ func (b *cdxBuilder) binary(id, name, digest string) (cdx.Component, error) {
 		return cdx.Component{}, fmt.Errorf("missing binary inventory for %s", id)
 	}
 	component := product("binary-"+id, cdx.ComponentTypeApplication, name, b.version, digest)
+	component.Supplier = sbom.FirstPartySupplier()
 	component.PackageURL = "pkg:generic/" + url.PathEscape(name) + "@" + url.PathEscape(b.version)
 	component.Licenses = &b.license
 	settings, err := json.Marshal(inv.Settings)
@@ -199,10 +204,11 @@ func crateComponent(dep releasecheck.CrateDep) cdx.Component {
 	coordinate, _ := json.Marshal(dep)
 	digest := sha256.Sum256(coordinate)
 	component := cdx.Component{
-		Type:    cdx.ComponentTypeLibrary,
-		BOMRef:  "crate-" + hex.EncodeToString(digest[:]),
-		Name:    dep.Name,
-		Version: dep.Version,
+		Type:     cdx.ComponentTypeLibrary,
+		BOMRef:   "crate-" + hex.EncodeToString(digest[:]),
+		Name:     dep.Name,
+		Version:  dep.Version,
+		Supplier: sbom.CargoCrateSupplier(dep.Name),
 		Properties: properties(
 			"microfat:component_type", "library",
 			"microfat:ecosystem", "cargo",
@@ -225,7 +231,7 @@ func moduleComponent(dep releasecheck.ModuleDep) cdx.Component {
 		path, version = dep.ReplacePath, dep.ReplaceVer
 	}
 	component := cdx.Component{Type: cdx.ComponentTypeLibrary, BOMRef: "module-" + hex.EncodeToString(digest[:]),
-		Name: path, Version: version,
+		Name: path, Version: version, Supplier: sbom.GoModuleSupplier(path),
 		Properties: properties("microfat:module:path", dep.Path, "microfat:module:version", dep.Version,
 			"microfat:component_type", "library",
 			"microfat:module:sum", dep.Sum, "microfat:module:replace_sum", dep.ReplaceSum,
