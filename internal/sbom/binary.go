@@ -148,12 +148,14 @@ func generateBinaryCycloneDXCatalog(artifact BinaryArtifact, meta GeneratorMetad
 	}
 
 	root := cdx.Component{
-		BOMRef:     "fat-binary",
-		Type:       cdx.ComponentTypeFile,
-		Name:       rootName,
-		Version:    rootVersion,
-		Hashes:     sha256HashList(artifact.BinarySHA256),
-		Properties: &rootProps,
+		BOMRef:             "fat-binary",
+		Type:               cdx.ComponentTypeFile,
+		Name:               rootName,
+		Version:            rootVersion,
+		Hashes:             sha256HashList(artifact.BinarySHA256),
+		Supplier:           FirstPartySupplier(),
+		ExternalReferences: &[]cdx.ExternalReference{{Type: cdx.ERTypeWebsite, URL: DefaultSupplierURL}},
+		Properties:         &rootProps,
 	}
 
 	modules := make(map[string]cdx.Component)
@@ -182,6 +184,9 @@ func generateBinaryCycloneDXCatalog(artifact BinaryArtifact, meta GeneratorMetad
 	catalog, err := readGeneratedCycloneDX(data)
 	if err != nil {
 		return nil, nil, fmt.Errorf("self-validating generated CycloneDX 1.7 SBOM: %w", err)
+	}
+	if trErr := ValidateTR03183(catalog, false); trErr != nil {
+		return nil, nil, fmt.Errorf("self-validating BSI TR-03183-2 SBOM fields: %w", trErr)
 	}
 	return data, catalog, nil
 }
@@ -258,6 +263,7 @@ func buildBinaryMetadata(meta GeneratorMetadata, root cdx.Component) *cdx.Metada
 	tools := []cdx.Component{tool}
 	props := appendKeyValueProps(nil,
 		"microfat:inventory:source", "verified fat binary bytes, ELF stub provenance, and embedded Go buildinfo",
+		CreatorContactProperty, DefaultSecurityContactURL,
 	)
 	if meta.Commit != "" && meta.Commit != "none" {
 		props = append(props, cdx.Property{Name: "microfat:generator:commit", Value: meta.Commit})
@@ -268,7 +274,9 @@ func buildBinaryMetadata(meta GeneratorMetadata, root cdx.Component) *cdx.Metada
 	}
 	return &cdx.Metadata{
 		Timestamp:  created.UTC().Format(time.RFC3339),
+		Authors:    MetadataAuthors(),
 		Component:  &root,
+		Supplier:   MetadataSupplier(),
 		Tools:      &cdx.ToolsChoice{Components: &tools},
 		Properties: &props,
 	}
@@ -306,6 +314,7 @@ func buildStubComponent(stub StubInventory, libs map[string]cdx.Component) (cdx.
 		Type:       cdx.ComponentTypeApplication,
 		Name:       name,
 		Version:    ver,
+		Supplier:   FirstPartySupplier(),
 		Hashes:     sha256HashList(stub.SHA256),
 		Properties: &props,
 	}
@@ -370,6 +379,7 @@ func buildVariantComponent(
 		Type:       cdx.ComponentTypeApplication,
 		Name:       name,
 		Version:    v.MainVersion,
+		Supplier:   FirstPartySupplier(),
 		Hashes:     sha256HashList(v.SHA256),
 		Properties: &props,
 	}
@@ -395,12 +405,14 @@ func cargoCrateComponent(crate CrateDep) cdx.Component {
 		"microfat:ecosystem", "cargo",
 		"microfat:crate:name", crate.Name,
 		"microfat:crate:version", crate.Version,
+		"microfat:license_status", "not available in Rust stub provenance",
 	)
 	comp := cdx.Component{
 		BOMRef:     "crate-" + hex.EncodeToString(digest[:]),
 		Type:       cdx.ComponentTypeLibrary,
 		Name:       crate.Name,
 		Version:    crate.Version,
+		Supplier:   CargoCrateSupplier(crate.Name),
 		Properties: &props,
 	}
 	if crate.Version != "" {
@@ -427,12 +439,14 @@ func goModuleComponent(dep ModuleDep) cdx.Component {
 		{Name: "microfat:module:replace_path", Value: dep.ReplacePath},
 		{Name: "microfat:module:replace_version", Value: dep.ReplaceVer},
 		{Name: "microfat:module:replace_sum", Value: dep.ReplaceSum},
+		{Name: "microfat:license_status", Value: "not available in Go build information"},
 	}
 	comp := cdx.Component{
 		BOMRef:     "module-" + hex.EncodeToString(digest[:]),
 		Type:       cdx.ComponentTypeLibrary,
 		Name:       path,
 		Version:    version,
+		Supplier:   GoModuleSupplier(path),
 		Properties: &props,
 	}
 	if version != "" && !strings.HasPrefix(path, ".") && !filepath.IsAbs(path) {

@@ -70,6 +70,7 @@ func TestGenerateRealVariantDependencyMatrix(t *testing.T) {
 						}
 					}
 					assert.Equal(t, map[string]bool{fixtureModuleVersion: true, "v1.1.0": true}, versions)
+					assert.NoError(t, sbom.ValidateTR03183(catalog, true))
 				})
 			}
 			_, err := Generate(t.Context(), archive, FormatSPDX, meta, func(context.Context, []byte) ([]byte, error) {

@@ -229,6 +229,31 @@ func TestModernValidationRequiresIndependentFacts(t *testing.T) {
 	require.ErrorContains(t, releasecheck.ValidateModernCycloneDXBytes(data, facts, nil), "independent")
 }
 
+func TestV050TR03183ComplianceAndFailureModes(t *testing.T) {
+	t.Parallel()
+	facts, inv, meta := inventoryFixture(t, releasecheck.ArchAMD64)
+	facts.ArchiveName = "microfat_0.5.0_linux_amd64.tar.gz"
+	require.NoError(t, os.WriteFile(filepath.Join(facts.ExtractedDir, "LICENSE"), []byte("Fixture license\n"), 0o600))
+	for _, id := range []string{"microfat", "microfat-stub", "microfat-stub-minimal"} {
+		inv.Binaries[id].VariantTier = ""
+	}
+	data, err := CycloneDX(facts, inv, meta)
+	require.NoError(t, err)
+	require.NoError(t, releasecheck.ValidateModernCycloneDXBytes(data, facts, inv))
+
+	cat, err := sbom.ReadCycloneDX(data)
+	require.NoError(t, err)
+	require.NoError(t, sbom.ValidateTR03183(cat, true))
+
+	// Removing document supplier fails strict v0.5.0 BSI TR-03183-2 gate while preserving historical v0.2.5 behavior.
+	var bom cdx.BOM
+	require.NoError(t, json.Unmarshal(data, &bom))
+	bom.Metadata.Supplier = nil
+	mutated, err := json.Marshal(bom)
+	require.NoError(t, err)
+	require.ErrorContains(t, releasecheck.ValidateModernCycloneDXBytes(mutated, facts, inv), "TR-03183-2")
+}
+
 func rustInventoryFixture(t *testing.T, arch string) (*releasecheck.ArchiveFacts, *releasecheck.ArchiveInventory, Metadata) {
 	t.Helper()
 	dir := t.TempDir()

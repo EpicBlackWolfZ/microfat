@@ -121,9 +121,8 @@ func packSupplyChainFixture(t *testing.T, work string, formatVer int) (fatPath, 
 	opts.TargetOS = testOSLinux
 	opts.TargetArch = microarch.ArchAMD64
 	opts.FormatVersion = formatVer
-	opts.Compression = codec.AlgorithmZstd
-	opts.EnableDict = true
-	opts.DictSize = 16384
+	opts.Compression = codec.AlgorithmLZ4
+	opts.EnableDict = false
 	opts.SkipELFValidation = true
 	opts.CreatedUnix = &epoch
 	opts.Variants = map[string]string{
@@ -139,8 +138,12 @@ func TestInspectBuildInfoCLI(t *testing.T) {
 	t.Parallel()
 
 	work := t.TempDir()
+	var fatV2 string
 	for _, ver := range []int{format.FormatVersion2, format.FormatVersion3} {
 		fatPath, _, _, _ := packSupplyChainFixture(t, work, ver)
+		if ver == format.FormatVersion2 {
+			fatV2 = fatPath
+		}
 
 		// Default inspect --json omits buildinfo
 		var plainJSON bytes.Buffer
@@ -189,7 +192,6 @@ func TestInspectBuildInfoCLI(t *testing.T) {
 	}
 
 	// Corrupt payload triggers fail-closed verification error on --buildinfo
-	fatV2, _, _, _ := packSupplyChainFixture(t, work, format.FormatVersion2)
 	corruptPath := filepath.Join(work, "corrupt-v2")
 	raw, err := os.ReadFile(fatV2)
 	require.NoError(t, err)
@@ -252,8 +254,12 @@ func TestExtractCLIWorkflowsAndErrors(t *testing.T) {
 	t.Parallel()
 
 	work := t.TempDir()
+	var fatV2 string
 	for _, ver := range []int{format.FormatVersion2, format.FormatVersion3} {
 		fatPath, _, _, exeBytes := packSupplyChainFixture(t, work, ver)
+		if ver == format.FormatVersion2 {
+			fatV2 = fatPath
+		}
 		sum := sha256.Sum256(exeBytes)
 		expectedHex := hex.EncodeToString(sum[:])
 
@@ -332,7 +338,6 @@ func TestExtractCLIWorkflowsAndErrors(t *testing.T) {
 	require.ErrorContains(t, err, "specify --level")
 
 	// Corrupt payload never writes partial output to stdout or destination file
-	fatV2, _, _, _ := packSupplyChainFixture(t, work, format.FormatVersion2)
 	raw, err := os.ReadFile(fatV2)
 	require.NoError(t, err)
 	idxV2, err := format.ReadTrailerAndIndex(bytes.NewReader(raw), int64(len(raw)))

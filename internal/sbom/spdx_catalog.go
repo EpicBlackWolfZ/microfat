@@ -43,6 +43,7 @@ func (g *SPDXGraph) Catalog() (*Catalog, error) {
 	}
 	root := catalog.Components[catalog.Root]
 	metadata.Component = &root
+	catalog.BOM.SerialNumber = text(g.Document["spdxId"])
 	catalog.BOM.Metadata = metadata
 	return catalog, nil
 }
@@ -65,6 +66,13 @@ func componentFromSPDX(ref string, node Object) (cdx.Component, error) {
 	}
 	if text(node["type"]) != expected {
 		return cdx.Component{}, fmt.Errorf("SPDX type contradicts preserved component metadata")
+	}
+	if encoded := ext["supplier"]; encoded != "" {
+		var supplier cdx.OrganizationalEntity
+		if err := json.Unmarshal([]byte(encoded), &supplier); err != nil {
+			return cdx.Component{}, err
+		}
+		component.Supplier = &supplier
 	}
 	if encoded := ext["licenses"]; encoded != "" {
 		var licenses cdx.Licenses
@@ -99,13 +107,19 @@ func componentFromSPDX(ref string, node Object) (cdx.Component, error) {
 
 func checkNativeReferences(node Object, references []cdx.ExternalReference) error {
 	for _, ref := range references {
-		if ref.Type != cdx.ERTypeVCS {
+		var wantType string
+		switch ref.Type {
+		case cdx.ERTypeVCS:
+			wantType = "vcs"
+		case cdx.ERTypeWebsite:
+			wantType = "altWebPage"
+		default:
 			continue
 		}
 		found := false
 		for _, raw := range array(node["externalRef"]) {
 			entry := object(raw)
-			if text(entry["externalRefType"]) != "vcs" {
+			if text(entry["externalRefType"]) != wantType {
 				continue
 			}
 			for _, locator := range array(entry["locator"]) {
@@ -148,7 +162,22 @@ func (g *SPDXGraph) catalogMetadata() (*cdx.Metadata, error) {
 		return nil, fmt.Errorf("SPDX generator metadata: %w", err)
 	}
 	props := propertiesFromExtension(ext, "metadataProperties.")
-	return &cdx.Metadata{Timestamp: text(g.Creation["created"]), Tools: &tools, Properties: &props}, nil
+	meta := &cdx.Metadata{Timestamp: text(g.Creation["created"]), Tools: &tools, Properties: &props}
+	if encoded := ext["metadataSupplier"]; encoded != "" {
+		var supplier cdx.OrganizationalEntity
+		if err := json.Unmarshal([]byte(encoded), &supplier); err != nil {
+			return nil, fmt.Errorf("SPDX supplier metadata: %w", err)
+		}
+		meta.Supplier = &supplier
+	}
+	if encoded := ext["metadataAuthors"]; encoded != "" {
+		var authors []cdx.OrganizationalContact
+		if err := json.Unmarshal([]byte(encoded), &authors); err != nil {
+			return nil, fmt.Errorf("SPDX author metadata: %w", err)
+		}
+		meta.Authors = &authors
+	}
+	return meta, nil
 }
 
 func propertiesFromExtension(ext map[string]string, prefix string) []cdx.Property {

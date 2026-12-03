@@ -357,6 +357,26 @@ jobs:
           gh release upload "$RELEASE_TAG" dist/slsa-provenance.sigstore.json \
             --repo "$RELEASE_REPO" --clobber
 
+      - name: Emit, Verify & Upload OpenVEX v0.2.0 Advisory
+        id: vex-emit
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_REPO: ${{ github.repository }}
+          RELEASE_TAG: ${{ github.ref_name }}
+        run: |
+          version="${RELEASE_TAG#v}"
+          vex_file="dist/microfat_${version}.openvex.json"
+          SOURCE_DATE_EPOCH="$(git show -s --format=%ct "$GITHUB_SHA")"
+          export SOURCE_DATE_EPOCH
+          go run ./internal/cmd/advisory-vex generate \
+            --baseline .config/vex-baseline.json \
+            --checksums dist/checksums.txt \
+            --version "$version" \
+            --output "$vex_file"
+          go run ./internal/cmd/advisory-vex verify "$vex_file"
+          gh release upload "$RELEASE_TAG" "$vex_file" \
+            --repo "$RELEASE_REPO" --clobber
+
       - name: Acquire exact signed draft for read-only qualification
         env:
           GH_TOKEN: ${{ github.token }}

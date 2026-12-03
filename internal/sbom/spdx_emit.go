@@ -260,6 +260,14 @@ func buildDocumentExtension(meta *cdx.Metadata) Object {
 		toolsJSON, _ := json.Marshal(meta.Tools)
 		entries = append(entries, cdxPropertyEntry("metadataTools", string(toolsJSON)))
 	}
+	if meta.Supplier != nil {
+		supplierJSON, _ := json.Marshal(meta.Supplier)
+		entries = append(entries, cdxPropertyEntry("metadataSupplier", string(supplierJSON)))
+	}
+	if meta.Authors != nil {
+		authorsJSON, _ := json.Marshal(meta.Authors)
+		entries = append(entries, cdxPropertyEntry("metadataAuthors", string(authorsJSON)))
+	}
 	if meta.Properties != nil {
 		props := slices.Clone(*meta.Properties)
 		slices.SortFunc(props, func(a, b cdx.Property) int {
@@ -332,12 +340,21 @@ func spdxVCSExternalRefs(refs *[]cdx.ExternalReference) []Object {
 	}
 	var out []Object
 	for _, r := range *refs {
-		if r.Type != cdx.ERTypeVCS || r.URL == "" {
+		if r.URL == "" {
+			continue
+		}
+		var extType string
+		switch r.Type {
+		case cdx.ERTypeVCS:
+			extType = "vcs"
+		case cdx.ERTypeWebsite:
+			extType = "altWebPage"
+		default:
 			continue
 		}
 		out = append(out, Object{
 			spdxKeyType:       "ExternalRef",
-			"externalRefType": "vcs",
+			"externalRefType": extType,
 			"locator":         []string{r.URL},
 		})
 	}
@@ -356,6 +373,10 @@ func buildComponentExtensionEntries(comp cdx.Component) []Object {
 		for _, p := range props {
 			entries = append(entries, cdxPropertyEntry("properties."+p.Name, p.Value))
 		}
+	}
+	if comp.Supplier != nil {
+		raw, _ := json.Marshal(comp.Supplier)
+		entries = append(entries, cdxPropertyEntry("supplier", string(raw)))
 	}
 	if comp.Licenses != nil && len(*comp.Licenses) > 0 {
 		raw, _ := json.Marshal(comp.Licenses)

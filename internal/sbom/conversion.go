@@ -72,11 +72,19 @@ func compareConversion(c *Catalog, g *SPDXGraph) error {
 	if err != nil {
 		return err
 	}
-	for name, value := range map[string]any{"metadataTools": c.BOM.Metadata.Tools} {
-		if value != nil {
-			if err := compareExtension(props[name], value); err != nil {
-				return fmt.Errorf("SPDX lost %s: %w", name, err)
-			}
+	if c.BOM.Metadata.Tools != nil {
+		if err := compareExtension(props["metadataTools"], c.BOM.Metadata.Tools); err != nil {
+			return fmt.Errorf("SPDX lost metadataTools: %w", err)
+		}
+	}
+	if c.BOM.Metadata.Supplier != nil {
+		if err := compareExtension(props["metadataSupplier"], c.BOM.Metadata.Supplier); err != nil {
+			return fmt.Errorf("SPDX lost metadataSupplier: %w", err)
+		}
+	}
+	if c.BOM.Metadata.Authors != nil {
+		if err := compareExtension(props["metadataAuthors"], c.BOM.Metadata.Authors); err != nil {
+			return fmt.Errorf("SPDX lost metadataAuthors: %w", err)
 		}
 	}
 	if err := comparePropertyEntries(c.BOM.Metadata.Properties, props, "metadataProperties."); err != nil {

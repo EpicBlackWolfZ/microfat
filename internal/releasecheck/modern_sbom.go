@@ -87,7 +87,13 @@ func validateModernCatalog(c *sbom.Catalog, facts *ArchiveFacts, inv *ArchiveInv
 	if err := checkModernLicenses(c, facts); err != nil {
 		return err
 	}
-	return checkModernMetadata(c.BOM.Metadata)
+	if err := checkModernMetadata(c.BOM.Metadata); err != nil {
+		return err
+	}
+	if UsesTR03183SBOM(version) {
+		return sbom.ValidateTR03183(c, true)
+	}
+	return nil
 }
 
 func checkModernArchive(root cdx.Component, facts *ArchiveFacts) (string, error) {

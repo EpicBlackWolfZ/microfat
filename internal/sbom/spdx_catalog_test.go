@@ -49,6 +49,42 @@ func TestSPDXCatalogRejectsContradictions(t *testing.T) {
 		"tool_encoding": func(t *testing.T, v Object) {
 			replaceExtension(t, nodeOfType(t, v, "SpdxDocument"), "metadataTools", "not JSON")
 		},
+		"metadata_supplier_encoding": func(t *testing.T, v Object) {
+			doc := nodeOfType(t, v, "SpdxDocument")
+			ext := object(array(doc["extension"])[0])
+			ext["extension_cdxProperty"] = append(array(ext["extension_cdxProperty"]), Object{
+				spdxKeyType:              cdxPropEntry,
+				"extension_cdxPropName":  "metadataSupplier",
+				"extension_cdxPropValue": "not JSON",
+			})
+		},
+		"metadata_authors_encoding": func(t *testing.T, v Object) {
+			doc := nodeOfType(t, v, "SpdxDocument")
+			ext := object(array(doc["extension"])[0])
+			ext["extension_cdxProperty"] = append(array(ext["extension_cdxProperty"]), Object{
+				spdxKeyType:              cdxPropEntry,
+				"extension_cdxPropName":  "metadataAuthors",
+				"extension_cdxPropValue": "not JSON",
+			})
+		},
+		"component_supplier_encoding": func(t *testing.T, v Object) {
+			fileNode := nodeOfType(t, v, "software_File")
+			ext := object(array(fileNode["extension"])[0])
+			ext["extension_cdxProperty"] = append(array(ext["extension_cdxProperty"]), Object{
+				spdxKeyType:              cdxPropEntry,
+				"extension_cdxPropName":  "supplier",
+				"extension_cdxPropValue": "not JSON",
+			})
+		},
+		"native_alt_webpage_missing": func(t *testing.T, v Object) {
+			fileNode := nodeOfType(t, v, "software_File")
+			ext := object(array(fileNode["extension"])[0])
+			ext["extension_cdxProperty"] = append(array(ext["extension_cdxProperty"]), Object{
+				spdxKeyType:              cdxPropEntry,
+				"extension_cdxPropName":  "externalReferences",
+				"extension_cdxPropValue": `[{"type":"website","url":"https://example.com"}]`,
+			})
+		},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
@@ -143,6 +179,27 @@ func TestSPDXCreatorIntegrity(t *testing.T) {
 			catalog, err := graph.Catalog()
 			require.NoError(t, err)
 			require.Error(t, graph.ValidateAttribution(catalog))
+		})
+	}
+}
+
+func TestCompareConversionMetadataLosses(t *testing.T) {
+	t.Parallel()
+	cat := validTR03183Catalog(t)
+	rawSPDX, err := EmitSPDX(cat)
+	require.NoError(t, err)
+	graph, err := ReadSPDX(rawSPDX)
+	require.NoError(t, err)
+	require.NoError(t, compareConversion(cat, graph))
+
+	for _, propName := range []string{"metadataTools", "metadataSupplier", "metadataAuthors"} {
+		t.Run(propName, func(t *testing.T) {
+			t.Parallel()
+			v := jsonObject(t, rawSPDX)
+			replaceExtension(t, nodeOfType(t, v, "SpdxDocument"), propName, "null")
+			mutGraph, readErr := ReadSPDX(jsonBytes(t, v))
+			require.NoError(t, readErr)
+			require.ErrorContains(t, compareConversion(cat, mutGraph), "SPDX lost "+propName)
 		})
 	}
 }

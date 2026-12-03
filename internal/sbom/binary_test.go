@@ -58,12 +58,18 @@ func TestEmitSPDXRoundTripWithArchiveFixture(t *testing.T) {
 	licTextCatalog.BOM.SerialNumber = ""
 	(*licTextCatalog.BOM.Metadata.Tools.Components)[0].Version = ""
 	root.Description = "custom root description"
-	root.ExternalReferences = &[]cdx.ExternalReference{{Type: cdx.ERTypeWebsite, URL: "https://example.com"}}
+	// Unsupported external reference type on root is cleanly ignored when emitting SPDX.
+	root.ExternalReferences = &[]cdx.ExternalReference{
+		{Type: cdx.ERTypeWebsite, URL: "https://example.com"},
+		{Type: cdx.ERTypeDistribution, URL: "https://example.com/dist"},
+	}
 	licTextCatalog.Components[licTextCatalog.Root] = root
 	licTextCatalog.BOM.Metadata.Component = &root
 	textSPDX, err := EmitSPDX(licTextCatalog)
 	require.NoError(t, err)
-	_, err = ReadSPDX(textSPDX)
+	textGraph, err := ReadSPDX(textSPDX)
+	require.NoError(t, err)
+	_, err = textGraph.Catalog()
 	require.NoError(t, err)
 
 	// No-tools catalog and invalid timestamp SPDX schema error path
@@ -101,7 +107,7 @@ func TestGenerateBinaryCycloneDXAndSPDXRoundTrip(t *testing.T) {
 			Toolchain:    "rustc1.100.1",
 			TargetTriple: "x86_64-unknown-linux-musl",
 			BaselineTier: "v1",
-			CrateVersion: "0.5.0",
+			CrateVersion: testTR03183Version,
 			Commit:       "deadbeef",
 			RustDeps: []CrateDep{
 				{Name: "libc", Version: "0.2.183"},
@@ -155,7 +161,7 @@ func TestGenerateBinaryCycloneDXAndSPDXRoundTrip(t *testing.T) {
 	}
 	meta := GeneratorMetadata{
 		ToolName: "microfat",
-		Version:  "0.5.0",
+		Version:  testTR03183Version,
 		Commit:   "cafebabe",
 		Created:  fixedTime,
 	}

@@ -52,9 +52,10 @@ func validateRuntimeIdentity(s runtimequalify.Summary, release Release, run Work
 		return errors.New("runtime qualification belongs to different artifacts, source, architecture or attempt")
 	}
 	required := map[string]runtimequalify.Asset{}
+	vexAsset := openVEXAsset(release.TagName)
 	for _, asset := range s.Release.Assets {
 		if _, ok := s.Assets[asset.Name]; ok || asset.Name == "checksums.txt" ||
-			asset.Name == "checksums.txt.sig" || asset.Name == slsaProvenanceAsset {
+			asset.Name == "checksums.txt.sig" || asset.Name == slsaProvenanceAsset || asset.Name == vexAsset {
 			required[asset.Name] = asset
 		}
 	}
@@ -84,9 +85,10 @@ func sameRuntimeInventory(before, after Release) error {
 		return err
 	}
 	wanted := map[string]Asset{}
+	vexAsset := openVEXAsset(before.TagName)
 	for _, a := range before.Assets {
 		if _, ok := contract.ExpectedPayloadNames[a.Name]; ok || a.Name == "checksums.txt" ||
-			a.Name == "checksums.txt.sig" || a.Name == slsaProvenanceAsset {
+			a.Name == "checksums.txt.sig" || a.Name == slsaProvenanceAsset || a.Name == vexAsset {
 			wanted[a.Name] = a
 		}
 	}

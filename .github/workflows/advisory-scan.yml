@@ -55,6 +55,16 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           ADVISORY_FAILURE_PROBE: ${{ inputs.failure_probe }}
         run: bash scripts/advisory-scan.sh release
+      - name: Emit and verify OpenVEX v0.2.0 advisory report
+        id: emit-vex
+        if: ${{ !cancelled() }}
+        run: |
+          mkdir -p "$ADVISORY_REPORT"
+          go run ./internal/cmd/advisory-vex generate \
+            --baseline .config/vex-baseline.json \
+            --report-dir "$ADVISORY_REPORT" \
+            --output "$ADVISORY_REPORT/advisory.openvex.json"
+          go run ./internal/cmd/advisory-vex verify "$ADVISORY_REPORT/advisory.openvex.json"
       - name: Preserve advisory scan evidence
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -64,6 +74,7 @@ jobs:
           retention-days: 14
           path: |
             .work/advisory-scan/*.log
+            .work/advisory-scan/advisory.openvex.json
             .work/advisory-scan/release.json
             .work/advisory-scan/source.txt
             .work/advisory-scan/vulndb.sha256
