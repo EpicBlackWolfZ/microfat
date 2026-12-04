@@ -29,22 +29,26 @@ Each product archive and native helper is accompanied by:
 
 Release-level evidence is attached separately: hosted benchmark evidence uses
 `benchmark-evidence-<source-sha>-<run>-<attempt>.tar.gz`, and native runtime evidence uses
-`runtime-evidence_<version>.tar.gz`, each with its own `.sha256` sidecar. These four supplemental
-files have separate digest and workflow-provenance checks; they are outside the signed product
-checksum inventory. Releases from v0.3.1 onward upload eighteen assets: twelve signed payloads,
-the checksum file and signature, and these four evidence files.
+`runtime-evidence_<version>.tar.gz`, each with its own `.sha256` sidecar. Releases from `v0.3.1`
+through `v0.4.1` upload eighteen assets (twelve signed payloads, `checksums.txt`,
+`checksums.txt.sig`, and those four evidence files); starting in `v0.5.0`, releases upload twenty
+assets by adding signed SLSA v1.0 provenance (`slsa-provenance.sigstore.json`) and OpenVEX v0.2.0
+advisories (`microfat_<version>.openvex.json`). These supplemental evidence files have separate digest
+and workflow-provenance checks outside the signed product checksum inventory.
 
 ### SBOM inventory and verification
 
 The Go generator reads the archive, all three executable files and every embedded variant.
 It records their SHA-256 hashes, architecture, variant tier, build settings, source revision
-when present, and each binary's linked Go module versions, replacements and module sums.
+when present, and each binary's linked Go module versions (`pkg:golang/...`), replacements and module
+sums; for `v0.5.0+` archives, static-musl Rust outer stubs (`microfat-stub`, `microfat-stub-minimal`)
+contribute locked Cargo crate inventories (`pkg:cargo/...`) and `.note.microfat.stub` provenance.
 Different dependency versions in different variants remain separate components.
 
-The release gate logs the compiler in each Linux amd64 and arm64 archive executable,
-every embedded CLI variant and both installer helpers. Each binary's Go build
-information must match the exact Go version pinned in the tagged source's root
-`go.mod`.
+The release gate logs the compiler in Go ELFs (`microfat` CLI variants, `microfat-install` helpers,
+and historical `< v0.5.0` Go stubs); each Go binary's Go build information must match the exact Go
+version pinned in the tagged source's root `go.mod`, while `v0.5.0+` outer Rust stubs are audited
+against `.config/tool-versions.env` and `rust/Cargo.lock`.
 
 Native helper SBOMs use the explicit `native-installer` artifact kind and contain one native
 executable with its actual linked Go dependencies. They declare the project Apache-2.0 license
@@ -137,7 +141,7 @@ Extracting `microfat_<version>_linux_<arch>.tar.gz` provides:
 
 2. **`microfat-stub-minimal` (Default Minimal Launcher Stub)**:
    - The default `#![no_std]` static-musl Rust launcher stitched to packaged fat executables (`--stub-profile=minimal`).
-   - Removes interactive meta-command handlers (`--microfat:*`) for a minimal ELF footprint (~150 KiB) while retaining container resource auto-tuning, environment controls (`MICROFAT_FORCE_LEVEL`, `MICROFAT_EXEC_MODE`, `MICROFAT_GC_PROFILE`), and cache-first/sealed `memfd` dispatch.
+   - Removes interactive meta-command handlers (`--microfat:*`) for a minimal ELF footprint (~215–223 KiB) while retaining container resource auto-tuning, environment controls (`MICROFAT_FORCE_LEVEL`, `MICROFAT_EXEC_MODE`, `MICROFAT_GC_PROFILE`), and cache-first/sealed `memfd` dispatch.
    - See the [dispatch contract](architecture.md#7-cache-first-auto-dispatch--descriptor-bound-execution).
 
 3. **`microfat-stub` (Full Launcher Stub)**:
@@ -218,13 +222,14 @@ Do not distribute separate `v1` and `v3` container images or RPM/DEB packages. P
 
 ## 4. Legacy Format v1 Removal Notice
 
-`microfat` Format v2 compact binary tables with mandatory frame digests have been the default production standard since `v0.2.2`, and are the sole supported format in `v0.4.0` and later.
+`microfat` Format v2 compact binary tables with mandatory frame digests have been the default production standard since `v0.2.2`, and were the sole supported format in `v0.4.x`. Starting in `v0.5.0`, Format v2 remains the default while opt-in Format v3 (`--format-version 3`) adds block-deduplicated coexistence.
 
 ### Lifecycle Timeline
 
 - **`v0.2.2`**: Format v2 became the default for all `microfat pack` and `build` commands, while Format v1 reading remained supported for backwards compatibility.
 - **`v0.2.3`**: `microfat inspect` and `microfat info` emitted deprecation warnings to `stderr` when reading legacy Format v1 JSON manifests, announcing scheduled removal in `v0.4.0`.
 - **`v0.4.0`**: Legacy Format v1 packaging and reading support were permanently removed. Any `--format-version 1` request or legacy Format v1 JSON manifest fails closed with `ErrUnsupportedVersion`.
+- **`v0.5.0`**: Promoted native Rust stubs (`minimal` default + `full`) and added opt-in Format v3 (`--format-version 3`) container coexistence while preserving `--format-version 2` as default ([ADR-0014](adr/ADR-0014-format-v3-block-deduplicated-container-with-v2-coexistence.md)).
 
 ### Migrating to Format v2
 Re-package existing variant ELF binaries using `microfat pack` (Format v2):
