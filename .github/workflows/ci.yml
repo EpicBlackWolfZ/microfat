@@ -423,6 +423,8 @@ jobs:
           rustup toolchain install "${RUST_VERSION}" --profile minimal \
             --component clippy --component rustfmt --component llvm-tools-preview \
             --target x86_64-unknown-linux-musl --target aarch64-unknown-linux-musl
+          rustup toolchain install "${RUST_MIRI_TOOLCHAIN}" --profile minimal \
+            --component miri --component rust-src
           mkdir -p "$RUNNER_TEMP/microfat-tools"
           bash scripts/install-rust-tools.sh "$RUNNER_TEMP/microfat-tools"
           echo "$RUNNER_TEMP/microfat-tools" >> "$GITHUB_PATH"
@@ -441,6 +443,11 @@ jobs:
         id: rust-test
         timeout-minutes: 5
         run: task test-rust
+
+      - name: Run Miri undefined-behavior checks on microfat-stub-core
+        id: rust-miri
+        timeout-minutes: 10
+        run: task test-rust-miri
 
       - name: Enforce Rust line coverage (>= 95%)
         id: rust-coverage

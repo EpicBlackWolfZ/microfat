@@ -16,14 +16,15 @@
 ## Key Highlights
 
 - 🚀 **Dynamic Hardware Dispatch**: Automatically probes host CPU instruction extensions (`AVX2`, `FMA`, `BMI2`, `AVX-512`, `SVE`, `SVE2`) and selects a compatible variant according to the configured policy.
-- ⚡ **Zero Persistent Process Overhead**: Replaces the launcher through `syscall.Exec` using a verified existing cache entry or sealed Linux `memfd` (no wrapper daemon, PID 1 preserved in containers).
+- ⚡ **Zero Persistent Process Overhead**: Native `#![no_std]` static-musl Rust launcher stubs (`--stub-profile=minimal` default at ~215–223 KiB; `--stub-profile=full` opt-in at ~284–300 KiB) replace the launcher through `execve` using a verified existing cache entry or sealed Linux `memfd` (no wrapper daemon, PID 1 preserved in containers).
 - 🛡️ **Container Auto-Tuning**: Automatically parses Linux cgroup v1 & v2 limits to set a soft Go-runtime memory budget (`GOMEMLIMIT`) and CPU parallelism (`GOMAXPROCS`); neither guarantees freedom from OOM kills or CPU throttling.
 - ✂️ **Flexible Lifecycle Modes**:
   - **Universal Fat Binary**: Distribute one Linux executable per architecture, selecting among the included compatible variants.
   - **Trimmed Fat Binary (`--microfat:trim` / `microfat trim`)**: Discard unneeded variants on disk while retaining launcher auto-tuning and cache/memfd dispatch.
   - **Raw Native ELF (`--microfat:optimize`)**: Permanently specialize to raw uncompressed ELF machine code with no microfat launcher or decompression stage; normal ELF startup still applies.
-- 🔒 **Payload Integrity Verification**: 56-byte trailer with SHA-256 index hashing and variant checksum validation.
-- 📦 **Shared Inter-Variant Dictionary**: Multi-variant compression with trained Zstandard dictionaries; measure size savings on your own variants.
+- 🔒 **Payload Integrity Verification**: Unified 56-byte trailer with SHA-256 index and payload checksum validation across Format v2 (default) and opt-in Format v3 (`--format-version 3`, including per-block and reconstructed full-image SHA-256 digests).
+- 📦 **Shared Dictionaries & Block Deduplication**: Multi-variant Zstandard dictionaries (Format v2/v3) plus opt-in Format v3 (`--format-version 3`) instruction-aligned FastCDC block deduplication and chunk-local ISA filtering for size-constrained multi-variant bundles.
+- ✅ **Formal Verification & Conformance**: Production Go bounds, cgroup, and lifecycle logic plus the `#![forbid(unsafe_code)]` Rust stub core are backed by CI/release-enforced Gobra, Z3, Lean 4 (with cross-language conformance vectors), Kani, Verus, and Miri checks; see the [Formal Verification Ledger](docs/verification/README.md).
 
 > [!NOTE]
 > **Payload Integrity vs Producer Authenticity**: Embedded SHA-256 digests provide payload integrity verification; they do not authenticate the producer of the fat binary. To establish provenance and origin authenticity in production pipelines, sign fat executables with external tools such as Sigstore Cosign or GPG. See [SECURITY.md](SECURITY.md#6-payload-integrity-vs-producer-authenticity-hashing-vs-signing) for security architecture details.
@@ -36,7 +37,8 @@ Explore the specialized deep-dive documentation in the [`docs/`](docs/) and [`ex
 
 | Guide | Description |
 | :--- | :--- |
-| [**v0.4.1 Release Notes**](docs/releases/v0.4.1.md) | Security hardening, Format v2 index validation, launcher telemetry, installer updates, and release acceptance evidence. |
+| [**v0.5.0 Release Notes (Unreleased / `main`)**](docs/releases/v0.5.0.md) | Native `#![no_std]` Rust launcher stubs (`minimal` default + `full`), `stub_engine` provenance, and Go stub retirement notes ahead of `v0.5.0` publication. |
+| [**v0.4.1 Release Notes (Latest Published)**](docs/releases/v0.4.1.md) | Security hardening, Format v2 index validation, launcher telemetry, installer updates, and release acceptance evidence. |
 | [**v0.4.0 Release Notes**](docs/releases/v0.4.0.md) | Format v2 migration, reproducible packaging, `runtimeinfo`, cold-cache speedup, and release acceptance evidence. |
 | [**v0.3.1 Release Notes**](docs/releases/v0.3.1.md) | Installer and dictionary fixes, dependency updates, and release acceptance evidence. |
 | [**v0.3.0 Release Notes**](docs/releases/v0.3.0.md) | Verified installation, updates, Linux Homebrew and release acceptance evidence. |
@@ -48,6 +50,10 @@ Explore the specialized deep-dive documentation in the [`docs/`](docs/) and [`ex
 | [**Accessibility Statement**](ACCESSIBILITY.md) | Terminal `NO_COLOR`/`--json` accessibility features, documentation standards, testing, and barrier reporting targets. |
 | [**Native Runtime Qualification**](docs/runtime-qualification.md) | Concurrent cache and kernel-policy testing, replay, and signed-candidate release gates. |
 | [**Production Roadmap**](docs/roadmap.md) | Release priorities, safety gates and experimental scope. |
+| [**Architecture Decision Records (ADRs)**](docs/adr/README.md) | Architectural decisions governing binary format, stub runtime, formal governance (`ADR-0012`), Rust stubs (`ADR-0013`), and Format v3 coexistence (`ADR-0014`). |
+| [**Normative Specifications (SPECs)**](docs/specs/README.md) | RFC-2119 specifications (`SPEC-0001`–`SPEC-0010`) covering container layouts, CPU policy, execution contracts, lifecycle ops, and telemetry. |
+| [**Formal Verification Ledger**](docs/verification/README.md) | Mandatory Gobra, Z3, Lean 4, Kani, Verus, and Miri invariant proofs, claim boundaries, and TCB audit map. |
+| [**v0.5.0 Paired Native Benchmarks**](docs/benchmarks/v050-paired-results.md) | Canonical hosted native `amd64`/`arm64` comparison of `v0.5.0` (Format v2/v3, Rust stubs) against `v0.4.1` and `ADR-0014` `opt-in` decision evidence. |
 | 📊 [**Demo & Benchmark Suite**](examples/demo/README.md) | Multi-workload benchmark application testing SIMD vector math, JSON/Zstd processing, and concurrent workers. |
 | [**Reproducible Server Benchmarks**](docs/benchmarks/README.md) | Paired native/fat server trials, external Fortio load, resource telemetry, and verifiable evidence. |
 | 📖 [**Architecture & Binary Format**](docs/architecture.md) | Technical specification of the 56-byte trailer, Format v2 binary table layout, shared dictionaries, and `memfd_create` lifecycle. |
@@ -180,9 +186,18 @@ GOAMD64=v1 go build -o bin/app_v1 main.go
 GOAMD64=v3 go build -o bin/app_v3 main.go
 GOAMD64=v4 go build -o bin/app_v4 main.go
 
-# 2. Package with microfat
+# 2. Package with microfat (defaults to Format v2 and auto-discovered --stub-profile=minimal)
 microfat pack \
-  --stub bin/microfat-stub \
+  --name myapp \
+  -v v1=bin/app_v1 \
+  -v v3=bin/app_v3 \
+  -v v4=bin/app_v4 \
+  -o bin/myapp
+
+# Or opt into the full meta-command stub (--stub-profile=full) and/or Format v3 deduplication
+microfat pack \
+  --stub-profile=full \
+  --format-version 3 \
   --name myapp \
   -v v1=bin/app_v1 \
   -v v3=bin/app_v3 \
@@ -197,11 +212,12 @@ GOOS=linux GOARCH=arm64 GOARM64=v8.0 go build -o bin/app_arm64_v8.0 main.go
 GOOS=linux GOARCH=arm64 GOARM64=v8.2 go build -o bin/app_arm64_v8.2 main.go
 GOOS=linux GOARCH=arm64 GOARM64=v9.0 go build -o bin/app_arm64_v9.0 main.go
 
-# 2. Package universal ARM64 fat binary with shared dictionary compression
+# 2. Package universal ARM64 fat binary (opt into Format v3 + shared dictionary for maximum savings)
 microfat pack \
-  --stub bin/microfat-stub-arm64 \
+  --stub bin/microfat-stub-minimal-arm64 \
   --name myapp \
   --arch arm64 \
+  --format-version 3 \
   --dict \
   -v v8.0=bin/app_arm64_v8.0 \
   -v v8.2=bin/app_arm64_v8.2 \
@@ -217,7 +233,8 @@ Automate variant compilation and Profile-Guided Optimization packaging in a sing
 name: myapp
 package: ./cmd/myapp
 output: bin/myapp
-stub: bin/microfat-stub
+stub_profile: minimal
+format_version: 2
 variants:
   - level: v1
     pgo: "off"
@@ -338,7 +355,7 @@ See the [field and source contract](docs/runtimeinfo.md) and the separate
 
 ## Runtime Meta-Commands
 
-Fat executables using the full launcher support reserved meta-commands for diagnostics and disk specialization:
+Fat executables packed with `--stub-profile=full` (or `stub_profile: full` in manifests) support reserved meta-commands for diagnostics and disk specialization; the default `minimal` profile rejects `--microfat:*` invocations fail-closed:
 
 ```bash
 # View host capabilities, cgroup limits, and embedded variants
