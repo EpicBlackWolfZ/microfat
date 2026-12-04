@@ -128,3 +128,49 @@ func parseEnvLines(content string) map[string]string {
 	}
 	return out
 }
+
+func TestRenovateZ3DashboardApprovalContract(t *testing.T) {
+	t.Parallel()
+
+	pinsRaw, err := os.ReadFile(filepath.Join("..", "..", ".config", "tool-versions.env"))
+	require.NoError(t, err)
+	pinsContent := string(pinsRaw)
+
+	assert.Contains(t, pinsContent, "# renovate: datasource=github-releases depName=Z3Prover/z3")
+	assert.NotContains(t, pinsContent, "# renovate: datasource=github-release-attachments depName=Z3Prover/z3")
+
+	renovateRaw, err := os.ReadFile(filepath.Join("..", "..", "renovate.json5"))
+	require.NoError(t, err)
+	renovate := string(renovateRaw)
+
+	const z3Pattern = `# renovate: datasource=github-releases depName=Z3Prover/z3\\r?\\n` +
+		`Z3_LINUX_AMD64=(?<currentValue>z3-\\d+\\.\\d+\\.\\d+)@[a-f0-9]{64}(?:\\r?\\n|$)`
+	assert.Contains(t, renovate, z3Pattern)
+	assert.NotContains(t, renovate, `# renovate: datasource=github-release-attachments depName=Z3Prover/z3`)
+	assert.Regexp(
+		t,
+		regexp.MustCompile(`(?s)depNameTemplate:\s*'Z3Prover/z3',\s*datasourceTemplate:\s*'github-releases'`),
+		renovate,
+	)
+	assert.Regexp(
+		t,
+		regexp.MustCompile(`(?s)matchPackageNames:\s*\[\s*'Z3Prover/z3'\s*\],\s*dependencyDashboardApproval:\s*true`),
+		renovate,
+	)
+
+	goPattern := strings.ReplaceAll(z3Pattern, `\\`, `\`)
+	goPattern = strings.ReplaceAll(goPattern, `(?<currentValue>`, `(?P<currentValue>`)
+	z3Regex := regexp.MustCompile(goPattern)
+	const expectedCaptureLen = 2
+	matches := z3Regex.FindStringSubmatch(pinsContent)
+	require.Len(t, matches, expectedCaptureLen)
+	assert.Regexp(t, regexp.MustCompile(`^z3-\d+\.\d+\.\d+$`), matches[1])
+
+	genericPattern := `# renovate: datasource=(?P<datasource>go|github-releases|github-tags) ` +
+		`depName=(?P<depName>[^\s]+)(?: versioning=(?P<versioning>[^\s]+))?\r?\n` +
+		`[A-Z][A-Z0-9_]*=v?(?P<currentValue>\d+\.\d+\.\d+(?:[-+][A-Za-z0-9.-]+)?)(?:\r?\n|$)`
+	genericRegex := regexp.MustCompile(genericPattern)
+	for _, m := range genericRegex.FindAllString(pinsContent, -1) {
+		assert.NotContains(t, m, "Z3Prover/z3")
+	}
+}

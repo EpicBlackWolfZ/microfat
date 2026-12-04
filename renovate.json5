@@ -36,13 +36,13 @@
     },
     {
       customType: 'regex',
-      description: 'Z3 release assets: keep z3-X.Y.Z tag prefix and SHA-256 digest together',
+      description: 'Z3 release assets: notify on dashboard for z3-X.Y.Z tags because upstream changes glibc-X.Y asset names across Ubuntu LTS runners',
       managerFilePatterns: ['/^\\.config/tool-versions\\.env$/'],
       matchStrings: [
-        '# renovate: datasource=github-release-attachments depName=Z3Prover/z3\\r?\\nZ3_LINUX_AMD64=(?<currentValue>z3-\\d+\\.\\d+\\.\\d+)@(?<currentDigest>[a-f0-9]{64})(?:\\r?\\n|$)',
+        '# renovate: datasource=github-releases depName=Z3Prover/z3\\r?\\nZ3_LINUX_AMD64=(?<currentValue>z3-\\d+\\.\\d+\\.\\d+)@[a-f0-9]{64}(?:\\r?\\n|$)',
       ],
       depNameTemplate: 'Z3Prover/z3',
-      datasourceTemplate: 'github-release-attachments',
+      datasourceTemplate: 'github-releases',
       versioningTemplate: 'regex:^z3-(?<major>\\d+)\\.(?<minor>\\d+)\\.(?<patch>\\d+)$',
     },
     {
@@ -152,6 +152,11 @@
     {
       matchDatasources: ['github-release-attachments', 'docker'],
       pinDigests: true,
+    },
+    {
+      description: 'Z3 Linux x64 release zips encode the builder glibc version (e.g. glibc-2.39 vs glibc-2.43); gate on dashboard for paired runner/script and SHA-256 review',
+      matchPackageNames: ['Z3Prover/z3'],
+      dependencyDashboardApproval: true,
     },
     {
       matchPackageNames: ['fortio.org/fortio'],
