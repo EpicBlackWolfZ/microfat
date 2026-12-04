@@ -1,0 +1,656 @@
+package sitecheck
+
+import (
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+)
+
+const testIndexHTML = "index.html"
+
+func writeSiteFiles(t *testing.T, root string, files map[string]string) {
+	t.Helper()
+	for rel, content := range files {
+		p := filepath.Join(root, filepath.FromSlash(rel))
+		require.NoError(t, os.MkdirAll(filepath.Dir(p), 0o755))
+		require.NoError(t, os.WriteFile(p, []byte(content), 0o644))
+	}
+}
+
+func fullPortalFixtures() map[string]string {
+	return map[string]string{
+		testIndexHTML: `<!doctype html>
+<html>
+<head>
+  <link rel=stylesheet href="/microfat/css/main.css">
+  <script src=/microfat/vendor/mermaid.min.js></script>
+</head>
+<body>
+  <!-- <a href="broken-comment.html">ignored</a> -->
+  <h1 id=welcome>Welcome</h1>
+  <a href="#welcome">Same page</a>
+  <a href="#">Top</a>
+  <a href="/microfat">Home no slash</a>
+  <a href="/microfat/">Home slash</a>
+  <a href="/microfat/docs/architecture/#overview">Arch</a>
+  <a href="docs/adr/">ADRs</a>
+  <a href="docs/specs">Specs dir no slash</a>
+  <a href="/microfat/docs/verification/?tab=1#proofs">Proofs</a>
+  <a href="https://github.com/nodewright/microfat">GitHub</a>
+  <a href="http://example.com">HTTP</a>
+  <a href="mailto:sec@example.com">Mail</a>
+  <img src="data:image/png;base64,AAAA">
+  <script>
+    const s = '<a href="not-a-link.md"></a>';
+    if (1 < 2) { console.log("</style>"); }
+  </script>
+  <style>body { color: #000; }</style>
+</body>
+</html>`,
+		"css/main.css": "body{}\n",
+		"docs/architecture/index.html": `<!DOCTYPE html>
+<html><body>
+  <h2 id="overview">Overview</h2>
+  <h2 id="my section">Section With Space</h2>
+  <a href="../../">Root</a>
+  <a href="./#my%20section">Encoded Frag</a>
+  <a href="?view=compact#overview">Query Only</a>
+  <a href="https://github.com/nodewright/microfat/edit/main/docs/architecture.md">Edit</a>
+</body></html>`,
+		"docs/adr/index.html": `<html><body><h1 id="adr">ADR</h1><a href="/microfat/explorer/">Explorer</a>` +
+			`<a href="https://github.com/nodewright/microfat/edit/main/docs/adr/README.md">Edit</a></body></html>`,
+		"docs/specs/index.html":        `<html><body><h1 id="specs">Specs</h1></body></html>`,
+		"docs/verification/index.html": `<html><body><h1 id='proofs'>Proofs</h1></body></html>`,
+		"docs/releases/v0.5.0/index.html": `<html><body><h1 id="v050">v0.5.0</h1>` +
+			`<a href="https://github.com/nodewright/microfat/edit/main/docs/releases/v0.5.0.md">Edit</a></body></html>`,
+		"docs/design/adr-0001-formal-verification-and-v3-lab/index.html": `<html><body>` +
+			`<h1 id="adr0001">ADR-0001</h1></body></html>`,
+		"explorer/index.html": `<html><body>
+  <script src="/microfat/vendor/chart.umd.min.js"></script>
+  <a href="/microfat/data/benchmarks/v050-paired-47335809560/shards.tsv">Shards</a>
+</body></html>`,
+		"vendor/mermaid.min.js":                              "// mermaid\n",
+		"vendor/chart.umd.min.js":                            "// chart\n",
+		"data/benchmarks/v050-paired-47335809560/shards.tsv": "suite\tarch\n",
+	}
+}
+
+func TestCheckValidPortal(t *testing.T) {
+	t.Parallel()
+
+	dir := t.TempDir()
+	writeSiteFiles(t, dir, fullPortalFixtures())
+
+	report, err := Check(Options{
+		Dir:      dir,
+		BasePath: "/microfat/",
+	})
+	require.NoError(t, err)
+	assert.True(t, report.OK(), report.Format())
+	assert.Equal(t, 8, report.FilesChecked)
+	assert.GreaterOrEqual(t, report.LinksChecked, 15)
+	assert.Contains(t, report.Format(), "site-check: OK")
+}
+
+func TestCheckEmptyBasePath(t *testing.T) {
+	t.Parallel()
+
+	dir := t.TempDir()
+	writeSiteFiles(t, dir, map[string]string{
+		testIndexHTML:     `<html><body><h1 id="top">Hi</h1><a href="/docs/">Docs</a><a href="/">Root</a></body></html>`,
+		"docs/index.html": `<html><body><a href="/#top">Back</a></body></html>`,
+	})
+
+	report, err := Check(Options{
+		Dir:           dir,
+		BasePath:      "/",
+		RequiredPaths: []string{testIndexHTML, "docs/index.html"},
+	})
+	require.NoError(t, err)
+	assert.True(t, report.OK(), report.Format())
+}
+
+func TestCheckFindingsTable(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name     string
+		basePath string
+		files    map[string]string
+		reqPaths []string
+		wantRule string
+		wantMsg  string
+	}{
+		{
+			name:     "empty_href",
+			basePath: DefaultBasePath,
+			files: map[string]string{
+				testIndexHTML: `<html><body><a href="">Empty</a></body></html>`,
+			},
+			reqPaths: []string{},
+			wantRule: "empty-link",
+			wantMsg:  "empty href attribute on <a>",
+		},
+		{
+			name:     "boolean_href",
+			basePath: DefaultBasePath,
+			files: map[string]string{
+				testIndexHTML: `<html><body><a href>Boolean</a></body></html>`,
+			},
+			reqPaths: []string{},
+			wantRule: "empty-link",
+			wantMsg:  "empty href attribute on <a>",
+		},
+		{
+			name:     "javascript_uri",
+			basePath: DefaultBasePath,
+			files: map[string]string{
+				testIndexHTML: `<html><body><a href="JavaScript:void(0)">JS</a></body></html>`,
+			},
+			reqPaths: []string{},
+			wantRule: "disallowed-scheme",
+			wantMsg:  "disallowed javascript: URI",
+		},
+		{
+			name:     "unresolved_markdown_link",
+			basePath: DefaultBasePath,
+			files: map[string]string{
+				testIndexHTML: `<html><body><a href="docs/architecture.md#section">MD</a></body></html>`,
+			},
+			reqPaths: []string{},
+			wantRule: "unresolved-markdown-link",
+			wantMsg:  "unresolved markdown link",
+		},
+		{
+			name:     "broken_same_page_fragment",
+			basePath: DefaultBasePath,
+			files: map[string]string{
+				testIndexHTML: `<html><body><a href="#missing">Missing</a></body></html>`,
+			},
+			reqPaths: []string{},
+			wantRule: "broken-fragment",
+			wantMsg:  "fragment #missing not found",
+		},
+		{
+			name:     "broken_cross_page_fragment",
+			basePath: DefaultBasePath,
+			files: map[string]string{
+				testIndexHTML:      `<html><body><a href="/microfat/other/#nope">Other</a></body></html>`,
+				"other/index.html": `<html><body><h1 id="ok">OK</h1></body></html>`,
+			},
+			reqPaths: []string{},
+			wantRule: "broken-fragment",
+			wantMsg:  "fragment #nope not found in other/index.html",
+		},
+		{
+			name:     "missing_base_path",
+			basePath: DefaultBasePath,
+			files: map[string]string{
+				testIndexHTML:     `<html><body><a href="/docs/">Docs</a></body></html>`,
+				"docs/index.html": `<html><body>Docs</body></html>`,
+			},
+			reqPaths: []string{},
+			wantRule: "missing-base-path",
+			wantMsg:  "is missing base path",
+		},
+		{
+			name:     "protocol_relative_link",
+			basePath: DefaultBasePath,
+			files: map[string]string{
+				testIndexHTML: `<html><body><script src="//cdn.example.com/app.js"></script></body></html>`,
+			},
+			reqPaths: []string{},
+			wantRule: "broken-link",
+			wantMsg:  "protocol-relative target",
+		},
+		{
+			name:     "path_escape",
+			basePath: DefaultBasePath,
+			files: map[string]string{
+				testIndexHTML: `<html><body><a href="../secret.html">Escape</a></body></html>`,
+			},
+			reqPaths: []string{},
+			wantRule: "path-escape",
+			wantMsg:  "escapes site root",
+		},
+		{
+			name:     "missing_target_file",
+			basePath: DefaultBasePath,
+			files: map[string]string{
+				testIndexHTML: `<html><body><img src="/microfat/img/logo.png"></body></html>`,
+			},
+			reqPaths: []string{},
+			wantRule: "broken-link",
+			wantMsg:  "does not exist",
+		},
+		{
+			name:     "dir_missing_index_html",
+			basePath: DefaultBasePath,
+			files: map[string]string{
+				testIndexHTML:     `<html><body><a href="/microfat/empty">Empty Dir</a></body></html>`,
+				"empty/notes.txt": "not index",
+			},
+			reqPaths: []string{},
+			wantRule: "broken-link",
+			wantMsg:  "is missing index.html",
+		},
+		{
+			name:     "dir_slash_missing_index_html",
+			basePath: DefaultBasePath,
+			files: map[string]string{
+				testIndexHTML:     `<html><body><a href="/microfat/empty/">Empty Dir</a></body></html>`,
+				"empty/notes.txt": "not index",
+			},
+			reqPaths: []string{},
+			wantRule: "broken-link",
+			wantMsg:  "does not exist",
+		},
+		{
+			name:     "missing_required_asset",
+			basePath: DefaultBasePath,
+			files: map[string]string{
+				testIndexHTML: `<html><body>OK</body></html>`,
+			},
+			reqPaths: nil,
+			wantRule: "missing-required-asset",
+			wantMsg:  "vendor/mermaid.min.js",
+		},
+		{
+			name:     "no_html_files",
+			basePath: DefaultBasePath,
+			files: map[string]string{
+				"robots.txt": "User-agent: *\n",
+			},
+			reqPaths: []string{},
+			wantRule: "missing-html",
+			wantMsg:  "no rendered .html files",
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			dir := t.TempDir()
+			writeSiteFiles(t, dir, tc.files)
+
+			report, err := Check(Options{
+				Dir:           dir,
+				BasePath:      tc.basePath,
+				RequiredPaths: tc.reqPaths,
+			})
+			require.NoError(t, err)
+			assert.False(t, report.OK())
+			formatted := report.Format()
+			assert.Contains(t, formatted, "site-check: FAILED")
+
+			var matched bool
+			for _, f := range report.Findings {
+				if f.Rule == tc.wantRule && strings.Contains(f.Message, tc.wantMsg) {
+					matched = true
+					break
+				}
+			}
+			assert.True(t, matched, "expected finding (%s, %q) in:\n%s", tc.wantRule, tc.wantMsg, formatted)
+		})
+	}
+}
+
+func TestCheckSymlinksAndRootErrors(t *testing.T) {
+	t.Parallel()
+
+	t.Run("missing_dir", func(t *testing.T) {
+		t.Parallel()
+		_, err := Check(Options{Dir: filepath.Join(t.TempDir(), "missing")})
+		require.Error(t, err)
+	})
+
+	t.Run("file_not_dir", func(t *testing.T) {
+		t.Parallel()
+		f := filepath.Join(t.TempDir(), "file")
+		require.NoError(t, os.WriteFile(f, []byte("x"), 0o600))
+		_, err := Check(Options{Dir: f})
+		require.ErrorContains(t, err, "not a directory")
+	})
+
+	t.Run("symlink_root_rejected", func(t *testing.T) {
+		t.Parallel()
+		tmp := t.TempDir()
+		realDir := filepath.Join(tmp, "real")
+		require.NoError(t, os.MkdirAll(realDir, 0o755))
+		sym := filepath.Join(tmp, "sym")
+		require.NoError(t, os.Symlink(realDir, sym))
+		_, err := Check(Options{Dir: sym})
+		require.ErrorContains(t, err, "must not be a symlink")
+	})
+
+	t.Run("symlink_inside_site_rejected", func(t *testing.T) {
+		t.Parallel()
+		dir := t.TempDir()
+		outside := filepath.Join(t.TempDir(), "secret.txt")
+		require.NoError(t, os.WriteFile(outside, []byte("secret"), 0o600))
+		outsideDir := t.TempDir()
+		require.NoError(t, os.WriteFile(filepath.Join(outsideDir, "index.html"), []byte("<html></html>"), 0o600))
+		writeSiteFiles(t, dir, map[string]string{
+			testIndexHTML: `<html><body><a href="/microfat/leak.txt">Leak</a>` +
+				`<a href="/microfat/symdir/index.html">DirLeak</a>` +
+				`<a href="/microfat/sub">SubSym</a></body></html>`,
+			"sub/real.html": `<html></html>`,
+		})
+		require.NoError(t, os.Symlink(outside, filepath.Join(dir, "leak.txt")))
+		require.NoError(t, os.Symlink(outsideDir, filepath.Join(dir, "symdir")))
+		require.NoError(t, os.Symlink(outside, filepath.Join(dir, "sub", testIndexHTML)))
+
+		report, err := Check(Options{
+			Dir:           dir,
+			BasePath:      DefaultBasePath,
+			RequiredPaths: []string{testIndexHTML, "leak.txt", "symdir/index.html", "../escape"},
+		})
+		require.NoError(t, err)
+		assert.False(t, report.OK())
+		var sawSymlink, sawEscape bool
+		for _, f := range report.Findings {
+			if f.Rule == "symlink-disallowed" {
+				sawSymlink = true
+			}
+			if f.Rule == "missing-required-asset" && strings.Contains(f.Message, "escapes site root") {
+				sawEscape = true
+			}
+		}
+		assert.True(t, sawSymlink, report.Format())
+		assert.True(t, sawEscape, report.Format())
+	})
+
+	t.Run("unreadable_html_returns_error", func(t *testing.T) {
+		t.Parallel()
+		if os.Geteuid() == 0 {
+			t.Skip("root bypasses file permissions")
+		}
+		dir := t.TempDir()
+		p := filepath.Join(dir, "index.html")
+		require.NoError(t, os.WriteFile(p, []byte("<html></html>"), 0o000))
+		_, err := Check(Options{Dir: dir, RequiredPaths: []string{}})
+		require.Error(t, err)
+	})
+}
+
+func TestHTMLParserEdgeCases(t *testing.T) {
+	t.Parallel()
+
+	content := "<!DOCTYPE html>\n" +
+		"<?xml version=\"1.0\"?>\n" +
+		"<!-- closed comment -->\n" +
+		"<div\n  =ignored\n  title=\"a > b\n  multiline\" / id=\"quoted&amp;id\">\n" +
+		"  <svg><use href=\"#quoted&amp;id\"/></svg>\n" +
+		"  <p>1 < 2 is text</p>\n" +
+		"  <script>if (a < b) { console.log(1); }</script>\n" +
+		"  <style>.x::before { content: '<a href=ignored>'; }</style>\n" +
+		"</div>\n"
+	doc := parseHTMLDocument("index.html", content)
+	_, hasID := doc.ids["quoted&id"]
+	assert.True(t, hasID)
+	require.Len(t, doc.links, 1)
+	assert.Equal(t, "#quoted&id", doc.links[0].target)
+	assert.Equal(t, "use", doc.links[0].tag)
+
+	for _, truncated := range []string{
+		"<!-- unclosed",
+		"<!DOCTYPE",
+		"<",
+		"<div",
+		"<a href=",
+		`<a href="unclosed`,
+		"<script>no close",
+		"<script>a < b",
+		"<script></script",
+	} {
+		parsed := parseHTMLDocument("trunc.html", truncated)
+		assert.NotNil(t, parsed)
+	}
+}
+
+func TestResolveWithinRootAndBoundedReadErrors(t *testing.T) {
+	t.Parallel()
+
+	root := t.TempDir()
+	_, err := resolveWithinRoot(root, "../outside")
+	require.Error(t, err)
+	_, err = resolveWithinRoot(root, "/abs")
+	require.Error(t, err)
+
+	dirPath := filepath.Join(root, "subdir")
+	require.NoError(t, os.MkdirAll(dirPath, 0o755))
+	_, err = readBoundedSiteFile(root, "subdir")
+	require.ErrorContains(t, err, "not a regular file")
+	_, err = readBoundedSiteFile(root, "../outside")
+	require.Error(t, err)
+	_, err = readBoundedSiteFile(root, "missing.html")
+	require.Error(t, err)
+
+	bigFile := filepath.Join(root, "big.html")
+	require.NoError(t, os.WriteFile(bigFile, []byte("0123456789"), 0o600))
+	_, err = readBoundedSiteFileWithLimit(root, "big.html", 4)
+	require.ErrorContains(t, err, "exceeds 4 byte limit")
+
+	outside := filepath.Join(t.TempDir(), "outside.html")
+	require.NoError(t, os.WriteFile(outside, []byte("ok"), 0o600))
+	require.NoError(t, os.Symlink(outside, filepath.Join(root, "sym.html")))
+	_, err = readBoundedSiteFile(root, "sym.html")
+	require.ErrorContains(t, err, "symlink")
+}
+
+func TestSortFindingsAndDefaultDir(t *testing.T) {
+	t.Parallel()
+
+	findings := []Finding{
+		{Path: "b.html", Line: 2, Rule: "r1", Message: "m1"},
+		{Path: "a.html", Line: 3, Rule: "r1", Message: "m1"},
+		{Path: "a.html", Line: 1, Rule: "r2", Message: "m1"},
+		{Path: "a.html", Line: 1, Rule: "r1", Message: "b"},
+		{Path: "a.html", Line: 1, Rule: "r1", Message: "a"},
+	}
+	sortFindings(findings)
+	assert.Equal(t, "a.html", findings[0].Path)
+	assert.Equal(t, 1, findings[0].Line)
+	assert.Equal(t, "r1", findings[0].Rule)
+	assert.Equal(t, "a", findings[0].Message)
+	assert.Equal(t, "b.html", findings[len(findings)-1].Path)
+
+	// Calling Check with empty Dir falls back to DefaultSiteDir (missing in test worktree).
+	_, err := Check(Options{})
+	require.Error(t, err)
+}
+
+func TestCheckGitHubEditURLValidation(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name    string
+		href    string
+		wantErr bool
+		wantMsg string
+	}{
+		{
+			name:    "valid_docs_edit_url",
+			href:    "https://github.com/nodewright/microfat/edit/main/docs/architecture.md",
+			wantErr: false,
+		},
+		{
+			name:    "valid_root_readme_edit_url",
+			href:    "https://github.com/nodewright/microfat/edit/main/README.md",
+			wantErr: false,
+		},
+		{
+			name:    "valid_root_security_edit_url",
+			href:    "https://github.com/nodewright/microfat/edit/main/SECURITY.md",
+			wantErr: false,
+		},
+		{
+			name:    "valid_root_accessibility_edit_url",
+			href:    "https://github.com/nodewright/microfat/edit/main/ACCESSIBILITY.md",
+			wantErr: false,
+		},
+		{
+			name:    "valid_root_contributing_edit_url",
+			href:    "https://github.com/nodewright/microfat/edit/main/CONTRIBUTING.md",
+			wantErr: false,
+		},
+		{
+			name:    "valid_examples_demo_edit_url",
+			href:    "https://github.com/nodewright/microfat/edit/main/examples/demo/README.md",
+			wantErr: false,
+		},
+		{
+			name:    "valid_security_compliance_doc_not_confused_with_virtual_mount",
+			href:    "https://github.com/nodewright/microfat/edit/main/docs/security-standards-compliance.md",
+			wantErr: false,
+		},
+		{
+			name:    "non_edit_github_blob_url_ignored",
+			href:    "https://github.com/nodewright/microfat/blob/main/examples/demo.md",
+			wantErr: false,
+		},
+		{
+			name:    "non_github_edit_url_ignored",
+			href:    "https://example.com/org/repo/edit/main/docs",
+			wantErr: false,
+		},
+		{
+			name:    "leak_home_path",
+			href:    "https://github.com/nodewright/microfat/edit/main/docs/home/alice/repo/docs/architecture.md",
+			wantErr: true,
+			wantMsg: `"/home/"`,
+		},
+		{
+			name:    "leak_users_path",
+			href:    "https://github.com/nodewright/microfat/edit/main/docs/Users/alice/repo/docs/architecture.md",
+			wantErr: true,
+			wantMsg: `"/users/"`,
+		},
+		{
+			name:    "leak_tmp_path",
+			href:    "https://github.com/nodewright/microfat/edit/main/docs/tmp/build/docs/architecture.md",
+			wantErr: true,
+			wantMsg: `"/tmp/"`,
+		},
+		{
+			name:    "leak_var_path",
+			href:    "https://github.com/nodewright/microfat/edit/main/docs/var/folders/docs/architecture.md",
+			wantErr: true,
+			wantMsg: `"/var/"`,
+		},
+		{
+			name:    "duplicated_docs_prefix",
+			href:    "https://github.com/nodewright/microfat/edit/main/docs/docs/architecture.md",
+			wantErr: true,
+			wantMsg: "duplicated docs/docs/",
+		},
+		{
+			name:    "virtual_index_md",
+			href:    "https://github.com/nodewright/microfat/edit/main/docs/adr/_index.md",
+			wantErr: true,
+			wantMsg: `"_index.md"`,
+		},
+		{
+			name:    "virtual_overview_md",
+			href:    "https://github.com/nodewright/microfat/edit/main/docs/overview.md",
+			wantErr: true,
+			wantMsg: `"overview.md"`,
+		},
+		{
+			name:    "virtual_security_md",
+			href:    "https://github.com/nodewright/microfat/edit/main/docs/security.md",
+			wantErr: true,
+			wantMsg: `"security.md"`,
+		},
+		{
+			name:    "virtual_accessibility_md",
+			href:    "https://github.com/nodewright/microfat/edit/main/docs/accessibility.md",
+			wantErr: true,
+			wantMsg: `"accessibility.md"`,
+		},
+		{
+			name:    "virtual_contributing_md",
+			href:    "https://github.com/nodewright/microfat/edit/main/docs/contributing.md",
+			wantErr: true,
+			wantMsg: `"contributing.md"`,
+		},
+		{
+			name:    "virtual_examples_demo_md",
+			href:    "https://github.com/nodewright/microfat/edit/main/docs/examples/demo.md",
+			wantErr: true,
+			wantMsg: `"examples/demo.md"`,
+		},
+		{
+			name:    "bare_edit_base_without_md",
+			href:    "https://github.com/nodewright/microfat/edit/main/docs",
+			wantErr: true,
+			wantMsg: "must target a .md file",
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			dir := t.TempDir()
+			writeSiteFiles(t, dir, map[string]string{
+				testIndexHTML: `<html><body><a href="` + tc.href + `">Edit</a></body></html>`,
+			})
+
+			report, err := Check(Options{
+				Dir:           dir,
+				BasePath:      DefaultBasePath,
+				RequiredPaths: []string{},
+			})
+			require.NoError(t, err)
+			if !tc.wantErr {
+				assert.True(t, report.OK(), report.Format())
+				return
+			}
+			assert.False(t, report.OK())
+			var matched bool
+			for _, f := range report.Findings {
+				if f.Rule == ruleInvalidEditURL && strings.Contains(f.Message, tc.wantMsg) {
+					matched = true
+					break
+				}
+			}
+			assert.True(t, matched, "expected finding (%s, %q) in:\n%s", ruleInvalidEditURL, tc.wantMsg, report.Format())
+		})
+	}
+}
+
+func TestDefaultRequiredPathsIncludeReleasesAndDesign(t *testing.T) {
+	t.Parallel()
+
+	for _, missingPath := range []string{
+		"docs/releases/v0.5.0/index.html",
+		"docs/design/adr-0001-formal-verification-and-v3-lab/index.html",
+	} {
+		t.Run(missingPath, func(t *testing.T) {
+			t.Parallel()
+			dir := t.TempDir()
+			fixtures := fullPortalFixtures()
+			delete(fixtures, missingPath)
+			writeSiteFiles(t, dir, fixtures)
+
+			report, err := Check(Options{
+				Dir:      dir,
+				BasePath: DefaultBasePath,
+			})
+			require.NoError(t, err)
+			assert.False(t, report.OK())
+			var matched bool
+			for _, f := range report.Findings {
+				if f.Rule == "missing-required-asset" && f.Path == missingPath {
+					matched = true
+					break
+				}
+			}
+			assert.True(t, matched, "expected missing-required-asset for %s in:\n%s", missingPath, report.Format())
+		})
+	}
+}

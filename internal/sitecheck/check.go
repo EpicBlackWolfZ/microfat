@@ -1,0 +1,816 @@
+// Package sitecheck validates rendered Hugo HTML output, internal links, fragments, and required portal assets.
+package sitecheck
+
+import (
+	"fmt"
+	"html"
+	"io"
+	"io/fs"
+	"net/url"
+	"os"
+	"path"
+	"path/filepath"
+	"sort"
+	"strings"
+)
+
+const (
+	// DefaultBasePath is the GitHub Pages project subpath configured in site/hugo.toml.
+	DefaultBasePath = "/microfat"
+	// DefaultSiteDir is the default directory containing Hugo rendered output.
+	DefaultSiteDir = ".work/site/public"
+
+	maxHTMLFileBytes   = 16 << 20
+	ruleBrokenLink     = "broken-link"
+	ruleInvalidEditURL = "invalid-edit-url"
+)
+
+// Options configures a static site validation run.
+type Options struct {
+	Dir           string
+	BasePath      string
+	RequiredPaths []string
+}
+
+// Finding describes a single HTML, link, fragment, or asset validation failure.
+type Finding struct {
+	Path    string
+	Line    int
+	Rule    string
+	Message string
+}
+
+// Report aggregates all findings produced by a site validation run.
+type Report struct {
+	FilesChecked int
+	LinksChecked int
+	Findings     []Finding
+}
+
+// OK reports whether validation completed with zero findings.
+func (r *Report) OK() bool {
+	return len(r.Findings) == 0
+}
+
+// Format renders a deterministic human-readable summary of all findings.
+func (r *Report) Format() string {
+	if r.OK() {
+		return fmt.Sprintf("site-check: OK (%d html files, %d links checked, 0 findings)\n", r.FilesChecked, r.LinksChecked)
+	}
+	var b strings.Builder
+	fmt.Fprintf(&b, "site-check: FAILED (%d finding(s) across %d html files, %d links checked):\n",
+		len(r.Findings), r.FilesChecked, r.LinksChecked)
+	for _, f := range r.Findings {
+		if f.Line > 0 {
+			fmt.Fprintf(&b, "  - [%s] %s:%d: %s\n", f.Rule, f.Path, f.Line, f.Message)
+			continue
+		}
+		fmt.Fprintf(&b, "  - [%s] %s: %s\n", f.Rule, f.Path, f.Message)
+	}
+	return b.String()
+}
+
+// DefaultRequiredPaths returns the critical rendered pages and assets required for the documentation portal.
+func DefaultRequiredPaths() []string {
+	return []string{
+		"index.html",
+		"docs/architecture/index.html",
+		"docs/adr/index.html",
+		"docs/specs/index.html",
+		"docs/verification/index.html",
+		"docs/releases/v0.5.0/index.html",
+		"docs/design/adr-0001-formal-verification-and-v3-lab/index.html",
+		"explorer/index.html",
+		"vendor/mermaid.min.js",
+		"vendor/chart.umd.min.js",
+		"data/benchmarks/v050-paired-47335809560/shards.tsv",
+	}
+}
+
+type htmlLink struct {
+	line   int
+	tag    string
+	attr   string
+	target string
+}
+
+type parsedHTML struct {
+	relPath string
+	ids     map[string]struct{}
+	links   []htmlLink
+}
+
+// Check validates all rendered HTML files, internal links, fragments, and required assets in opts.Dir.
+func Check(opts Options) (*Report, error) {
+	dir := opts.Dir
+	if dir == "" {
+		dir = DefaultSiteDir
+	}
+	absRoot, err := filepath.Abs(dir)
+	if err != nil {
+		return nil, fmt.Errorf("resolving site directory: %w", err)
+	}
+	info, err := os.Lstat(absRoot)
+	if err != nil {
+		return nil, fmt.Errorf("stating site directory: %w", err)
+	}
+	if info.Mode()&os.ModeSymlink != 0 {
+		return nil, fmt.Errorf("site path %q must not be a symlink", absRoot)
+	}
+	if !info.IsDir() {
+		return nil, fmt.Errorf("site path %q is not a directory", absRoot)
+	}
+
+	basePath := normalizeBasePath(opts.BasePath)
+	required := opts.RequiredPaths
+	if required == nil {
+		required = DefaultRequiredPaths()
+	}
+
+	htmlFiles, symlinkFindings, err := discoverHTMLFiles(absRoot)
+	if err != nil {
+		return nil, err
+	}
+
+	parsed := make(map[string]*parsedHTML, len(htmlFiles))
+	for _, rel := range htmlFiles {
+		data, readErr := readBoundedSiteFile(absRoot, rel)
+		if readErr != nil {
+			return nil, fmt.Errorf("reading %s: %w", rel, readErr)
+		}
+		parsed[rel] = parseHTMLDocument(rel, string(data))
+	}
+
+	report := &Report{
+		FilesChecked: len(htmlFiles),
+		Findings:     append([]Finding(nil), symlinkFindings...),
+	}
+	if len(htmlFiles) == 0 {
+		report.Findings = append(report.Findings, Finding{
+			Path:    ".",
+			Rule:    "missing-html",
+			Message: "no rendered .html files found in site directory",
+		})
+	}
+
+	for _, reqPath := range required {
+		if f, bad := checkRequiredPath(absRoot, reqPath); bad {
+			report.Findings = append(report.Findings, f)
+		}
+	}
+
+	for _, rel := range htmlFiles {
+		doc := parsed[rel]
+		for _, link := range doc.links {
+			report.LinksChecked++
+			if f, bad := validateLink(absRoot, basePath, parsed, doc, link); bad {
+				report.Findings = append(report.Findings, f)
+			}
+		}
+	}
+
+	sortFindings(report.Findings)
+	return report, nil
+}
+
+func normalizeBasePath(raw string) string {
+	trimmed := strings.TrimSpace(raw)
+	if trimmed == "" || trimmed == "/" {
+		return ""
+	}
+	cleaned := path.Clean("/" + strings.TrimPrefix(trimmed, "/"))
+	return strings.TrimSuffix(cleaned, "/")
+}
+
+func discoverHTMLFiles(absRoot string) ([]string, []Finding, error) {
+	var files []string
+	var findings []Finding
+	walkErr := filepath.WalkDir(absRoot, func(p string, d fs.DirEntry, wErr error) error {
+		if wErr != nil {
+			return wErr
+		}
+		if p == absRoot {
+			return nil
+		}
+		rel, relErr := filepath.Rel(absRoot, p)
+		if relErr != nil {
+			return relErr
+		}
+		slashRel := filepath.ToSlash(rel)
+		if d.Type()&os.ModeSymlink != 0 {
+			findings = append(findings, Finding{
+				Path:    slashRel,
+				Rule:    "symlink-disallowed",
+				Message: fmt.Sprintf("symlink %q is not allowed inside rendered site output", slashRel),
+			})
+			return nil
+		}
+		if d.IsDir() {
+			return nil
+		}
+		if isHTMLFile(d.Name()) {
+			files = append(files, slashRel)
+		}
+		return nil
+	})
+	if walkErr != nil {
+		return nil, nil, fmt.Errorf("walking site directory: %w", walkErr)
+	}
+	sort.Strings(files)
+	return files, findings, nil
+}
+
+func isHTMLFile(name string) bool {
+	lower := strings.ToLower(name)
+	return strings.HasSuffix(lower, ".html") || strings.HasSuffix(lower, ".htm")
+}
+
+func checkRequiredPath(absRoot, reqPath string) (Finding, bool) {
+	cleanReq := path.Clean(strings.TrimPrefix(reqPath, "/"))
+	fullPath, err := resolveWithinRoot(absRoot, cleanReq)
+	if err != nil {
+		return Finding{Path: reqPath, Rule: "missing-required-asset", Message: err.Error()}, true
+	}
+	if symErr := verifyNoSymlinks(absRoot, cleanReq); symErr != nil {
+		return Finding{Path: cleanReq, Rule: "symlink-disallowed", Message: symErr.Error()}, true
+	}
+	info, statErr := os.Lstat(fullPath)
+	if statErr != nil || !info.Mode().IsRegular() {
+		return Finding{
+			Path:    cleanReq,
+			Rule:    "missing-required-asset",
+			Message: fmt.Sprintf("required portal file %q is missing or not a regular file", cleanReq),
+		}, true
+	}
+	return Finding{}, false
+}
+
+func parseHTMLDocument(relPath, content string) *parsedHTML {
+	doc := &parsedHTML{
+		relPath: relPath,
+		ids:     make(map[string]struct{}),
+	}
+	line := 1
+	n := len(content)
+	for i := 0; i < n; {
+		lt := strings.IndexByte(content[i:], '<')
+		if lt < 0 {
+			break
+		}
+		pos := i + lt
+		line += strings.Count(content[i:pos], "\n")
+
+		if strings.HasPrefix(content[pos:], "<!--") {
+			end := strings.Index(content[pos+len("<!--"):], "-->")
+			if end < 0 {
+				break
+			}
+			next := pos + len("<!--") + end + len("-->")
+			line += strings.Count(content[pos:next], "\n")
+			i = next
+			continue
+		}
+		if pos+1 >= n {
+			break
+		}
+		nextCh := content[pos+1]
+		if nextCh == '!' || nextCh == '?' || nextCh == '/' {
+			gt := strings.IndexByte(content[pos+1:], '>')
+			if gt < 0 {
+				break
+			}
+			next := pos + 1 + gt + 1
+			line += strings.Count(content[pos:next], "\n")
+			i = next
+			continue
+		}
+		if !isASCIILetter(nextCh) {
+			i = pos + 1
+			continue
+		}
+
+		tagName, nextIdx, newLine, selfClosing := parseStartTag(content, pos+1, line, doc)
+		line = newLine
+		i = nextIdx
+		if !selfClosing && (tagName == "script" || tagName == "style") {
+			i, line = skipRawTextElement(content, i, line, tagName)
+		}
+	}
+	return doc
+}
+
+func parseStartTag(content string, start, line int, doc *parsedHTML) (tagName string, nextIdx, newLine int, selfClosing bool) {
+	n := len(content)
+	i := start
+	for i < n && isTagNameChar(content[i]) {
+		i++
+	}
+	tagName = strings.ToLower(content[start:i])
+
+	for i < n {
+		i, line = skipHTMLSpaces(content, i, line)
+		if i >= n {
+			return tagName, n, line, false
+		}
+		if content[i] == '>' {
+			return tagName, i + 1, line, false
+		}
+		if content[i] == '/' {
+			if i+1 < n && content[i+1] == '>' {
+				return tagName, i + len("/>"), line, true
+			}
+			i++
+			continue
+		}
+
+		nameStart := i
+		for i < n && isAttrNameChar(content[i]) {
+			i++
+		}
+		if i == nameStart {
+			i++
+			continue
+		}
+		attrName := strings.ToLower(content[nameStart:i])
+		i, line = skipHTMLSpaces(content, i, line)
+		if i >= n || content[i] != '=' {
+			if attrName == "href" || attrName == "src" {
+				doc.links = append(doc.links, htmlLink{line: line, tag: tagName, attr: attrName, target: ""})
+			}
+			continue
+		}
+		i++ // skip '='
+		i, line = skipHTMLSpaces(content, i, line)
+		attrLine := line
+		var rawVal string
+		rawVal, i, line = readAttrValue(content, i, line)
+		val := html.UnescapeString(rawVal)
+		switch attrName {
+		case "id":
+			if val != "" {
+				doc.ids[val] = struct{}{}
+			}
+		case "href", "src":
+			doc.links = append(doc.links, htmlLink{line: attrLine, tag: tagName, attr: attrName, target: val})
+		}
+	}
+	return tagName, n, line, false
+}
+
+func readAttrValue(content string, start, line int) (val string, nextIdx, newLine int) {
+	n := len(content)
+	if start >= n {
+		return "", n, line
+	}
+	ch := content[start]
+	if ch == '"' || ch == '\'' {
+		quote := ch
+		i := start + 1
+		for i < n && content[i] != quote {
+			if content[i] == '\n' {
+				line++
+			}
+			i++
+		}
+		val = content[start+1 : i]
+		if i < n {
+			i++
+		}
+		return val, i, line
+	}
+	i := start
+	for i < n && !isHTMLSpace(content[i]) && content[i] != '>' {
+		i++
+	}
+	return content[start:i], i, line
+}
+
+func skipRawTextElement(content string, start, line int, tagName string) (int, int) {
+	closePrefix := "</" + tagName
+	n := len(content)
+	i := start
+	for i < n {
+		lt := strings.IndexByte(content[i:], '<')
+		if lt < 0 {
+			line += strings.Count(content[i:], "\n")
+			return n, line
+		}
+		pos := i + lt
+		line += strings.Count(content[i:pos], "\n")
+		if pos+len(closePrefix) < n && strings.EqualFold(content[pos:pos+len(closePrefix)], closePrefix) {
+			after := content[pos+len(closePrefix)]
+			if after == '>' || isHTMLSpace(after) {
+				gt := strings.IndexByte(content[pos+len(closePrefix):], '>')
+				if gt < 0 {
+					line += strings.Count(content[pos:], "\n")
+					return n, line
+				}
+				next := pos + len(closePrefix) + gt + 1
+				line += strings.Count(content[pos:next], "\n")
+				return next, line
+			}
+		}
+		i = pos + 1
+	}
+	return n, line
+}
+
+func skipHTMLSpaces(content string, start, line int) (int, int) {
+	i := start
+	for i < len(content) && isHTMLSpace(content[i]) {
+		if content[i] == '\n' {
+			line++
+		}
+		i++
+	}
+	return i, line
+}
+
+func isHTMLSpace(b byte) bool {
+	return b == ' ' || b == '\t' || b == '\n' || b == '\r' || b == '\f'
+}
+
+func isASCIILetter(b byte) bool {
+	return (b >= 'a' && b <= 'z') || (b >= 'A' && b <= 'Z')
+}
+
+func isTagNameChar(b byte) bool {
+	return isASCIILetter(b) || (b >= '0' && b <= '9') || b == '-' || b == ':'
+}
+
+func isAttrNameChar(b byte) bool {
+	return !isHTMLSpace(b) && b != '=' && b != '>' && b != '/'
+}
+
+func validateLink(absRoot, basePath string, parsed map[string]*parsedHTML, doc *parsedHTML, link htmlLink) (Finding, bool) {
+	raw := strings.TrimSpace(link.target)
+	if raw == "" {
+		return Finding{
+			Path:    doc.relPath,
+			Line:    link.line,
+			Rule:    "empty-link",
+			Message: fmt.Sprintf("empty %s attribute on <%s>", link.attr, link.tag),
+		}, true
+	}
+
+	lower := strings.ToLower(raw)
+	if strings.HasPrefix(lower, "javascript:") {
+		return Finding{
+			Path:    doc.relPath,
+			Line:    link.line,
+			Rule:    "disallowed-scheme",
+			Message: fmt.Sprintf("disallowed javascript: URI in %s on <%s>: %q", link.attr, link.tag, raw),
+		}, true
+	}
+	if link.tag == "a" && link.attr == "href" {
+		if f, bad := validateGitHubEditURL(doc.relPath, raw, link.line); bad {
+			return f, true
+		}
+	}
+	for _, prefix := range []string{"http://", "https://", "mailto:", "data:"} {
+		if strings.HasPrefix(lower, prefix) {
+			return Finding{}, false
+		}
+	}
+
+	if strings.HasPrefix(raw, "#") {
+		frag := raw[1:]
+		if frag == "" {
+			return Finding{}, false
+		}
+		if !docHasFragment(doc, frag) {
+			return Finding{
+				Path:    doc.relPath,
+				Line:    link.line,
+				Rule:    "broken-fragment",
+				Message: fmt.Sprintf("fragment #%s not found in %s", frag, doc.relPath),
+			}, true
+		}
+		return Finding{}, false
+	}
+
+	withoutFrag, frag, hasFrag := strings.Cut(raw, "#")
+	pathPart, _, _ := strings.Cut(withoutFrag, "?")
+	if unescaped, err := url.PathUnescape(pathPart); err == nil {
+		pathPart = unescaped
+	}
+
+	if link.tag == "a" && link.attr == "href" && strings.HasSuffix(strings.ToLower(pathPart), ".md") {
+		return Finding{
+			Path:    doc.relPath,
+			Line:    link.line,
+			Rule:    "unresolved-markdown-link",
+			Message: fmt.Sprintf("unresolved markdown link %q in <a href>", raw),
+		}, true
+	}
+
+	candidateRel, finding, bad := resolveLinkRelPath(doc.relPath, basePath, raw, pathPart, link.line)
+	if bad {
+		return finding, true
+	}
+
+	targetRel, finding, bad := resolveExistingTarget(absRoot, doc.relPath, raw, candidateRel, link.line)
+	if bad {
+		return finding, true
+	}
+
+	if hasFrag && frag != "" && isHTMLFile(targetRel) {
+		targetDoc, ok := parsed[targetRel]
+		if !ok || !docHasFragment(targetDoc, frag) {
+			return Finding{
+				Path:    doc.relPath,
+				Line:    link.line,
+				Rule:    "broken-fragment",
+				Message: fmt.Sprintf("fragment #%s not found in %s", frag, targetRel),
+			}, true
+		}
+	}
+
+	return Finding{}, false
+}
+
+func isGitHubEditURL(raw string) (string, bool) {
+	parsedURL, err := url.Parse(raw)
+	if err != nil {
+		return "", false
+	}
+	if !strings.EqualFold(parsedURL.Scheme, "https") && !strings.EqualFold(parsedURL.Scheme, "http") {
+		return "", false
+	}
+	if !strings.EqualFold(parsedURL.Host, "github.com") {
+		return "", false
+	}
+	if !strings.Contains(parsedURL.Path, "/edit/") {
+		return "", false
+	}
+	return parsedURL.Path, true
+}
+
+func validateGitHubEditURL(docRelPath, raw string, line int) (Finding, bool) {
+	urlPath, ok := isGitHubEditURL(raw)
+	if !ok {
+		return Finding{}, false
+	}
+
+	lowerPath := strings.ToLower(urlPath)
+	for _, leak := range []string{"/home/", "/users/", "/tmp/", "/var/"} {
+		if strings.Contains(lowerPath, leak) {
+			return Finding{
+				Path:    docRelPath,
+				Line:    line,
+				Rule:    ruleInvalidEditURL,
+				Message: fmt.Sprintf("GitHub editURL %q leaks local filesystem path segment %q", raw, leak),
+			}, true
+		}
+	}
+	if strings.Contains(lowerPath, "docs/docs/") {
+		return Finding{
+			Path:    docRelPath,
+			Line:    line,
+			Rule:    ruleInvalidEditURL,
+			Message: fmt.Sprintf("GitHub editURL %q contains duplicated docs/docs/ prefix", raw),
+		}, true
+	}
+
+	base := path.Base(urlPath)
+	for _, virtualBase := range []string{"_index.md", "overview.md", "security.md", "accessibility.md", "contributing.md"} {
+		if base == virtualBase {
+			return Finding{
+				Path:    docRelPath,
+				Line:    line,
+				Rule:    ruleInvalidEditURL,
+				Message: fmt.Sprintf("GitHub editURL %q uses unmapped virtual mount filename %q", raw, base),
+			}, true
+		}
+	}
+	if strings.HasSuffix(urlPath, "/examples/demo.md") {
+		return Finding{
+			Path:    docRelPath,
+			Line:    line,
+			Rule:    ruleInvalidEditURL,
+			Message: fmt.Sprintf("GitHub editURL %q uses unmapped virtual mount path \"examples/demo.md\"", raw),
+		}, true
+	}
+	if !strings.HasSuffix(lowerPath, ".md") {
+		return Finding{
+			Path:    docRelPath,
+			Line:    line,
+			Rule:    ruleInvalidEditURL,
+			Message: fmt.Sprintf("GitHub editURL %q must target a .md file", raw),
+		}, true
+	}
+
+	return Finding{}, false
+}
+
+func resolveLinkRelPath(docRelPath, basePath, raw, pathPart string, line int) (string, Finding, bool) {
+	if pathPart == "" {
+		return docRelPath, Finding{}, false
+	}
+	if strings.HasPrefix(pathPart, "//") {
+		return "", Finding{
+			Path:    docRelPath,
+			Line:    line,
+			Rule:    ruleBrokenLink,
+			Message: fmt.Sprintf("protocol-relative target %q cannot resolve inside site root", raw),
+		}, true
+	}
+
+	if strings.HasPrefix(pathPart, "/") {
+		trailingSlash := strings.HasSuffix(pathPart, "/")
+		cleaned := path.Clean(pathPart)
+		if basePath != "" {
+			if cleaned == basePath {
+				return "index.html", Finding{}, false
+			}
+			if !strings.HasPrefix(cleaned, basePath+"/") {
+				return "", Finding{
+					Path:    docRelPath,
+					Line:    line,
+					Rule:    "missing-base-path",
+					Message: fmt.Sprintf("root-relative target %q is missing base path %q", raw, basePath),
+				}, true
+			}
+			cleaned = strings.TrimPrefix(cleaned, basePath)
+		}
+		trimmed := strings.TrimPrefix(cleaned, "/")
+		if trimmed == "" {
+			return "index.html", Finding{}, false
+		}
+		if trailingSlash {
+			return trimmed + "/index.html", Finding{}, false
+		}
+		return trimmed, Finding{}, false
+	}
+
+	trailingSlash := strings.HasSuffix(pathPart, "/")
+	baseDir := path.Dir(docRelPath)
+	joined := path.Clean(path.Join(baseDir, pathPart))
+	if joined == ".." || strings.HasPrefix(joined, "../") {
+		return "", Finding{
+			Path:    docRelPath,
+			Line:    line,
+			Rule:    "path-escape",
+			Message: fmt.Sprintf("target %q escapes site root", raw),
+		}, true
+	}
+	if joined == "." {
+		return "index.html", Finding{}, false
+	}
+	if trailingSlash {
+		return joined + "/index.html", Finding{}, false
+	}
+	return joined, Finding{}, false
+}
+
+func resolveExistingTarget(absRoot, docRelPath, raw, candidateRel string, line int) (string, Finding, bool) {
+	fullPath, err := resolveWithinRoot(absRoot, candidateRel)
+	if err != nil {
+		return "", Finding{Path: docRelPath, Line: line, Rule: "path-escape", Message: err.Error()}, true
+	}
+	if symErr := verifyNoSymlinks(absRoot, candidateRel); symErr != nil {
+		return "", Finding{Path: docRelPath, Line: line, Rule: "symlink-disallowed", Message: symErr.Error()}, true
+	}
+	info, statErr := os.Lstat(fullPath)
+	if statErr != nil {
+		return "", Finding{
+			Path:    docRelPath,
+			Line:    line,
+			Rule:    ruleBrokenLink,
+			Message: fmt.Sprintf("target %q (resolved to %s) does not exist", raw, candidateRel),
+		}, true
+	}
+	if info.IsDir() {
+		indexRel := path.Join(candidateRel, "index.html")
+		indexFull, idxErr := resolveWithinRoot(absRoot, indexRel)
+		if idxErr != nil {
+			return "", Finding{Path: docRelPath, Line: line, Rule: "path-escape", Message: idxErr.Error()}, true
+		}
+		if symErr := verifyNoSymlinks(absRoot, indexRel); symErr != nil {
+			return "", Finding{Path: docRelPath, Line: line, Rule: "symlink-disallowed", Message: symErr.Error()}, true
+		}
+		idxInfo, idxStatErr := os.Lstat(indexFull)
+		if idxStatErr != nil || !idxInfo.Mode().IsRegular() {
+			return "", Finding{
+				Path:    docRelPath,
+				Line:    line,
+				Rule:    ruleBrokenLink,
+				Message: fmt.Sprintf("target %q (resolved to %s) is missing index.html", raw, candidateRel),
+			}, true
+		}
+		return indexRel, Finding{}, false
+	}
+	if !info.Mode().IsRegular() {
+		return "", Finding{
+			Path:    docRelPath,
+			Line:    line,
+			Rule:    ruleBrokenLink,
+			Message: fmt.Sprintf("target %q (resolved to %s) is not a regular file", raw, candidateRel),
+		}, true
+	}
+	return candidateRel, Finding{}, false
+}
+
+func docHasFragment(doc *parsedHTML, frag string) bool {
+	if _, ok := doc.ids[frag]; ok {
+		return true
+	}
+	if unescaped, err := url.PathUnescape(frag); err == nil {
+		if _, ok := doc.ids[unescaped]; ok {
+			return true
+		}
+	}
+	return false
+}
+
+func resolveWithinRoot(absRoot, relPath string) (string, error) {
+	cleanRel := filepath.Clean(filepath.FromSlash(relPath))
+	if filepath.IsAbs(cleanRel) || cleanRel == ".." || strings.HasPrefix(cleanRel, ".."+string(filepath.Separator)) {
+		return "", fmt.Errorf("path %q escapes site root", relPath)
+	}
+	joined := filepath.Join(absRoot, cleanRel)
+	relCheck, err := filepath.Rel(absRoot, joined)
+	if err != nil || relCheck == ".." || strings.HasPrefix(relCheck, ".."+string(filepath.Separator)) {
+		return "", fmt.Errorf("path %q escapes site root", relPath)
+	}
+	return joined, nil
+}
+
+func verifyNoSymlinks(absRoot, relPath string) error {
+	cleanRel := filepath.Clean(filepath.FromSlash(relPath))
+	if cleanRel == "." {
+		return nil
+	}
+	cur := absRoot
+	for part := range strings.SplitSeq(cleanRel, string(filepath.Separator)) {
+		if part == "" || part == "." {
+			continue
+		}
+		cur = filepath.Join(cur, part)
+		info, err := os.Lstat(cur)
+		if err != nil {
+			if os.IsNotExist(err) {
+				return nil
+			}
+			return err
+		}
+		if info.Mode()&os.ModeSymlink != 0 {
+			return fmt.Errorf("symlink %q is not allowed inside site root", filepath.ToSlash(cur))
+		}
+	}
+	return nil
+}
+
+func readBoundedSiteFile(absRoot, relPath string) ([]byte, error) {
+	return readBoundedSiteFileWithLimit(absRoot, relPath, maxHTMLFileBytes)
+}
+
+func readBoundedSiteFileWithLimit(absRoot, relPath string, maxBytes int64) ([]byte, error) {
+	joined, err := resolveWithinRoot(absRoot, relPath)
+	if err != nil {
+		return nil, err
+	}
+	if symErr := verifyNoSymlinks(absRoot, relPath); symErr != nil {
+		return nil, symErr
+	}
+	info, err := os.Lstat(joined)
+	if err != nil {
+		return nil, err
+	}
+	if !info.Mode().IsRegular() {
+		return nil, fmt.Errorf("file %s is not a regular file", relPath)
+	}
+	if info.Size() > maxBytes {
+		return nil, fmt.Errorf("file %s exceeds %d byte limit", relPath, maxBytes)
+	}
+	// #nosec G304 -- joined is bounded inside absRoot and checked against symlinks.
+	f, err := os.Open(joined)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = f.Close() }()
+	data, err := io.ReadAll(io.LimitReader(f, maxBytes+1))
+	if err != nil {
+		return nil, err
+	}
+	if int64(len(data)) > maxBytes {
+		return nil, fmt.Errorf("file %s exceeds %d byte limit", relPath, maxBytes)
+	}
+	return data, nil
+}
+
+func sortFindings(findings []Finding) {
+	sort.Slice(findings, func(i, j int) bool {
+		a, b := findings[i], findings[j]
+		if a.Path != b.Path {
+			return a.Path < b.Path
+		}
+		if a.Line != b.Line {
+			return a.Line < b.Line
+		}
+		if a.Rule != b.Rule {
+			return a.Rule < b.Rule
+		}
+		return a.Message < b.Message
+	})
+}

@@ -27,7 +27,7 @@ func TestRootModuleZipSizeAndExclusions(t *testing.T) {
 	require.NotEmpty(t, wantGoVersion)
 
 	nestedModDirs := make(map[string]bool)
-	for _, nestedMod := range []string{"benchmarks/testdata/go.mod", "docs/benchmarks/go.mod"} {
+	for _, nestedMod := range []string{"benchmarks/testdata/go.mod", "docs/benchmarks/go.mod", "site/go.mod"} {
 		raw, readErr := os.ReadFile(filepath.Join(root, filepath.FromSlash(nestedMod)))
 		require.NoError(t, readErr, "nested module %s must exist", nestedMod)
 		m := regexp.MustCompile(`(?m)^go\s+([0-9.]+)\s*$`).FindSubmatch(raw)
@@ -88,6 +88,7 @@ func TestRootModuleZipSizeAndExclusions(t *testing.T) {
 	for rel := range included {
 		assert.False(t, strings.HasPrefix(rel, "benchmarks/testdata/"), "excluded archive leaked: %s", rel)
 		assert.False(t, strings.HasPrefix(rel, "docs/benchmarks/"), "excluded docs archive leaked: %s", rel)
+		assert.False(t, strings.HasPrefix(rel, "site/"), "excluded site archive leaked: %s", rel)
 	}
 }
 
