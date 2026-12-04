@@ -4,7 +4,19 @@ set -euo pipefail
 IFS=$'\n\t'
 
 if [[ "${EUID}" != 0 ]]; then
-  exec sudo --preserve-env env "PATH=${PATH}" bash "$0" "$@"
+  env_args=()
+  for name in \
+    PATH HOME USER LOGNAME SHELL TERM LANG LC_ALL TMPDIR \
+    XDG_CACHE_HOME XDG_CONFIG_HOME XDG_DATA_HOME XDG_RUNTIME_DIR \
+    NO_COLOR COLOR CI \
+    GOTOOLCHAIN GOROOT GOPATH GOBIN GOCACHE GOMODCACHE GOENV GOFLAGS CGO_ENABLED \
+    CARGO_HOME RUSTUP_HOME RUSTUP_TOOLCHAIN \
+    "${!MICROFAT_@}" "${!GITHUB_@}"; do
+    if [[ -n "${!name+x}" ]]; then
+      env_args+=("${name}=${!name}")
+    fi
+  done
+  exec sudo env "${env_args[@]}" bash "$0" "$@"
 fi
 root="${1:?delegated root required}"
 shift

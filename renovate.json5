@@ -82,6 +82,17 @@
     },
     {
       customType: 'regex',
+      description: 'cargo-deny release assets: notify on dashboard because upstream ships single-column .sha256 sidecars',
+      managerFilePatterns: ['/^\\.config/tool-versions\\.env$/'],
+      matchStrings: [
+        '# renovate: datasource=github-releases depName=EmbarkStudios/cargo-deny\\r?\\nCARGO_DENY_LINUX_(?:AMD64|ARM64)=(?<currentValue>\\d+\\.\\d+\\.\\d+)@[a-f0-9]{64}(?:\\r?\\n|$)',
+      ],
+      depNameTemplate: 'EmbarkStudios/cargo-deny',
+      datasourceTemplate: 'github-releases',
+      versioningTemplate: 'semver',
+    },
+    {
+      customType: 'regex',
       description: 'Gobra OCI container image: update release tag and manifest digest together',
       managerFilePatterns: ['/^\\.config/tool-versions\\.env$/'],
       matchStrings: [
@@ -180,8 +191,8 @@
       pinDigests: true,
     },
     {
-      description: 'Slash-prefixed release tags and paired tarball/commit pins cannot auto-resolve secondary digests; gate on dashboard for paired SHA-256 refresh',
-      matchPackageNames: ['verus-lang/verus', 'rustsec/rustsec', 'imfing/hextra'],
+      description: 'Slash-prefixed release tags, single-column sidecars, and paired tarball/commit pins cannot auto-resolve secondary digests; gate on dashboard for paired SHA-256 refresh',
+      matchPackageNames: ['verus-lang/verus', 'rustsec/rustsec', 'EmbarkStudios/cargo-deny', 'imfing/hextra'],
       dependencyDashboardApproval: true,
     },
     {

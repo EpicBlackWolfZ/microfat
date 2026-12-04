@@ -40,7 +40,7 @@ qemu-system-x86_64 --version > "${root}/emulator.txt"
 cp benchmarks/kernel.lock.json "${root}/lock.json"
 cp "${root}/kernel"/boot/config-* "${root}/kernel-config.txt"
 sha256sum "${root}/rootfs/system.test" "${root}/initramfs.gz" > "${root}/guest-sha256.txt"
-timeout 240 qemu-system-x86_64 -accel tcg -m 512 -smp 2 -nodefaults -no-reboot -nographic \
+timeout 240 qemu-system-x86_64 -accel tcg -cpu max -m 512 -smp 2 -nodefaults -no-reboot -nographic \
   -serial stdio -monitor none -nic none -kernel "${root}/kernel"/boot/vmlinuz-* -initrd "${root}/initramfs.gz" \
   -append 'console=ttyS0 rdinit=/init panic=-1 cgroup_enable=memory' > "${root}/serial.log" 2>&1
 cat "${root}/serial.log"
