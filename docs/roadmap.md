@@ -4,6 +4,10 @@ Updated 2026-11-22: v0.4.1 passed source/candidate qualification, hosted evidenc
 scan gates and was published immutable. Independently reviewed public archive audits and clean native
 bootstrap checks passed, the authenticated v0.4.1 Homebrew recipe is merged, and final combined
 public installer/tap acceptance passed on both native architectures.
+Updated 2026-12-04: v0.5.0 source implementation, native paired qualification evidence, and `v3lab`
+research archival ([#539](https://github.com/nodewright/microfat/issues/539)) are integrated on `main`;
+final release qualification, draft publication, and public acceptance remain tracked in
+[#540](https://github.com/nodewright/microfat/issues/540).
 GitHub Projects track remaining planning, benchmark, and research scope; GitHub Issues track bugs, regressions, focused feature requests, and accessibility barriers. Milestones group deliverable outcomes; they are not dates.
 
 ## Current baseline
@@ -68,6 +72,7 @@ added ShellCheck. They are merged into `main`; they are not new work to implemen
 | [v0.3.1](releases/v0.3.1.md) | Installer/dictionary corrections and dependency/toolchain updates | New binary formats and dedicated-hardware certification |
 | [v0.4.0](releases/v0.4.0.md) | Observability, Format v2 migration and evidence-backed cold-cache improvements | Arbitrary latency targets and dedicated-hardware availability |
 | [v0.4.1](releases/v0.4.1.md) | Security hardening, Format v2 index validation, launcher telemetry, and release tooling updates | Speculative format changes |
+| [v0.5.0](releases/v0.5.0.md) | Native Rust stubs (`minimal` default + `full`), opt-in Format v3 coexistence, mandatory formal proofs, and supply-chain compliance (source integrated; qualification in [#540](https://github.com/nodewright/microfat/issues/540)) | Public `v0.5.0` tag, signed draft qualification, and native tap/installer acceptance |
 
 Urgent, independently validated corrections can ship earlier in the patch stream. A tooling
 migration must not hold a known runtime fix. Work can proceed independently where dependencies
@@ -225,6 +230,34 @@ Exit: metadata fields/profiles and unknowns are accurate, previews preserve safe
 and optimizations demonstrate useful benefit without weakening correctness. Include AMD64 missing-feature
 and cross-branch ARM64 cases. Fixed codec thresholds, sub-50ns selection and sub-100us startup are
 hypotheses, not portable release requirements. Retaining a simpler default is a valid result.
+
+## v0.5.0: native Rust stubs, Format v3 coexistence & formal verification
+
+The [v0.5.0 index #523](https://github.com/nodewright/microfat/issues/523) integrates native `#![no_std]`
+static-musl Rust launcher stubs (`minimal` default + opt-in `full`, retiring Go `cmd/microfat-stub` per
+[ADR-0013](adr/ADR-0013-native-rust-launcher-stubs-and-go-stub-retirement.md)), opt-in Format v3
+block-deduplicated container coexistence (`--format-version 3`, Format v2 default per
+[ADR-0014](adr/ADR-0014-format-v3-block-deduplicated-container-with-v2-coexistence.md) and
+[SPEC-0010](specs/SPEC-0010-format-v3-container.md)), docs-as-code governance (`ADR-0012`), mandatory
+multi-toolchain formal verification ([Verification Ledger](verification/README.md)), and SLSA / BSI TR-03183-2 /
+OpenVEX supply-chain compliance ahead of [#540](https://github.com/nodewright/microfat/issues/540) release qualification.
+See [the v0.5.0 paired native qualification results](benchmarks/v050-paired-results.md) and
+[the v0.5.0 release notes](releases/v0.5.0.md).
+
+| Scope | Issues |
+| --- | --- |
+| Engineering governance, ADRs (`ADR-0002`–`ADR-0014`), normative SPECs (`SPEC-0001`–`SPEC-0010`), ledger, and >=95% Go/Rust quality gates | [#523](https://github.com/nodewright/microfat/issues/523), [#524](https://github.com/nodewright/microfat/issues/524), [#525](https://github.com/nodewright/microfat/issues/525), [#526](https://github.com/nodewright/microfat/issues/526), [#527](https://github.com/nodewright/microfat/issues/527) |
+| Mandatory Gobra production backfill, Lean 4 / Z3 state models, Verus inductive proofs, Kani harnesses, Miri, and fuzzers | [#528](https://github.com/nodewright/microfat/issues/528), [#529](https://github.com/nodewright/microfat/issues/529), [#532](https://github.com/nodewright/microfat/issues/532) |
+| Native Rust `minimal` (default) + `full` stubs, ARMv8 SHA2 hardware dispatch, `stub_engine` provenance, and Go stub retirement | [#531](https://github.com/nodewright/microfat/issues/531), [#533](https://github.com/nodewright/microfat/issues/533), [#534](https://github.com/nodewright/microfat/issues/534), [#535](https://github.com/nodewright/microfat/issues/535), [#643](https://github.com/nodewright/microfat/pull/643) |
+| Opt-in Format v3 (`--format-version 3`) FastCDC block pool, fused ISA filters, compaction, GOCACHE pipeline, and `--prune-redundant` | [#530](https://github.com/nodewright/microfat/issues/530), [#574](https://github.com/nodewright/microfat/issues/574), [#575](https://github.com/nodewright/microfat/issues/575) |
+| Format/stub hardening, `inspect --buildinfo`, `extract`, standalone `sbom`, `runtimeinit.Executable()`, `native` CPU policy, and live memfd ceiling | [#516](https://github.com/nodewright/microfat/issues/516)–[#522](https://github.com/nodewright/microfat/issues/522), [#573](https://github.com/nodewright/microfat/issues/573) |
+| TLS 1.3 + NIST CAVP SHA-256, CodeQL Rust, SLSA provenance, Scorecard, license audit, BSI SBOM/OpenVEX, namespace migration, and module/dupl gates | [#536](https://github.com/nodewright/microfat/issues/536), [#538](https://github.com/nodewright/microfat/issues/538), [#542](https://github.com/nodewright/microfat/issues/542), [#544](https://github.com/nodewright/microfat/issues/544)–[#546](https://github.com/nodewright/microfat/issues/546), [#572](https://github.com/nodewright/microfat/issues/572), [#620](https://github.com/nodewright/microfat/issues/620), [#630](https://github.com/nodewright/microfat/issues/630), [#640](https://github.com/nodewright/microfat/issues/640) |
+| Canonical hosted `amd64`/`arm64` paired benchmarks (`opt-in` Format v3) and `v3lab` prototype archival | [#537](https://github.com/nodewright/microfat/issues/537), [#539](https://github.com/nodewright/microfat/issues/539), [#642](https://github.com/nodewright/microfat/pull/642), [#644](https://github.com/nodewright/microfat/pull/644) |
+| Signed draft qualification, immutable `v0.5.0` publication, and native installer/Homebrew acceptance | [#540](https://github.com/nodewright/microfat/issues/540) *(open release step)* |
+
+Exit: all source, formal-proof, conformance, coverage (`>= 95%`), hosted paired benchmark, and `v3lab` cleanup gates
+are met on `main`; `v0.5.0` remains unpublished until [#540](https://github.com/nodewright/microfat/issues/540) completes signed
+draft qualification, immutable release publication, and native `amd64`/`arm64` public installer and Homebrew tap acceptance.
 
 ## Research / uncommitted
 

@@ -126,7 +126,7 @@ Selected native baseline: **12.19 MiB** (`12,779,680` bytes), `7.63 / 7.99 ms` (
 Replacing the `v0.4.1` Go stub (`2.63–3.74 MiB`) with the `#![no_std]` static-musl Rust stub
 (`215–300 KiB`) eliminates `2,672,128 B` (`minimal`) / `3,612,512 B` (`full`) on `amd64` and
 `2,532,337 B` (`minimal`) / `3,314,201 B` (`full`) on `arm64`, cutting `f2-*-zstd` bundle size by
-`-13.84%` to `-18.09%`. On cold `zstd` Format v2 paths, sequential `#![no_std]` `ruzstd`
+`-13.84%` to `-18.09%`. On cold `zstd` Format v2 paths, sequential `#![no_std]` `zrip-decode`
 decompression is slower than `v0.4.1`'s Go `klauspost/compress/zstd` decoder, while warm-cache
 verification matches or improves upon `v0.4.1`:
 

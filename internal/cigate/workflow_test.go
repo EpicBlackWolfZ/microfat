@@ -256,7 +256,7 @@ func TestCIExecutionBoundaries(t *testing.T) {
 	t.Parallel()
 	pin := regexp.MustCompile(`^[^@]+@[0-9a-f]{40}$`)
 	for _, name := range []string{"ci.yml", "pr-title.yml", "benchmark-smoke.yml", "benchmark-kernel.yml",
-		"codeql.yml", "formal-lab.yml", "scorecard.yml"} {
+		"codeql.yml", "scorecard.yml"} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 			w := readWorkflow(t, name)

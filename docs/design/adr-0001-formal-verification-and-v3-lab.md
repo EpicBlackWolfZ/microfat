@@ -1,8 +1,9 @@
 # ADR-0001: Multi-Toolchain Formal Verification & Format v3 / Native Rust Stub Research Lab
 
-- **Status**: Accepted (Research & Verification Baseline; Format v2 production remains unchanged until promoted)
+- **Status**: Superseded by ADR-0013 & ADR-0014 (promoted tracks; historical research baseline retained)
 - **Date**: 2026-11-23
-- **Related Issues**: [#378](https://github.com/nodewright/microfat/issues/378), [#478](https://github.com/nodewright/microfat/issues/478), [#479](https://github.com/nodewright/microfat/pull/479), [#497](https://github.com/nodewright/microfat/issues/497), [#498](https://github.com/nodewright/microfat/issues/498), [#499](https://github.com/nodewright/microfat/issues/499), [#500](https://github.com/nodewright/microfat/issues/500), [#501](https://github.com/nodewright/microfat/issues/501), [#45](https://github.com/nodewright/microfat/issues/45), [#46](https://github.com/nodewright/microfat/issues/46), [#163](https://github.com/nodewright/microfat/issues/163), [#375](https://github.com/nodewright/microfat/issues/375), [#423](https://github.com/nodewright/microfat/issues/423)
+- **Related Issues**: [#378](https://github.com/nodewright/microfat/issues/378), [#478](https://github.com/nodewright/microfat/issues/478), [#479](https://github.com/nodewright/microfat/pull/479), [#497](https://github.com/nodewright/microfat/issues/497), [#498](https://github.com/nodewright/microfat/issues/498), [#499](https://github.com/nodewright/microfat/issues/499), [#500](https://github.com/nodewright/microfat/issues/500), [#501](https://github.com/nodewright/microfat/issues/501), [#539](https://github.com/nodewright/microfat/issues/539), [#45](https://github.com/nodewright/microfat/issues/45), [#46](https://github.com/nodewright/microfat/issues/46), [#163](https://github.com/nodewright/microfat/issues/163), [#375](https://github.com/nodewright/microfat/issues/375), [#423](https://github.com/nodewright/microfat/issues/423)
+- **Superseded By**: [ADR-0013](../adr/ADR-0013-native-rust-launcher-stubs-and-go-stub-retirement.md), [ADR-0014](../adr/ADR-0014-format-v3-block-deduplicated-container-with-v2-coexistence.md)
 
 ## 1. Context
 
@@ -44,3 +45,12 @@ Each tool verifies the layer where its formal guarantees are strongest, with exp
   2. Full security and chaos parity with `SECURITY.md` (elevated launch refusal, FIFO/symlink/corruption rejection, `O_NOFOLLOW`, mandatory 4-seal `memfd`, cgroup tuning).
   3. Zero regression in `NO_COLOR=1 task all` (`tidy-check`, `fmt-check`, `golangci-lint`, `shellcheck`, `govulncheck`, `-race` tests, >= 95% coverage, build).
 - **Rollback**: Because all lab prototypes reside under `experiments/v3lab/` and formal proofs under `formal/`, reverting or parking any unsuccessful prototype leaves Format v2 binaries, `cmd/microfat`, and `cmd/microfat-stub` unaffected.
+
+### Archival Resolution ([#539](https://github.com/nodewright/microfat/issues/539))
+
+- **Promoted Track A (Formal Verification):** Gobra (`v26.09` directly on production Go packages), Z3 (`QF_BV`), Lean 4 (`Microfat`), Kani, Verus, and Miri (`task test-rust-miri`) are mandatory in CI (`ci.yml`) and release (`release.yml`) workflows; see the [Formal Verification Ledger](../verification/README.md).
+- **Promoted Track B (Native Rust Stubs & Opt-In Format v3):**
+  - Native `#![no_std]` static-musl Rust launcher stubs (`minimal` default + `full` opt-in, retiring Go `cmd/microfat-stub`) are governed by [ADR-0013](../adr/ADR-0013-native-rust-launcher-stubs-and-go-stub-retirement.md) under [`rust/`](../../rust/Cargo.toml).
+  - Format v3 block-deduplicated container coexistence (`--format-version 3` opt-in, Format v2 default) is governed by [ADR-0014](../adr/ADR-0014-format-v3-block-deduplicated-container-with-v2-coexistence.md) and [SPEC-0010](../specs/SPEC-0010-format-v3-container.md), supported by canonical native hosted benchmarks in [`docs/benchmarks/v050-paired-results.md`](../benchmarks/v050-paired-results.md).
+- **Retired Prototypes & Workflow:** Duplicate lab prototypes (`experiments/v3lab/compress/`, `experiments/v3lab/cmd/v3bench/`, `experiments/v3lab/rust-stub/`) and `.github/workflows/formal-lab.yml` were archived and removed in `#539` after folding Miri into mandatory `ci.yml` and `release.yml` Rust jobs.
+- **Retained Research & Negative Evidence Pointers:** Historical `v3lab` results ([`experiments/v3lab/RESULTS.md`](../../experiments/v3lab/RESULTS.md)), Bend 2 parallel/proof experiments ([`experiments/v3lab/bend/`](../../experiments/v3lab/bend/block_match.bend)), negative/parked section-dedup studies ([`experiments/research47/`](../../experiments/research47/RESULTS.md)), and complete-cost codec policy findings ([`experiments/codecpolicy/`](../../experiments/codecpolicy/README.md), [`codec-policy-results.md`](../codec-policy-results.md)) remain preserved intact.

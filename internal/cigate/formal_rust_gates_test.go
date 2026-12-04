@@ -1,7 +1,7 @@
 package cigate
 
 import (
-	"strings"
+	"path/filepath"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -48,6 +48,7 @@ func TestFormalAndRustQualityGatesEnforced(t *testing.T) {
 		{stepID: "rust-lint", commandPart: "task lint-rust"},
 		{stepID: "rust-vuln", commandPart: "task vuln-rust"},
 		{stepID: "rust-test", commandPart: "task test-rust"},
+		{stepID: "rust-miri", commandPart: "task test-rust-miri"},
 		{stepID: "rust-coverage", commandPart: "task coverage-rust RUST_COVERAGE_THRESHOLD=95"},
 		{stepID: "rust-cross-build", commandPart: "aarch64-unknown-linux-musl"},
 		{stepID: "rust-e2e", commandPart: "task test-rust-stub-e2e"},
@@ -67,10 +68,5 @@ func TestFormalAndRustQualityGatesEnforced(t *testing.T) {
 	goreleaserNeeds := needs(t, release.Jobs["goreleaser"])
 	assert.ElementsMatch(t, []string{"gate", "formal", "rust"}, goreleaserNeeds)
 
-	formalLab := readWorkflow(t, "formal-lab.yml")
-	_, hasDispatch := formalLab.On["workflow_dispatch"]
-	assert.True(t, hasDispatch)
-	_, hasPush := formalLab.On["push"]
-	assert.False(t, hasPush, "formal-lab.yml must not duplicate push runs now that ci.yml gates PRs")
-	assert.True(t, strings.Contains(formalLab.Jobs["rust-stub"].Steps[len(formalLab.Jobs["rust-stub"].Steps)-1].Run, "coverage-rust"))
+	assert.NoFileExists(t, filepath.Join("..", "..", ".github", "workflows", "formal-lab.yml"))
 }

@@ -55,11 +55,13 @@ Code-changing contributions and releases use the following automated checks. Doc
 changes follow the [CI classification policy](CONTRIBUTING.md); passing checks is evidence about
 their tested scope, not proof that a program is free of vulnerabilities.
 
-- **Static Application Security Testing (SAST)**: Automated **CodeQL Advanced** workflows continuously scan Go 1.27 abstract syntax trees (ASTs) and GitHub Actions configurations.
+- **Static Application Security Testing (SAST)**: Automated **CodeQL Advanced** workflows continuously scan Go 1.27, Rust (`microfat-stub-*`), and GitHub Actions ASTs/configurations.
 - **Secret Scanning & Push Protection**: Automated server-side push protection actively blocks commits containing API tokens, private keys, or credentials.
 - **Supply-Chain Dependency Auditing**:
   - **`govulncheck`**: Scans the complete Go dependency graph against the official Go Vulnerability Database on every pull request.
+  - **`cargo-audit` & `cargo-deny`**: Verify zero known security advisories and enforce strict dependency license policy compliance across the Rust launcher workspace.
   - **Dependabot**: Automated security updates for known vulnerable dependencies.
+- **Formal Verification & Conformance**: Production Go bounds/cgroup/lifecycle logic and the `#![forbid(unsafe_code)]` Rust stub core are backed by mandatory **Gobra**, **Z3 (`QF_BV`)**, **Lean 4** (with cross-language conformance vectors), **Kani**, **Verus**, and **Miri** CI/release checks; see [`docs/verification/README.md`](docs/verification/README.md).
 - **Git Secrets Detection**: **`gitleaks`** audits all repository commits and PR diffs in CI pipelines.
 - **Release Immutability**: Published immutable releases lock their assets; an active tag ruleset separately protects release tags. All assets must be attached while the release is still a draft.
 - **Security Standards Compliance Matrix**: Evidence-backed alignment and `v0.5.0` targets across NIST SSDF, SLSA, EU CRA, BSI TR-02102/TR-03183-2, RFC 8446, NIST FIPS 180-4, and downstream frameworks are tracked in [`docs/security-standards-compliance.md`](docs/security-standards-compliance.md).
@@ -72,7 +74,7 @@ their tested scope, not proof that a program is free of vulnerabilities.
 
 `microfat` enforces strict runtime defense-in-depth:
 
-- **Trailer & Payload Integrity Verification (SHA-256)**: Fixed 56-byte trailers (`\x00\xFA\x7FMICRO` magic) require a matching SHA-256 index before metadata use. Extracted payload bytes must match their SHA-256 digest before execution.
+- **Trailer & Payload Integrity Verification (SHA-256)**: Both Format v2 (default) and Format v3 (opt-in `--format-version 3`) use fixed 56-byte trailers (`\x00\xFA\x7FMICRO` magic) requiring a matching SHA-256 index before metadata use. Extracted Format v2 payloads and Format v3 per-block payloads plus reconstructed full-image ELF bytes must match their embedded SHA-256 digests before execution.
 - **Mandatory Kernel Memory Sealing (`memfd_create`)**:
   - In-memory execution creates an anonymous RAM descriptor with close-on-exec and sealing support.
     Executable memfd flags and a bounded compatibility retry account for kernel policy; see
@@ -136,8 +138,7 @@ An important security distinction exists between cryptographic integrity hashing
 Full and minimal launchers reject real/effective UID or GID mismatches, nonzero `AT_SECURE`, and
 executables carrying `security.capability`, before application file access, environment routing,
 meta-commands or cache writes. Ordinary same-ID root execution is supported when these elevation
-signals are absent. Missing/malformed secure-execution evidence fails closed. The probes assume the
-Linux kernel and `/proc` are trustworthy; Go runtime startup precedes the application-level guard.
+signals are absent. Missing/malformed secure-execution evidence fails closed. The probes assume the Linux kernel and `/proc` are trustworthy; the native static-musl Rust launcher runs privilege checks directly at process entry before accessing environment variables, embedded indexes, meta-commands, or cache descriptors.
 See Linux [auxiliary vector](https://man7.org/linux/man-pages/man3/getauxval.3.html) and
 [capability](https://man7.org/linux/man-pages/man7/capabilities.7.html) semantics.
 
@@ -178,7 +179,7 @@ evidence, not publisher signatures or protection from malicious same-UID/root wr
 The protected assets are the selected executable bytes, predictable parsing/extraction, cache
 isolation from other unprivileged identities, and the identity of published release downloads.
 Neither the launcher nor `microfat verify` is a sandbox for an untrusted executable: the kernel
-and Go runtime load the launcher before it can check its own embedded data. Authenticate the whole
+loads the native static-musl launcher before it can check its own embedded data. Authenticate the whole
 archive before extracting/installing/running it, following the
 [release verification instructions](docs/release-artifacts.md#scenario-a-installing-the-microfat-cli).
 
@@ -217,9 +218,13 @@ particular host. The linked constants and checks are authoritative when versions
 
 | Input | Current bound | Source |
 | :--- | :--- | :--- |
-| Serialized metadata index | 1,048,576 bytes (1 MiB) | `MaxIndexSize` in [format.go](internal/format/format.go) |
-| One uncompressed variant | 1,073,741,824 bytes (1 GiB) | `MaxPayloadSize` in [format.go](internal/format/format.go); decoder output is also capped |
-| Shared dictionary | 1,048,576 bytes (1 MiB) | `MaxDictionarySize` in [format.go](internal/format/format.go) |
+| Serialized Format v2 metadata index | 1,048,576 bytes (1 MiB) | `MaxIndexSize` in [format.go](internal/format/format.go) |
+| Serialized Format v3 metadata index | 16,777,216 bytes (16 MiB) | `V3MaxIndexSize` in [v3_bounds.go](internal/format/v3_bounds.go) |
+| One uncompressed variant | 1,073,741,824 bytes (1 GiB) | `MaxPayloadSize` in [format.go](internal/format/format.go), `V3MaxPayloadSize` in [v3_bounds.go](internal/format/v3_bounds.go); decoder output is also capped |
+| Format v3 deduplicated block raw payload | 4,194,304 bytes (4 MiB) | `V3MaxBlockRawSize` in [v3_bounds.go](internal/format/v3_bounds.go) |
+| Format v3 unique blocks / per-variant extents | 65,536 | `V3MaxBlocks`, `V3MaxExtentsPerVariant` in [v3_bounds.go](internal/format/v3_bounds.go) |
+| Format v3 variant entries | 32 | `V3MaxVariants` in [v3_bounds.go](internal/format/v3_bounds.go) |
+| Shared dictionary | 1,048,576 bytes (1 MiB) | `MaxDictionarySize` in [format.go](internal/format/format.go), `V3MaxDictionarySize` in [v3_bounds.go](internal/format/v3_bounds.go) |
 | Build manifest | 1,048,576 bytes (1 MiB) | `maxManifestBytes` in [manifest.go](internal/builder/manifest.go) |
 | Secure-execution auxiliary vector read | 4,096 bytes | `read_cstr_bounded` in [privilege.rs](rust/crates/microfat-stub-runtime/src/privilege.rs) |
 
