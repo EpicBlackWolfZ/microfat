@@ -68,31 +68,24 @@ pub(crate) fn path_errno_msg(prefix: &str, path: &[u8], suffix: &str, e: i32) ->
 
 use microfat_stub_core::format::{
     parse_v2_index_all, select_v2_variant, DictMeta, FormatError, SelectedVariant, V2Header,
-    INDEX_MAGIC_V2, MAX_INDEX_SIZE, TRAILER_SIZE,
+    INDEX_MAGIC_V2, MAX_INDEX_SIZE,
 };
 use microfat_stub_core::format_v3::{
-    parse_v3_index_all, parse_v3_trailer, select_v3_variant, V3FormatError, V3ParsedIndex,
-    V3SelectedVariant, INDEX_MAGIC_V3, V3_MACHINE_AARCH64, V3_MACHINE_X86_64,
+    parse_v3_index_all, select_v3_variant, V3FormatError, V3ParsedIndex, V3SelectedVariant,
+    INDEX_MAGIC_V3, V3_MACHINE_AARCH64, V3_MACHINE_X86_64,
 };
 use microfat_stub_core::lifecycle::PublicationIntent;
 use microfat_stub_core::microarch::HostCaps;
-use microfat_stub_core::policy::{format_u64_decimal, DiagMode};
-use microfat_stub_core::protocols::may_access_env_or_cache;
-use microfat_stub_runtime::cpuid::{detect_host_caps, is_skylake_x_or_cascade_lake};
-use microfat_stub_runtime::env::resolve_selection_policy_full;
+use microfat_stub_core::policy::format_u64_decimal;
 use microfat_stub_runtime::extract::{format_err_msg, v3_format_err_msg};
 use microfat_stub_runtime::io::{
-    argv_bytes, fstat_fd, getenv_bytes, open_cstr_readonly, read_range, readlink_proc_self_exe,
-    write_stderr, write_stdout, MappedFile,
+    argv_bytes, getenv_bytes, readlink_proc_self_exe, write_stderr, write_stdout, MappedFile,
 };
 use microfat_stub_runtime::launcher::{
-    exec_selected_binary, selection_failure_msg, DispatchExecInput, SelectedIndex,
+    detect_host_selection_env, exec_selected_binary, selection_failure_msg, BootstrappedExecutable,
+    DispatchExecInput, HostSelectionEnv, SelectedIndex,
 };
-use microfat_stub_runtime::privilege::check_unprivileged;
-use microfat_stub_runtime::sha256_hw::FastSha256;
-use microfat_stub_runtime::telemetry::{
-    fatal, monotonic_ns, push_json_escaped, realtime_ns, resolve_diag_mode,
-};
+use microfat_stub_runtime::telemetry::{fatal, push_json_escaped, realtime_ns};
 
 const FLAG_HELP: &[u8] = b"--microfat:help";
 const FLAG_INFO: &[u8] = b"--microfat:info";
@@ -643,89 +636,35 @@ fn handle_meta_dispatch(
 /// # Safety
 /// Caller (`libc` C runtime) must provide a valid `argc` and NULL-terminated `argv`.
 pub unsafe fn run_full_launcher(argc: libc::c_int, argv: *const *const libc::c_char) -> ! {
-    let phase = check_unprivileged();
-    if !may_access_env_or_cache(phase.privilege_checked, phase.unprivileged_ok) {
-        fatal("privilege verification gate rejected environment/cache access");
-    }
-
-    let diag_mode = resolve_diag_mode();
-    let start_ns = if diag_mode != DiagMode::Off {
-        monotonic_ns()
-    } else {
-        0
-    };
-
-    let exe_fd = open_cstr_readonly(c"/proc/self/exe")
-        .unwrap_or_else(|_| fatal("cannot open /proc/self/exe"));
-    let st = fstat_fd(exe_fd.as_raw_fd()).unwrap_or_else(|| fatal("cannot stat /proc/self/exe"));
-    #[allow(clippy::unnecessary_cast)]
-    if ((st.st_mode as u32) & (libc::S_IFMT as u32)) != (libc::S_IFREG as u32) {
-        fatal("/proc/self/exe is not a regular file");
-    }
-    let Ok(file_size) = u64::try_from(st.st_size) else {
-        fatal("negative executable size");
-    };
-    if file_size < TRAILER_SIZE as u64 {
-        fatal(format_err_msg(FormatError::TooSmall));
-    }
-
-    let mapped = MappedFile::try_map_fd(exe_fd.as_raw_fd(), file_size);
-    let trailer_cow = read_range(
-        exe_fd.as_raw_fd(),
-        mapped.as_ref(),
-        file_size - TRAILER_SIZE as u64,
-        TRAILER_SIZE,
-        "cannot read trailer",
-    );
-    let trailer_arr: &[u8; TRAILER_SIZE] = trailer_cow
-        .as_slice()
-        .try_into()
-        .unwrap_or_else(|_| fatal("cannot read trailer"));
-    let trailer =
-        parse_v3_trailer(file_size, trailer_arr).unwrap_or_else(|e| fatal(v3_format_err_msg(e)));
-
-    let index_cow = read_range(
-        exe_fd.as_raw_fd(),
-        mapped.as_ref(),
-        trailer.index_offset,
-        trailer.index_size,
-        "cannot read index",
-    );
+    let boot = BootstrappedExecutable::open_self();
+    let index_cow = boot.read_verified_index();
     let index_slice = index_cow.as_slice();
-    if index_slice.len() != trailer.index_size {
-        fatal(format_err_msg(FormatError::InvalidIndexSize));
-    }
-    if FastSha256::digest(index_slice) != trailer.expected_index_sha256 {
-        fatal(format_err_msg(FormatError::IndexChecksumMismatch));
-    }
 
     let parsed_full = if index_slice.starts_with(INDEX_MAGIC_V3) {
         let mut variants = Vec::new();
-        let parsed = parse_v3_index_all(index_slice, trailer.index_offset, |v| variants.push(v))
-            .unwrap_or_else(|e| fatal(v3_format_err_msg(e)));
+        let parsed =
+            parse_v3_index_all(index_slice, boot.trailer.index_offset, |v| variants.push(v))
+                .unwrap_or_else(|e| fatal(v3_format_err_msg(e)));
         ParsedFullIndex::V3 { parsed, variants }
     } else if index_slice.starts_with(INDEX_MAGIC_V2) {
-        if (trailer.index_size as u64) > MAX_INDEX_SIZE {
+        if (boot.trailer.index_size as u64) > MAX_INDEX_SIZE {
             fatal(format_err_msg(FormatError::InvalidIndexSize));
         }
         let mut variants = Vec::new();
-        let header = parse_v2_index_all(index_slice, trailer.index_offset, |v| variants.push(v))
-            .unwrap_or_else(|e| fatal(format_err_msg(e)));
+        let header =
+            parse_v2_index_all(index_slice, boot.trailer.index_offset, |v| variants.push(v))
+                .unwrap_or_else(|e| fatal(format_err_msg(e)));
         ParsedFullIndex::V2 { header, variants }
     } else {
         fatal(format_err_msg(FormatError::InvalidMagic));
     };
 
-    let host_caps = detect_host_caps();
-    let (policy, policy_applied, override_reason) = resolve_selection_policy_full(
+    let HostSelectionEnv {
         host_caps,
-        getenv_bytes(b"MICROFAT_FORCE_LEVEL\0"),
-        getenv_bytes(b"MICROFAT_MAX_LEVEL\0"),
-        getenv_bytes(b"MICROFAT_DISABLE_VARIANTS\0"),
-        getenv_bytes(b"MICROFAT_POLICY\0"),
-        getenv_bytes(b"MICROFAT_AVX512_DOWNCLOCK_PROTECTION\0"),
-        is_skylake_x_or_cascade_lake(),
-    );
+        policy,
+        policy_applied,
+        override_reason,
+    } = detect_host_selection_env();
 
     let (selected_idx, selection_err_msg, selected_for_exec): (
         Option<usize>,
@@ -794,9 +733,9 @@ pub unsafe fn run_full_launcher(argc: libc::c_int, argv: *const *const libc::c_c
             rest_args,
             meta_args,
             &self_path,
-            exe_fd.as_raw_fd(),
-            mapped.as_ref(),
-            file_size,
+            boot.exe_fd.as_raw_fd(),
+            boot.mapped.as_ref(),
+            boot.file_size,
             &parsed_full,
             host_caps,
             policy_applied,
@@ -818,13 +757,13 @@ pub unsafe fn run_full_launcher(argc: libc::c_int, argv: *const *const libc::c_c
         exec_selected_binary(DispatchExecInput {
             argc,
             argv,
-            diag_mode,
-            start_ns,
+            diag_mode: boot.diag_mode,
+            start_ns: boot.start_ns,
             host_caps,
             policy_applied,
             override_reason: override_reason.as_deref(),
-            exe_fd: exe_fd.as_raw_fd(),
-            mapped: mapped.as_ref(),
+            exe_fd: boot.exe_fd.as_raw_fd(),
+            mapped: boot.mapped.as_ref(),
             validated: &validated,
         })
     }
