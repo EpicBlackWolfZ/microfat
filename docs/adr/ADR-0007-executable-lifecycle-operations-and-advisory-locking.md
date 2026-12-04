@@ -3,7 +3,7 @@
 - **Status**: Accepted (Retroactive — v0.2–v0.4)
 - **Date**: 2026-11-27
 - **Deciders**: Project Maintainer (@nodewright)
-- **Related Issues**: [#362](https://github.com/nodewright/microfat/issues/362), [#365](https://github.com/nodewright/microfat/issues/365), [#520](https://github.com/nodewright/microfat/issues/520), [#523](https://github.com/nodewright/microfat/issues/526), [#526](https://github.com/nodewright/microfat/issues/526)
+- **Related Issues**: [#362](https://github.com/nodewright/microfat/issues/362), [#365](https://github.com/nodewright/microfat/issues/365), [#520](https://github.com/nodewright/microfat/issues/520), [#523](https://github.com/nodewright/microfat/issues/523), [#526](https://github.com/nodewright/microfat/issues/526)
 - **Related Specs**: [SPEC Index](../specs/README.md) (`SPEC-0006`), [Lifecycle Modes](../lifecycle-modes.md)
 - **Supersedes**: None
 - **Superseded By**: None
@@ -17,7 +17,7 @@ Operators frequently deploy a universal fat binary cleanly at build time, then s
 Lifecycle transformations use explicit transactional snapshots, same-filesystem atomic staging, and advisory inode locks in `internal/lifecycle/` (mirrored cleanly by `cmd/microfat` and full stubs):
 
 1. **Snapshot-Before-Lock Ordering (`#365`):** Resolves deployment target, validates `/proc/self/exe` binding against the running image when self-transforming, captures ownership/permissions/hardlink-count snapshots, acquires a bounded advisory `flock` on the target descriptor, and re-verifies snapshot consistency and `nlink` before atomic same-directory temporary staging and rename publication. (Independent un-locked external readers/modifiers remain outside advisory lock guarantees.)
-2. **Hardlink & Special-Bit Policy:** Refuses multi-hardlink in-place mutations by default unless explicit `--break-hardlinks` consent is provided (or out-of-place `*-to` targets are used). Refuses `setuid`/`setgid` sources (`ErrUnsafeFile`), preserves accepted sticky bits only under explicit `strict` policy (`verifyAppliedMode`), clears special mode bits under `strip`, and defaults out-of-place `create-only` creation (`*-to`) to invoking-user default permissions (`umask`) unless `strict` is explicitly requested ([#520](https://github.com/nodewright/microfat/issues/520)).
+2. **Hardlink & Special-Bit Policy:** Refuses multi-hardlink in-place mutations by default unless explicit `--break-hardlinks` consent is provided (or out-of-place `*-to` targets are used). Refuses `setuid`/`setgid` sources (`ErrUnsafeSetuidSetgid`), preserves accepted sticky bits only under explicit `strict` policy (`verifyAppliedMode`), clears special mode bits under `strip`, and defaults out-of-place `create-only` creation (`*-to`) to invoking-user default permissions (`umask`) unless `strict` is explicitly requested ([#520](https://github.com/nodewright/microfat/issues/520)).
 3. **Cache Prewarm Planning & Safety:** `microfat prewarm` supports `--plan` (dry-run reporting without touching cache), `--max-payload-bytes` preflight checks before lookup or extraction, `--variants`, and JSON output while sharing the stub's read-only/atomic cache invariants.
 4. **Canonical Flag Namespaces:** CLI subcommands accept clean flags (`--keep`, `--strict`, etc.), whereas stub meta-commands require explicit `--microfat:`-prefixed lifecycle hints ([#520](https://github.com/nodewright/microfat/issues/520)) so application flags never collide.
 

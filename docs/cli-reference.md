@@ -19,7 +19,7 @@ subcommand or a fourth installed public binary.
 `microfat` distributes two main command-line interfaces:
 
 1. **`microfat`**: The primary developer CLI used during build, packaging, inspection, validation, container preparation, and environment testing.
-2. **`microfat-stub`**: The lightweight launcher binary prefixed to packaged fat executables. It intercepts execution at launch time, auto-detects host microarchitecture, configures Linux container resource limits, and handles reserved meta-commands (`--microfat:*`).
+2. **`microfat-stub-minimal` / `microfat-stub`**: Native `#![no_std]` static-musl Rust launcher binaries prefixed to packaged fat executables (`microfat-stub-minimal` is the default `--stub-profile=minimal` launcher; `microfat-stub` is the opt-in `--stub-profile=full` launcher). They intercept execution at launch time, auto-detect host microarchitecture, configure Linux container resource limits, and (in `full`) handle reserved meta-commands (`--microfat:*`).
 
 ```mermaid
 flowchart TD
@@ -56,6 +56,9 @@ flowchart TD
 | :--- | :--- | :--- | :--- | :--- |
 | `--version` | `-v` | `bool` | `false` | Display version, commit, build date, and vendor metadata. |
 | `--help` | `-h` | `bool` | `false` | Show command help and usage instructions. |
+| `--pprof-port` | *(none)* | `string` | `MICROFAT_PPROF_PORT` | Port to run background `pprof` HTTP server (e.g. `6060` or `127.0.0.1:6060`). |
+| `--pprof-block-rate` | *(none)* | `int` | `MICROFAT_PPROF_BLOCK_RATE` (`0`) | Go runtime block profile sampling rate (`runtime.SetBlockProfileRate`). |
+| `--pprof-mutex-fraction` | *(none)* | `int` | `MICROFAT_PPROF_MUTEX_FRACTION` (`0`) | Go runtime mutex contention sampling fraction (`runtime.SetMutexProfileFraction`). |
 
 ---
 
@@ -236,7 +239,7 @@ microfat inspect bin/myapp --buildinfo --json
 JSON output preserves all `Index` fields and adds coexistence and stub provenance fields (`container_format`, `stub_engine` with values `rust-minimal` | `rust-full` | `go-minimal` | `go-full` | `unknown`, and for Format v3 `total_block_count`, `unique_block_count`, `deduplicated_block_count`, and `elffilter_version`). Passing `--buildinfo` verifies and decompresses every embedded variant (Format v2 or v3) to populate `buildinfo` (`binary_sha256`, `stub` provenance including Rust Cargo crates or Go modules, per-variant `go_version` / `main_module` / target settings / `deps`, and `dependency_drift` / `has_drift` across embedded Go variants); omitting `--buildinfo` leaves `buildinfo` omitted in JSON for backwards compatibility. The other diagnostic fields also appear on `verify --json`, `doctor --json` (reporting the active CLI default stub profile and discovered companion engine), and `--microfat:info --json`.
 
 > [!NOTE]
-> **Format v1 Removed**: Legacy Format v1 JSON manifests were permanently removed in `v0.4.0`. Inspecting, verifying, or launching a Format v1 binary fails closed with an unsupported-version error; re-package using `microfat pack` (Format v2).
+> **Format v1 Removed**: Legacy Format v1 JSON manifests were permanently removed in `v0.4.0`. Inspecting, verifying, or launching a Format v1 binary fails closed with an unsupported-version error; re-package using `microfat pack` (Format v2 or Format v3).
 
 #### Flags
 | Flag | Shorthand | Type | Default | Description |
@@ -249,6 +252,7 @@ JSON output preserves all `Index` fields and adds coexistence and stub provenanc
 Binary Path:       bin/myapp
 App Name:          myapp
 Format Version:    v2 (compact binary table)
+Stub Engine:       rust-minimal
 Target Platform:   linux/amd64
 Total Size:        12582912 bytes
 Shared Dictionary: 114688 bytes (offset 3254120, sha256: 8f3c4e1b...)
@@ -301,7 +305,7 @@ microfat verify bin/myapp --json
 
 ### `microfat extract <binary>`
 
-Extract and SHA-256-verify a single embedded variant ELF binary strictly read-only without executing the container, modifying the source file, or triggering root-ownership policy checks (`IntentCreateOnly` vs invoking-user writes). Works on both Format v2 and Format v3 containers, including cross-architecture variant extraction via `--level` on foreign CI runners.
+Extract and SHA-256-verify a single embedded variant ELF binary strictly read-only without executing the container, modifying the source file, or triggering root-ownership policy checks (`IntentCreateOnly` vs invoking-user writes). Works on both Format v2 and Format v3 containers, including cross-architecture variant extraction via `--level` on foreign CI runners. When `--level` is omitted, `extract` resolves the host-compatible variant using `MICROFAT_FORCE_LEVEL`, `MICROFAT_MAX_LEVEL`, `MICROFAT_DISABLE_VARIANTS`, `MICROFAT_POLICY`, and `MICROFAT_AVX512_DOWNCLOCK_PROTECTION` policy controls.
 
 ```bash
 # Extract the host-compatible variant to an executable file (0755)
@@ -416,6 +420,7 @@ microfat pack --manifest pgo.yaml -o bin/myapp
 | `--dict-size` | *(none)* | `int` | `114688` | Target shared dictionary size in bytes (default: 112 KB). |
 | `--format-version` | *(none)* | `int` | `2` | Binary format version (`2` compact binary table, `3` block-deduplicated container; Format `1` was removed in `v0.4.0`). Declarative manifests also accept `format_version`, overridden by an explicit `--format-version` flag. |
 | `--skip-elf-validation` | *(none)* | `bool` | `false` | Skip ELF architecture, executable type, load segment and entry-point checks. |
+| `--allow-mixed-abi` | *(none)* | `bool` | `false` | Allow packaging variants with differing declared ABI requirements (interpreters, dependencies, symbol versions). |
 | `--manifest` | `-m` | `string` | `""` | Path to YAML or JSON declarative build manifest. |
 | `--concurrency` | `-j` | `int` | `NumCPU` | Concurrent compiler workers when building via manifest. |
 | `--keep-intermediates` | *(none)* | `bool` | `false` | Retain intermediate compiled variant binaries when building via manifest. |
@@ -445,7 +450,7 @@ microfat pgo-pack --manifest pgo.yaml -o bin/myapp-pgo
 With identical stub/payload bytes, effective compression settings, dictionary inputs, epoch,
 other metadata/options, and pinned toolchain/codec, repeated packaging produces identical
 complete bytes and SHA-256.
-The epoch is preserved in Format v2. This controls new package metadata; it does
+The epoch is preserved in Format v2 and Format v3. This controls new package metadata; it does
 not normalize ELF build IDs, source paths, compiler provenance or signatures, and does not
 guarantee identical arbitrary source builds or output across different toolchains/codecs.
 Trim/optimize transformations retain their existing timestamp and filesystem metadata policies.
@@ -519,7 +524,7 @@ and `--variant-compression v3=lz4` uses LZ4 level 9. Adding `:fastest` to that C
 override selects LZ4 fast mode. A global `--compression=lz4` does not replace a
 manifest variant's explicit algorithm.
 
-Format v2 and both the full and minimal launcher stubs support mixed codecs
+Format v2, Format v3, and both the full and minimal launcher stubs support mixed codecs
 in `memfd` and `cache` execution modes. `--dict` (or manifest `compression.dict`)
 forces shared Zstandard dictionary training across the supplied payloads and
 requires at least two variants; only Zstandard frames consume the dictionary.
@@ -632,7 +637,7 @@ Accepts the manifest and compiler flags matching `microfat pack`: `--manifest`,
 `-o`, `--stub`, `--stub-profile`, `--concurrency`, `--profile`, `--compression`,
 `--compression-level`, repeated `--variant-compression`, `--dict`/`--zstd-dict`,
 `--dict-profitable`, `--dict-size`, `--format-version`, `--keep-intermediates`,
-`--go-binary`, and `--skip-elf-validation`. Per-variant CLI compression overrides
+`--go-binary`, `--allow-mixed-abi`, and `--skip-elf-validation`. Per-variant CLI compression overrides
 follow the same precedence contract above for `pgo-pack` and `pack --manifest`.
 
 > [!NOTE]
@@ -798,6 +803,7 @@ Every fat binary packaged with the `full` launcher stub (`--stub-profile=full`) 
 # 1. Print runtime diagnostic information
 ./myapp --microfat:info
 ./myapp --microfat:info=json
+./myapp --microfat:info --json
 
 # 2. Prewarm variant into node cache and exit 0
 ./myapp --microfat:prewarm
@@ -871,6 +877,10 @@ use each candidate's `effective_environment` to inspect its inherited or injecte
 | `MICROFAT_VERIFY_CACHE` | *(ignored)* | *(ignored)* | Cache size, owner, permissions and SHA-256 checks are mandatory on every hit; this variable cannot disable them. |
 | `MICROFAT_LOG` | `string` | `text` | Logging mode: `text` or `json` (structured JSON telemetry on stderr). |
 | `MICROFAT_DEBUG` | `bool` | `0` | Enable detailed microsecond startup and dispatch logging on stderr. |
+| `MICROFAT_PPROF_PORT` | `string` | *(unset)* | Port or address for background `microfat` CLI `pprof` HTTP server (overridden by `--pprof-port`). |
+| `MICROFAT_PPROF_BLOCK_RATE` | `int` | `0` | Block profile sampling rate for `microfat` CLI (overridden by `--pprof-block-rate`). |
+| `MICROFAT_PPROF_MUTEX_FRACTION` | `int` | `0` | Mutex contention sampling fraction for `microfat` CLI (overridden by `--pprof-mutex-fraction`). |
+| `MICROFAT_BENCH_FORTIO` | `string` | *(unset)* | Default path to pinned Fortio binary for `microfat benchmark run` (overridden by `--fortio`). |
 | `GOMEMLIMIT` | `string` | *(unset)* | If already set in the environment, Microfat **never** overrides it. |
 | `GOMAXPROCS` | `string` | *(unset)* | If already set in the environment, Microfat **never** overrides it. |
 
@@ -907,6 +917,26 @@ Whenever the launcher stub executes a payload variant, it exports runtime metada
 | `MICROFAT_CGROUP_GOGC` | `string` | `75` | Auto-computed `GOGC` pacing target. |
 | `MICROFAT_CGROUP_GOGC_SKIPPED_REASON` | `string` | `live_heap_missing` | Reason automatic `GOGC` tuning was skipped when `GOGC` is unset in the parent environment. |
 | `MICROFAT_CGROUP_GC_PROFILE` | `string` | `latency_critical` | Active GC workload profile name. |
+
+### `microfat benchmark`
+
+Run the built-in baseline benchmark harness or the paired Fortio server experiment suite (`run`, `verify`, `report`, `compare`, `qualify`, `calibrate`, `gate`).
+
+```bash
+# Run built-in baseline workload and emit JSON evidence
+microfat benchmark --workload baseline --trials 5 --trial-time 1s --warmup 500ms --json
+microfat benchmark -o results/baseline.json
+```
+
+#### Flags (top-level `microfat benchmark`)
+| Flag | Shorthand | Type | Default | Description |
+| :--- | :--- | :--- | :--- | :--- |
+| `--workload` | *(none)* | `string` | `"baseline"` | Benchmark workload to execute (`baseline`). |
+| `--trials` | *(none)* | `int` | `5` | Number of benchmark trials to execute. |
+| `--trial-time` | *(none)* | `duration` | `1s` | Target duration per trial (e.g. `1s`, `500ms`). |
+| `--warmup` | *(none)* | `duration` | `500ms` | Warmup duration before trial measurements (e.g. `500ms`, `0s`). |
+| `--output` | `-o` | `string` | `""` | Destination file path to save evidence envelope JSON. |
+| `--json` | *(none)* | `bool` | `false` | Emit canonical JSON experiment payload to stdout. |
 
 ### Paired server experiments
 
