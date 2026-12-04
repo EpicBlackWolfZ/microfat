@@ -283,6 +283,9 @@ func Pack(opts Options) (*format.Index, error) {
 		if err := validateInputMicroarchTiers(&opts, levels); err != nil {
 			return nil, err
 		}
+		if err := validateStubForFormat(&opts); err != nil {
+			return nil, err
+		}
 	}
 
 	if err := validatePayloadABIs(&opts, levels); err != nil {
@@ -460,6 +463,20 @@ func validateOptions(opts *Options) error {
 		if err := ValidateELFBinary(opts.StubPath, opts.TargetOS, opts.TargetArch); err != nil {
 			return fmt.Errorf("validating stub: %w", err)
 		}
+	}
+	return nil
+}
+
+func validateStubForFormat(opts *Options) error {
+	if opts.FormatVersion != format.FormatVersion3 {
+		return nil
+	}
+	engine := format.DetectStubEngine(opts.StubPath)
+	if engine == format.StubEngineGoMinimal || engine == format.StubEngineGoFull {
+		return fmt.Errorf(
+			"%w: legacy Go launcher stub (%s) does not support Format v3; use --format-version 2 or a v0.5.0+ Rust launcher stub",
+			ErrInvalidELF, engine,
+		)
 	}
 	return nil
 }

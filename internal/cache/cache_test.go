@@ -727,3 +727,58 @@ func TestMaterializeVariantAtFD(t *testing.T) {
 		}
 	})
 }
+
+func TestOpenAndValidateFD_RetriesPreadOnEINTR(t *testing.T) {
+	tempDir := t.TempDir()
+	payload := []byte("descriptor-bound pread EINTR retry test payload 1234567890")
+	h := sha256.Sum256(payload)
+	validSHA := hex.EncodeToString(h[:])
+	validSize := int64(len(payload))
+
+	path := filepath.Join(tempDir, "eintr_retry_valid")
+	require.NoError(t, os.WriteFile(path, payload, 0o700))
+
+	t.Run("RetriesZeroAndPartialEINTRWithoutUnlinking", func(t *testing.T) {
+		origHook := preadHookFunc
+		t.Cleanup(func() { preadHookFunc = origHook })
+
+		calls := 0
+		preadHookFunc = func(_ int64, requested int) (int, error) {
+			calls++
+			switch calls {
+			case 1:
+				return 0, unix.EINTR
+			case 2:
+				return min(requested, len(payload)/2), nil
+			case 3:
+				// Return partial read paired with EINTR to verify both bytes and retry are preserved.
+				return min(requested, 4), unix.EINTR
+			default:
+				return requested, nil
+			}
+		}
+
+		fd, err := OpenAndValidateFD(path, validSize, validSHA, true)
+		require.NoError(t, err)
+		require.GreaterOrEqual(t, fd, 0)
+		require.NoError(t, closeFD(fd))
+		require.GreaterOrEqual(t, calls, 4)
+
+		// Valid file must remain untouched on disk (onCorrupt/unlink not invoked).
+		_, statErr := os.Stat(path)
+		require.NoError(t, statErr)
+	})
+
+	t.Run("FailsOnNonEINTRReadError", func(t *testing.T) {
+		origHook := preadHookFunc
+		t.Cleanup(func() { preadHookFunc = origHook })
+
+		preadHookFunc = func(int64, int) (int, error) {
+			return 0, unix.EIO
+		}
+
+		fd, err := OpenAndValidateFD(path, validSize, validSHA, false)
+		require.ErrorIs(t, err, ErrChecksumMismatch)
+		require.Equal(t, -1, fd)
+	})
+}

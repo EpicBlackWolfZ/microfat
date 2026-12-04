@@ -81,15 +81,16 @@ func readXattrsWith(
 			}
 			return nil, err
 		}
-		val := make([]byte, valSz)
-		_, err = getFn(attr, val)
+		val := make([]byte, max(0, valSz))
+		n, err := getFn(attr, val)
 		if err != nil {
 			if errors.Is(err, unix.ENODATA) || errors.Is(err, unix.ENOTSUP) || errors.Is(err, unix.EOPNOTSUPP) {
 				continue
 			}
 			return nil, err
 		}
-		xattrs[attr] = val
+		n = min(max(n, 0), len(val))
+		xattrs[attr] = val[:n]
 	}
 	return xattrs, nil
 }

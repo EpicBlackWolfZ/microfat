@@ -134,6 +134,17 @@ pub fn validate_stat_metadata(
     Ok(())
 }
 
+#[inline]
+fn retry_eintr<T, F: FnMut() -> Result<T, i32>>(mut op: F) -> Result<T, i32> {
+    loop {
+        match op() {
+            Ok(v) => return Ok(v),
+            Err(libc::EINTR) => continue,
+            Err(err) => return Err(err),
+        }
+    }
+}
+
 pub fn open_secure_cache_dir(
     dir_bytes: &[u8],
     euid: libc::uid_t,
@@ -141,22 +152,30 @@ pub fn open_secure_cache_dir(
 ) -> Result<Option<OwnedFd>, CacheError> {
     let c_dir = bytes_to_cstr(dir_bytes)?;
     let flags = libc::O_RDONLY | libc::O_DIRECTORY | libc::O_NOFOLLOW | libc::O_CLOEXEC;
-    // SAFETY: `c_dir` is a valid NUL-terminated C string.
-    let raw_fd = unsafe { libc::open(c_dir.as_ptr().cast(), flags) };
-    if raw_fd < 0 {
-        let errno = last_errno();
-        return match errno {
-            libc::ENOENT => Ok(None),
-            libc::ELOOP => Err(CacheError::Unsafe("unsafe cache directory symlink")),
-            libc::ENOTDIR => Err(CacheError::Unsafe(
-                "cache directory path is not a directory",
-            )),
-            _ => Err(CacheError::Os {
-                msg: "cannot open cache directory",
-                errno,
-            }),
-        };
-    }
+    let raw_fd = match retry_eintr(|| {
+        // SAFETY: `c_dir` is a valid NUL-terminated C string.
+        let fd = unsafe { libc::open(c_dir.as_ptr().cast(), flags) };
+        if fd >= 0 {
+            Ok(fd)
+        } else {
+            Err(last_errno())
+        }
+    }) {
+        Ok(fd) => fd,
+        Err(errno) => {
+            return match errno {
+                libc::ENOENT => Ok(None),
+                libc::ELOOP => Err(CacheError::Unsafe("unsafe cache directory symlink")),
+                libc::ENOTDIR => Err(CacheError::Unsafe(
+                    "cache directory path is not a directory",
+                )),
+                _ => Err(CacheError::Os {
+                    msg: "cannot open cache directory",
+                    errno,
+                }),
+            };
+        }
+    };
     let fd = OwnedFd::from_raw(raw_fd);
     let st =
         fstat_fd(fd.as_raw_fd()).ok_or(CacheError::Unsafe("unable to fstat cache directory"))?;
@@ -190,8 +209,16 @@ pub fn open_secure_cache_dir(
             Ok(Some(fd))
         }
         Err(_) => {
-            // SAFETY: open descriptor to own-UID directory tightened to 0700.
-            if unsafe { libc::fchmod(fd.as_raw_fd(), 0o700) } != 0 {
+            if retry_eintr(|| {
+                // SAFETY: open descriptor to own-UID directory tightened to 0700.
+                if unsafe { libc::fchmod(fd.as_raw_fd(), 0o700) } == 0 {
+                    Ok(())
+                } else {
+                    Err(last_errno())
+                }
+            })
+            .is_err()
+            {
                 return Err(CacheError::Unsafe("cannot tighten cache directory mode"));
             }
             let st2 = fstat_fd(fd.as_raw_fd())
@@ -245,30 +272,39 @@ pub fn validate_cache_entry_at_fd(
     let name_ptr = name_buf.as_ptr().cast::<libc::c_char>();
 
     let flags = libc::O_RDONLY | libc::O_NOFOLLOW | libc::O_NONBLOCK | libc::O_CLOEXEC;
-    // SAFETY: `dir_fd` is a validated open directory fd and `name_ptr` is NUL-terminated.
-    let raw_fd = unsafe { libc::openat(dir_fd, name_ptr, flags) };
-    if raw_fd < 0 {
-        let errno = last_errno();
-        if errno == libc::ENOENT {
+    let raw_fd = match retry_eintr(|| {
+        // SAFETY: `dir_fd` is a validated open directory fd and `name_ptr` is NUL-terminated.
+        let fd = unsafe { libc::openat(dir_fd, name_ptr, flags) };
+        if fd >= 0 {
+            Ok(fd)
+        } else {
+            Err(last_errno())
+        }
+    }) {
+        Ok(fd) => fd,
+        Err(errno) => {
+            if errno == libc::ENOENT {
+                return Ok(None);
+            }
+            if errno == libc::ELOOP {
+                return Err(CacheError::Unsafe(
+                    "refusal to execute symlink at cache entry",
+                ));
+            }
+            // SAFETY: `libc::stat` is POD populated on success by `libc::fstatat`.
+            let mut st_link: libc::stat = unsafe { core::mem::zeroed() };
+            // SAFETY: `dir_fd` is valid and `name_ptr` is NUL-terminated.
+            if unsafe { libc::fstatat(dir_fd, name_ptr, &mut st_link, libc::AT_SYMLINK_NOFOLLOW) }
+                != 0
+            {
+                return Err(CacheError::Unsafe(
+                    "cannot inspect cache entry after open failure",
+                ));
+            }
+            validate_stat_metadata(&st_link, euid, false)?;
             return Ok(None);
         }
-        if errno == libc::ELOOP {
-            return Err(CacheError::Unsafe(
-                "refusal to execute symlink at cache entry",
-            ));
-        }
-        // SAFETY: `libc::stat` is POD populated on success by `libc::fstatat`.
-        let mut st_link: libc::stat = unsafe { core::mem::zeroed() };
-        // SAFETY: `dir_fd` is valid and `name_ptr` is NUL-terminated.
-        if unsafe { libc::fstatat(dir_fd, name_ptr, &mut st_link, libc::AT_SYMLINK_NOFOLLOW) } != 0
-        {
-            return Err(CacheError::Unsafe(
-                "cannot inspect cache entry after open failure",
-            ));
-        }
-        validate_stat_metadata(&st_link, euid, false)?;
-        return Ok(None);
-    }
+    };
 
     let entry_fd = OwnedFd::from_raw(raw_fd);
     let st =
@@ -427,18 +463,27 @@ pub fn inspect_cache_entry_at_fd(
     let name_ptr = name_buf.as_ptr().cast::<libc::c_char>();
 
     let flags = libc::O_RDONLY | libc::O_NOFOLLOW | libc::O_NONBLOCK | libc::O_CLOEXEC;
-    // SAFETY: `dir_fd` is a validated open directory fd and `name_ptr` is NUL-terminated.
-    let raw_fd = unsafe { libc::openat(dir_fd, name_ptr, flags) };
-    if raw_fd < 0 {
-        return if last_errno() == libc::ENOENT {
-            CacheVerifyStatus::Missing("cached binary not found")
+    let raw_fd = match retry_eintr(|| {
+        // SAFETY: `dir_fd` is a validated open directory fd and `name_ptr` is NUL-terminated.
+        let fd = unsafe { libc::openat(dir_fd, name_ptr, flags) };
+        if fd >= 0 {
+            Ok(fd)
         } else {
-            CacheVerifyStatus::Corrupted {
-                already_cached: false,
-                msg: "refusal to verify unsafe or symlink cache entry",
-            }
-        };
-    }
+            Err(last_errno())
+        }
+    }) {
+        Ok(fd) => fd,
+        Err(errno) => {
+            return if errno == libc::ENOENT {
+                CacheVerifyStatus::Missing("cached binary not found")
+            } else {
+                CacheVerifyStatus::Corrupted {
+                    already_cached: false,
+                    msg: "refusal to verify unsafe or symlink cache entry",
+                }
+            };
+        }
+    };
     let entry_fd = OwnedFd::from_raw(raw_fd);
     let Some(st) = fstat_fd(entry_fd.as_raw_fd()) else {
         return CacheVerifyStatus::Corrupted {
@@ -557,28 +602,50 @@ impl Drop for TempUnlinkGuard<'_> {
     }
 }
 
-fn preallocate_temp_cache_fd(fd: libc::c_int, size_off: libc::off_t) -> Result<bool, i32> {
+pub(crate) fn preallocate_temp_cache_with<F, T>(
+    size_off: libc::off_t,
+    mut do_fallocate: F,
+    mut do_ftruncate: T,
+) -> Result<bool, i32>
+where
+    F: FnMut(libc::off_t) -> Result<(), i32>,
+    T: FnMut(libc::off_t) -> Result<(), i32>,
+{
     if size_off <= 0 {
         return Ok(false);
     }
     loop {
-        // SAFETY: `fd` is an open writable temp file descriptor.
-        if unsafe { libc::fallocate(fd, 0, 0, size_off) } == 0 {
-            return Ok(true);
+        match do_fallocate(size_off) {
+            Ok(()) => return Ok(true),
+            Err(libc::EINTR) => continue,
+            Err(libc::EOPNOTSUPP | libc::ENOSYS | libc::EINVAL) => break,
+            Err(err) => return Err(err),
         }
-        let err = last_errno();
-        if err == libc::EINTR {
-            continue;
-        }
-        if err == libc::EOPNOTSUPP || err == libc::ENOSYS || err == libc::EINVAL {
-            // SAFETY: fallback for filesystems without `fallocate`; disables writable `MAP_SHARED` to avoid `SIGBUS`.
-            if unsafe { libc::ftruncate(fd, size_off) } != 0 {
-                return Err(last_errno());
-            }
-            return Ok(false);
-        }
-        return Err(err);
     }
+    retry_eintr(|| do_ftruncate(size_off))?;
+    Ok(false)
+}
+
+fn preallocate_temp_cache_fd(fd: libc::c_int, size_off: libc::off_t) -> Result<bool, i32> {
+    preallocate_temp_cache_with(
+        size_off,
+        |sz| {
+            // SAFETY: `fd` is an open writable temp file descriptor.
+            if unsafe { libc::fallocate(fd, 0, 0, sz) } == 0 {
+                Ok(())
+            } else {
+                Err(last_errno())
+            }
+        },
+        |sz| {
+            // SAFETY: fallback for filesystems without `fallocate`; disables writable `MAP_SHARED` to avoid `SIGBUS`.
+            if unsafe { libc::ftruncate(fd, sz) } == 0 {
+                Ok(())
+            } else {
+                Err(last_errno())
+            }
+        },
+    )
 }
 
 pub fn materialize_and_open_in_dir_fd(
@@ -610,25 +677,33 @@ pub fn materialize_and_open_in_dir_fd(
         tmp_name[26] = 0;
 
         let flags = libc::O_RDWR | libc::O_CREAT | libc::O_EXCL | libc::O_CLOEXEC;
-        // SAFETY: `dir_fd` is valid and `tmp_name` is NUL-terminated.
-        let fd = unsafe { libc::openat(dir_fd, tmp_name.as_ptr().cast(), flags, 0o700) };
-        if fd >= 0 {
-            created_fd = Some(OwnedFd::from_raw(fd));
-            break;
-        }
-        let err = last_errno();
-        if err != libc::EEXIST {
-            return Err(if err == libc::ENOSPC {
-                CacheMaterializeError::Extract {
-                    msg: "cannot create temp cache file",
-                    errno: err,
-                }
+        match retry_eintr(|| {
+            // SAFETY: `dir_fd` is valid and `tmp_name` is NUL-terminated.
+            let fd = unsafe { libc::openat(dir_fd, tmp_name.as_ptr().cast(), flags, 0o700) };
+            if fd >= 0 {
+                Ok(fd)
             } else {
-                CacheMaterializeError::CreateTemp {
-                    msg: "cannot create temp cache file",
-                    errno: err,
-                }
-            });
+                Err(last_errno())
+            }
+        }) {
+            Ok(fd) => {
+                created_fd = Some(OwnedFd::from_raw(fd));
+                break;
+            }
+            Err(libc::EEXIST) => {}
+            Err(err) => {
+                return Err(if err == libc::ENOSPC {
+                    CacheMaterializeError::Extract {
+                        msg: "cannot create temp cache file",
+                        errno: err,
+                    }
+                } else {
+                    CacheMaterializeError::CreateTemp {
+                        msg: "cannot create temp cache file",
+                        errno: err,
+                    }
+                });
+            }
         }
     }
     let tmp_fd = created_fd.ok_or(CacheMaterializeError::CreateTemp {
@@ -658,9 +733,14 @@ pub fn materialize_and_open_in_dir_fd(
     extract_source_to_fd_with_mmap(src_fd, mapped, source, tmp_fd.as_raw_fd(), allow_mmap_dst)
         .map_err(|msg| CacheMaterializeError::Extract { msg, errno: 0 })?;
 
-    // SAFETY: `tmp_fd` is open and owned exclusively before rename.
-    if unsafe { libc::fchmod(tmp_fd.as_raw_fd(), 0o700) } != 0 {
-        let err = last_errno();
+    if let Err(err) = retry_eintr(|| {
+        // SAFETY: `tmp_fd` is open and owned exclusively before rename.
+        if unsafe { libc::fchmod(tmp_fd.as_raw_fd(), 0o700) } == 0 {
+            Ok(())
+        } else {
+            Err(last_errno())
+        }
+    }) {
         return Err(if err == libc::ENOSPC {
             CacheMaterializeError::Extract {
                 msg: "fchmod temp cache file failed",
@@ -673,9 +753,14 @@ pub fn materialize_and_open_in_dir_fd(
             }
         });
     }
-    // SAFETY: `tmp_fd` is open.
-    if unsafe { libc::fsync(tmp_fd.as_raw_fd()) } != 0 {
-        let err = last_errno();
+    if let Err(err) = retry_eintr(|| {
+        // SAFETY: `tmp_fd` is open.
+        if unsafe { libc::fsync(tmp_fd.as_raw_fd()) } == 0 {
+            Ok(())
+        } else {
+            Err(last_errno())
+        }
+    }) {
         return Err(if err == libc::ENOSPC {
             CacheMaterializeError::Extract {
                 msg: "fsync temp cache file failed",
@@ -690,17 +775,22 @@ pub fn materialize_and_open_in_dir_fd(
     }
     drop(tmp_fd);
 
-    // SAFETY: atomic POSIX publication within the same verified `dir_fd`.
-    if unsafe {
-        libc::renameat(
-            dir_fd,
-            tmp_name.as_ptr().cast(),
-            dir_fd,
-            name_buf.as_ptr().cast(),
-        )
-    } != 0
-    {
-        let err = last_errno();
+    if let Err(err) = retry_eintr(|| {
+        // SAFETY: atomic POSIX publication within the same verified `dir_fd`.
+        if unsafe {
+            libc::renameat(
+                dir_fd,
+                tmp_name.as_ptr().cast(),
+                dir_fd,
+                name_buf.as_ptr().cast(),
+            )
+        } == 0
+        {
+            Ok(())
+        } else {
+            Err(last_errno())
+        }
+    }) {
         return Err(if err == libc::ENOSPC {
             CacheMaterializeError::Extract {
                 msg: "renameat temp cache file failed",
@@ -910,5 +1000,116 @@ mod tests {
         let fd = OwnedFd::from_raw(raw_fd);
         assert!(!fd_is_noexec_mount(fd.as_raw_fd()));
         let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn retry_eintr_retries_transient_eintr_and_propagates_hard_error() {
+        let mut attempts = 0usize;
+        let ok = retry_eintr(|| {
+            attempts += 1;
+            if attempts < 3 {
+                Err(libc::EINTR)
+            } else {
+                Ok(42)
+            }
+        });
+        assert_eq!(ok, Ok(42));
+        assert_eq!(attempts, 3);
+
+        let mut fail_attempts = 0usize;
+        let err = retry_eintr::<(), _>(|| {
+            fail_attempts += 1;
+            if fail_attempts == 1 {
+                Err(libc::EINTR)
+            } else {
+                Err(libc::EACCES)
+            }
+        });
+        assert_eq!(err, Err(libc::EACCES));
+        assert_eq!(fail_attempts, 2);
+    }
+
+    #[test]
+    fn preallocate_temp_cache_handles_eintr_fallback_and_hard_errors() {
+        let mut fallocate_calls = 0usize;
+        let mut ftruncate_calls = 0usize;
+        let ok_eintr = preallocate_temp_cache_with(
+            4096,
+            |_| {
+                fallocate_calls += 1;
+                if fallocate_calls == 1 {
+                    Err(libc::EINTR)
+                } else {
+                    Ok(())
+                }
+            },
+            |_| {
+                ftruncate_calls += 1;
+                Ok(())
+            },
+        );
+        assert_eq!(ok_eintr, Ok(true));
+        assert_eq!(fallocate_calls, 2);
+        assert_eq!(ftruncate_calls, 0);
+
+        for fallback_err in [libc::EOPNOTSUPP, libc::ENOSYS, libc::EINVAL] {
+            let mut trunc_calls = 0usize;
+            let res = preallocate_temp_cache_with(
+                4096,
+                |_| Err(fallback_err),
+                |_| {
+                    trunc_calls += 1;
+                    if trunc_calls <= 2 {
+                        Err(libc::EINTR)
+                    } else {
+                        Ok(())
+                    }
+                },
+            );
+            assert_eq!(res, Ok(false), "fallback_err={fallback_err}");
+            assert_eq!(trunc_calls, 3);
+        }
+
+        let mut trunc_err_calls = 0usize;
+        let trunc_err = preallocate_temp_cache_with(
+            4096,
+            |_| Err(libc::EOPNOTSUPP),
+            |_| {
+                trunc_err_calls += 1;
+                if trunc_err_calls == 1 {
+                    Err(libc::EINTR)
+                } else {
+                    Err(libc::ENOSPC)
+                }
+            },
+        );
+        assert_eq!(trunc_err, Err(libc::ENOSPC));
+        assert_eq!(trunc_err_calls, 2);
+
+        for hard_err in [libc::ENOSPC, libc::EFBIG] {
+            let mut trunc_called = false;
+            let res = preallocate_temp_cache_with(
+                4096,
+                |_| Err(hard_err),
+                |_| {
+                    trunc_called = true;
+                    Ok(())
+                },
+            );
+            assert_eq!(res, Err(hard_err));
+            assert!(
+                !trunc_called,
+                "must not fall back to ftruncate on {hard_err}"
+            );
+        }
+
+        assert_eq!(
+            preallocate_temp_cache_with(0, |_| panic!("unexpected"), |_| panic!("unexpected")),
+            Ok(false)
+        );
+        assert_eq!(
+            preallocate_temp_cache_with(-1, |_| panic!("unexpected"), |_| panic!("unexpected")),
+            Ok(false)
+        );
     }
 }

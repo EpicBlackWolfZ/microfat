@@ -87,7 +87,7 @@ func slsaFixtureDist(t *testing.T, version, source string) (string, map[string]s
 	require.NoError(t, err)
 	cdx, err := os.ReadFile("../sbom/testdata/archive.cdx.json")
 	require.NoError(t, err)
-	expected := make(map[string]string, len(contract.ExpectedPayloadNames))
+	expected := make(map[string]string, len(contract.ExpectedPayloadNames)+1)
 	var rows []string
 	var subjects []inTotoSubject
 	for _, name := range slices.Sorted(func(yield func(string) bool) {
@@ -111,6 +111,16 @@ func slsaFixtureDist(t *testing.T, version, source string) (string, map[string]s
 		expected[name] = digest
 		rows = append(rows, digest+"  "+name)
 		subjects = append(subjects, inTotoSubject{Name: name, Digest: map[string]string{"sha256": digest}})
+	}
+	if releasecheck.UsesTR03183SBOM(version) {
+		vexName := "microfat_" + strings.TrimPrefix(version, "v") + ".openvex.json"
+		vexContent := []byte(`{"@context":"https://openvex.dev/ns/v0.2.0","@id":"https://example.org/vex",` +
+			`"author":"nodewright","timestamp":"2026-01-01T00:00:00Z","version":1,"statements":[]}`)
+		require.NoError(t, os.WriteFile(filepath.Join(dist, vexName), vexContent, fileMode))
+		sum := sha256.Sum256(vexContent)
+		digest := hex.EncodeToString(sum[:])
+		expected[vexName] = digest
+		subjects = append(subjects, inTotoSubject{Name: vexName, Digest: map[string]string{"sha256": digest}})
 	}
 	require.NoError(t, os.WriteFile(filepath.Join(dist, "checksums.txt"), []byte(strings.Join(rows, "\n")+"\n"), fileMode))
 	require.NoError(t, os.WriteFile(filepath.Join(dist, "checksums.txt.sig"), []byte(`{"sig":"fixture"}`), fileMode))
@@ -298,6 +308,45 @@ func TestVerifySLSAProvenanceAndDist(t *testing.T) {
 
 	require.Error(t, VerifySLSAProvenance(Options{Dist: dist, Version: "invalid-ver", Source: source}, Runner{}, expected))
 	require.Error(t, VerifySLSAProvenance(Options{Dist: dist, Version: version, Source: source}, Runner{}, nil))
+
+	// OpenVEX advisory is required in SLSA subjects for v0.5.0+ and verified against the bundle.
+	vexName := "microfat_" + version + ".openvex.json"
+	verifiedWithoutVEX := maps.Clone(expected)
+	delete(verifiedWithoutVEX, vexName)
+	var attestSubjects []string
+	require.NoError(t, VerifySLSAProvenance(Options{Dist: dist, Output: t.TempDir(), Version: version, Source: source},
+		Runner{Output: t.TempDir(), Execute: func(_ context.Context, spec process.Spec) (Result, error) {
+			attestSubjects = append(attestSubjects, filepath.Base(spec.Args[2]))
+			return Result{}, nil
+		}}, verifiedWithoutVEX))
+	assert.Contains(t, attestSubjects, vexName)
+	assert.NotContains(t, verifiedWithoutVEX, vexName)
+
+	// Missing, symlinked, empty, or post-signing-modified OpenVEX advisory must fail closed.
+	missingVEXDist, _ := slsaFixtureDist(t, version, source)
+	require.NoError(t, os.Remove(filepath.Join(missingVEXDist, vexName)))
+	require.Error(t, VerifySLSADist(t.Context(), Options{Dist: missingVEXDist, Version: version, Source: source}, nil, nil))
+
+	symlinkVEXDist, _ := slsaFixtureDist(t, version, source)
+	vexPath := filepath.Join(symlinkVEXDist, vexName)
+	targetPath := filepath.Join(symlinkVEXDist, "vex-target.json")
+	require.NoError(t, os.Rename(vexPath, targetPath))
+	require.NoError(t, os.Symlink(targetPath, vexPath))
+	require.Error(t, VerifySLSADist(t.Context(), Options{Dist: symlinkVEXDist, Version: version, Source: source}, nil, nil))
+
+	emptyVEXDist, _ := slsaFixtureDist(t, version, source)
+	require.NoError(t, os.WriteFile(filepath.Join(emptyVEXDist, vexName), nil, fileMode))
+	require.Error(t, VerifySLSADist(t.Context(), Options{Dist: emptyVEXDist, Version: version, Source: source}, nil, nil))
+
+	tamperedVEXDist, _ := slsaFixtureDist(t, version, source)
+	require.NoError(t, os.WriteFile(filepath.Join(tamperedVEXDist, vexName), []byte(`{"tampered":true}`), fileMode))
+	require.ErrorContains(t, VerifySLSADist(t.Context(), Options{Dist: tamperedVEXDist, Version: version, Source: source}, nil, nil),
+		"digest mismatch")
+
+	// Pre-v0.5.0 subject lists do not require an OpenVEX file.
+	legacySubjects, err := slsaExpectedSubjects(t.TempDir(), "0.4.1", map[string]string{"a": strings.Repeat("1", 64)})
+	require.NoError(t, err)
+	assert.Equal(t, map[string]string{"a": strings.Repeat("1", 64)}, legacySubjects)
 }
 
 func TestRepositoryForVersion(t *testing.T) {

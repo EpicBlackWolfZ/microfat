@@ -76,7 +76,8 @@ func finalizeGovulnFinding(current *Finding) Finding {
 	current.Description = strings.TrimSpace(current.Description)
 	current.Aliases = uniqueSortedStrings(current.Aliases)
 	if current.Package != "" && current.PackageURL == "" {
-		if strings.Contains(current.Package, "/") {
+		firstSeg, _, _ := strings.Cut(current.Package, "/")
+		if strings.Contains(firstSeg, ".") || current.Package == "stdlib" {
 			current.PackageURL = "pkg:golang/" + current.Package
 		} else {
 			current.PackageURL = "pkg:golang/stdlib/" + current.Package

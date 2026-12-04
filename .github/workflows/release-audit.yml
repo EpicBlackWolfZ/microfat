@@ -69,13 +69,16 @@ jobs:
           done
           PATH="$PWD/.work/audit/path" .work/audit/release-audit run --dist .work/audit/dist --output .work/audit/results \
             --version "$RELEASE_VERSION" --source "$RELEASE_SOURCE" --arch "$RELEASE_ARCH"
-      - name: Verify release OpenVEX v0.2.0 advisory when present
+      - name: Verify release OpenVEX v0.2.0 advisory
         env:
           RELEASE_VERSION: ${{ steps.release.outputs.version }}
         run: |
           vex_file=".work/audit/dist/microfat_${RELEASE_VERSION}.openvex.json"
           if [ -f "$vex_file" ]; then
             go run ./internal/cmd/advisory-vex verify "$vex_file"
+          elif [ -f ".work/audit/dist/slsa-provenance.sigstore.json" ] || [[ ! "$RELEASE_VERSION" =~ ^0\.[0-4]\. ]]; then
+            echo "missing required OpenVEX v0.2.0 advisory: $vex_file" >&2
+            exit 1
           fi
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:

@@ -103,7 +103,10 @@ func EmitSPDX(catalog *Catalog) ([]byte, error) {
 		"@context": SPDXContext,
 		"@graph":   graphNodes,
 	}
-	data, _ := json.MarshalIndent(raw, "", "  ")
+	data, err := marshalIndentJSONFunc(raw, "", "  ")
+	if err != nil {
+		return nil, fmt.Errorf("marshaling SPDX 3.0.1 document: %w", err)
+	}
 	if _, err := ReadSPDX(data); err != nil {
 		return nil, fmt.Errorf("self-validating generated SPDX 3.0.1 document: %w", err)
 	}

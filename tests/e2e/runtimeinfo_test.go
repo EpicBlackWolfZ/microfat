@@ -342,3 +342,49 @@ func TestRuntimeInfoResolveVerifiedExecutable(t *testing.T) {
 		assert.Empty(t, resp.Verified.Path)
 	})
 }
+
+func TestRuntimeInfoResolveVerifiedExecutableFormatV3(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	reporter := filepath.Join(dir, "runtimeinfo-reporter")
+	require.NoError(t, compileBinary(runtimeInfoReporterPkg, reporter, []string{envStatic, envBaselineAMD64, runtimeInfoARM64Base}))
+	minimalStub := filepath.Join(dir, "microfat-stub-minimal")
+	require.NoError(t, buildStubForArch(currentHostArch, launcherMinimalProfile, minimalStub))
+
+	baseLevel, _ := hostVariantLabels()
+	memfdEnv := "MICROFAT_EXEC_MODE=" + execModeMemfd
+
+	for profile, stub := range map[string]string{launcherFullProfile: stubPath, launcherMinimalProfile: minimalStub} {
+		t.Run(profile, func(t *testing.T) {
+			t.Parallel()
+			fatPath := filepath.Join(dir, "runtimeinfo-v3-"+profile+".fat")
+			require.NoError(t, packBinaryWithFormat(cliPath, stub, "runtimeinfo-v3", fatPath, 3, map[string]string{baseLevel: reporter}))
+			_, idx := readTrailerAndIndex(t, fatPath)
+			require.Equal(t, 3, idx.Version)
+
+			fatPhys, evalErr := filepath.EvalSymlinks(fatPath)
+			require.NoError(t, evalErr)
+			cacheDir := filepath.Join(t.TempDir(), "cache")
+
+			memfdResp := runResolveExecutableReporter(t, fatPath, stubInfoProcessEnvironment(cacheDir, memfdEnv))
+			require.Empty(t, memfdResp.Error)
+			assert.Equal(t, fatPhys, memfdResp.Verified.Path)
+			assert.Equal(t, runtimeinfo.OriginMemfd, memfdResp.Verified.Origin)
+			assert.NotEmpty(t, memfdResp.Verified.SelectedVariant)
+			assert.Len(t, memfdResp.Verified.PayloadSHA256, 64)
+			assert.Positive(t, memfdResp.Verified.PayloadSize)
+
+			cacheResp := runResolveExecutableReporter(t, fatPath, stubInfoProcessEnvironment(cacheDir, envExecCache))
+			require.Empty(t, cacheResp.Error)
+			assert.Equal(t, fatPhys, cacheResp.Verified.Path)
+			assert.Equal(t, runtimeinfo.OriginCache, cacheResp.Verified.Origin)
+			assert.Equal(t, memfdResp.Verified.PayloadSHA256, cacheResp.Verified.PayloadSHA256)
+			assert.Equal(t, memfdResp.Verified.PayloadSize, cacheResp.Verified.PayloadSize)
+
+			autoWarmResp := runResolveExecutableReporter(t, fatPath, stubInfoProcessEnvironment(cacheDir, "MICROFAT_EXEC_MODE=auto"))
+			require.Empty(t, autoWarmResp.Error)
+			assert.Equal(t, fatPhys, autoWarmResp.Verified.Path)
+			assert.Equal(t, runtimeinfo.OriginCache, autoWarmResp.Verified.Origin)
+		})
+	}
+}

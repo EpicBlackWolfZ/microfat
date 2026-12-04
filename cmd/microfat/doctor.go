@@ -147,7 +147,9 @@ type CgroupReport struct {
 	CPUQuota                  float64 `json:"cpu_quota"`
 	GOMEMLIMITBytes           int64   `json:"gomemlimit_bytes,omitempty"`
 	GOMEMLIMITStr             string  `json:"gomemlimit_str,omitempty"`
-	GOMAXPROCS                int     `json:"gomaxprocs,omitempty"`
+	// GOMAXPROCS is the raw cgroup CPU quota floor (minimum 1) independent of MICROFAT_CPU_POLICY;
+	// see TuningPreview.Tuning.GOMAXPROCS for the policy-adjusted preview.
+	GOMAXPROCS int `json:"gomaxprocs,omitempty"`
 }
 
 // ToolchainReport contains binary build metadata.
@@ -677,7 +679,7 @@ func printCgroupSection(b *strings.Builder, cg *CgroupReport) {
 			)
 		}
 		if cg.GOMAXPROCS > 0 {
-			appendFormat(b, "    • Auto GOMAXPROCS: %d\n", cg.GOMAXPROCS)
+			appendFormat(b, "    • Auto GOMAXPROCS: %d (raw cgroup quota)\n", cg.GOMAXPROCS)
 		}
 	} else {
 		appendFormat(b, "%s Container Resource Limits\n", glyphInfo)

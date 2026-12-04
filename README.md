@@ -61,7 +61,7 @@ curl --fail --silent --show-error --location --proto '=https' --proto-redir '=ht
 go install github.com/nodewright/microfat/cmd/microfat@latest
 ```
 
-> **Namespace migration (`v0.4.1` -> `v0.5.0`)**: The repository moved from `EpicBlackWolfZ/microfat` to `nodewright/microfat`. Existing `<= v0.4.1` users should switch taps (`brew untap EpicBlackWolfZ/tap && brew install --cask nodewright/tap/microfat`) or re-run the latest `scripts/install.sh` once when upgrading to `v0.5.0+`; see [Installation & Recovery](docs/installation.md).
+> **Namespace migration (`v0.4.1` -> `v0.5.0`)**: The repository moved from `EpicBlackWolfZ/microfat` to `nodewright/microfat`. Existing `<= v0.4.1` users should switch taps (`brew uninstall --cask microfat && brew untap EpicBlackWolfZ/tap && brew install --cask nodewright/tap/microfat`) or re-run the latest `scripts/install.sh` once when upgrading to `v0.5.0+`; see [Installation & Recovery](docs/installation.md).
 
 ### Detect, Doctor & Package
 
