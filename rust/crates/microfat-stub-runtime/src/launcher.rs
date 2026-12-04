@@ -3,8 +3,8 @@
 use alloc::vec::Vec;
 
 use microfat_stub_core::format::{
-    parse_and_select_v2_index_with_policy, FormatError, ValidatedIndex, INDEX_MAGIC_V2,
-    MAX_INDEX_SIZE, TRAILER_SIZE,
+    parse_and_select_v2_index_with_policy, FormatError, TrailerInfo, ValidatedIndex,
+    INDEX_MAGIC_V2, MAX_INDEX_SIZE, TRAILER_SIZE,
 };
 use microfat_stub_core::format_v3::{
     parse_and_select_v3_index_with_policy, parse_v3_trailer, V3FormatError, V3ValidatedIndex,
@@ -26,8 +26,8 @@ use crate::extract::{
     check_extraction_budget, format_err_msg, load_verified_dict, v3_format_err_msg, DispatchVariant,
 };
 use crate::io::{
-    argv_bytes, fstat_fd, getenv_bytes, last_errno, open_cstr_readonly, read_range,
-    readlink_proc_self_exe, write_stderr, ByteCow, CacheError, MappedFile,
+    argv_bytes, fstat_fd, getenv_bytes, last_errno, open_cstr_readonly, readlink_proc_self_exe,
+    try_read_range, write_stderr, ByteCow, CacheError, MappedFile, OwnedFd,
 };
 use crate::memfd::{create_sealable_memfd, exec_verified_fd, seal_verified_memfd};
 use crate::privilege::check_unprivileged;
@@ -222,73 +222,108 @@ pub fn as_extraction_source<'a>(
     }
 }
 
-/// Runs the production Rust self-dispatching launcher for `profile`.
-///
-/// # Safety
-/// Caller must pass a valid `argc` and NULL-terminated C `argv` vector from C runtime startup.
-pub unsafe fn run_launcher(
-    profile: StubProfile,
-    argc: libc::c_int,
-    argv: *const *const libc::c_char,
-) -> ! {
-    let phase = check_unprivileged();
-    if !may_access_env_or_cache(phase.privilege_checked, phase.unprivileged_ok) {
-        fatal("privilege verification gate rejected environment/cache access");
+pub struct BootstrappedExecutable {
+    pub diag_mode: DiagMode,
+    pub start_ns: u64,
+    pub exe_fd: OwnedFd,
+    pub file_size: u64,
+    pub mapped: Option<MappedFile>,
+    pub trailer: TrailerInfo,
+}
+
+impl BootstrappedExecutable {
+    pub fn open_self() -> Self {
+        let phase = check_unprivileged();
+        if !may_access_env_or_cache(phase.privilege_checked, phase.unprivileged_ok) {
+            fatal("privilege verification gate rejected environment/cache access");
+        }
+
+        let diag_mode = resolve_diag_mode();
+        let start_ns = if diag_mode != DiagMode::Off {
+            monotonic_ns()
+        } else {
+            0
+        };
+
+        let exe_fd = open_cstr_readonly(c"/proc/self/exe")
+            .unwrap_or_else(|_| fatal("cannot open /proc/self/exe"));
+        Self::from_open_fd(exe_fd, diag_mode, start_ns).unwrap_or_else(|msg| fatal(msg))
     }
 
-    let diag_mode = resolve_diag_mode();
-    let start_ns = if diag_mode != DiagMode::Off {
-        monotonic_ns()
-    } else {
-        0
-    };
+    pub fn from_open_fd(
+        exe_fd: OwnedFd,
+        diag_mode: DiagMode,
+        start_ns: u64,
+    ) -> Result<Self, &'static str> {
+        let st = fstat_fd(exe_fd.as_raw_fd()).ok_or("cannot stat /proc/self/exe")?;
+        if (st.st_mode & libc::S_IFMT) != libc::S_IFREG {
+            return Err("/proc/self/exe is not a regular file");
+        }
+        let Ok(file_size) = u64::try_from(st.st_size) else {
+            return Err("negative executable size");
+        };
+        if file_size < TRAILER_SIZE as u64 {
+            return Err(format_err_msg(FormatError::TooSmall));
+        }
 
-    let exe_fd = open_cstr_readonly(c"/proc/self/exe")
-        .unwrap_or_else(|_| fatal("cannot open /proc/self/exe"));
-    let st = fstat_fd(exe_fd.as_raw_fd()).unwrap_or_else(|| fatal("cannot stat /proc/self/exe"));
-    if (st.st_mode & libc::S_IFMT) != libc::S_IFREG {
-        fatal("/proc/self/exe is not a regular file");
-    }
-    let Ok(file_size) = u64::try_from(st.st_size) else {
-        fatal("negative executable size");
-    };
-    if file_size < TRAILER_SIZE as u64 {
-        fatal(format_err_msg(FormatError::TooSmall));
-    }
+        let mapped = MappedFile::try_map_fd(exe_fd.as_raw_fd(), file_size);
+        let trailer = {
+            let trailer_cow = try_read_range(
+                exe_fd.as_raw_fd(),
+                mapped.as_ref(),
+                file_size - TRAILER_SIZE as u64,
+                TRAILER_SIZE,
+            )
+            .map_err(|_| "cannot read trailer")?;
+            let trailer_arr: &[u8; TRAILER_SIZE] = trailer_cow
+                .as_slice()
+                .try_into()
+                .map_err(|_| "cannot read trailer")?;
+            parse_v3_trailer(file_size, trailer_arr).map_err(v3_format_err_msg)?
+        };
 
-    let mapped = MappedFile::try_map_fd(exe_fd.as_raw_fd(), file_size);
-    let trailer_cow = read_range(
-        exe_fd.as_raw_fd(),
-        mapped.as_ref(),
-        file_size - TRAILER_SIZE as u64,
-        TRAILER_SIZE,
-        "cannot read trailer",
-    );
-    let trailer_arr: &[u8; TRAILER_SIZE] = trailer_cow
-        .as_slice()
-        .try_into()
-        .unwrap_or_else(|_| fatal("cannot read trailer"));
-    let trailer =
-        parse_v3_trailer(file_size, trailer_arr).unwrap_or_else(|e| fatal(v3_format_err_msg(e)));
-
-    let index_cow = read_range(
-        exe_fd.as_raw_fd(),
-        mapped.as_ref(),
-        trailer.index_offset,
-        trailer.index_size,
-        "cannot read index",
-    );
-    let index_slice = index_cow.as_slice();
-    if index_slice.len() != trailer.index_size {
-        fatal(format_err_msg(FormatError::InvalidIndexSize));
-    }
-    if FastSha256::digest(index_slice) != trailer.expected_index_sha256 {
-        fatal(format_err_msg(FormatError::IndexChecksumMismatch));
+        Ok(Self {
+            diag_mode,
+            start_ns,
+            exe_fd,
+            file_size,
+            mapped,
+            trailer,
+        })
     }
 
-    // SAFETY: caller guarantees `argc` and `argv` are valid C runtime arguments.
-    let is_meta_cmd =
-        unsafe { argv_bytes(argc, argv, 1) }.is_some_and(|a| a.starts_with(b"--microfat:"));
+    pub fn try_read_verified_index(&self) -> Result<ByteCow<'_>, &'static str> {
+        let index_cow = try_read_range(
+            self.exe_fd.as_raw_fd(),
+            self.mapped.as_ref(),
+            self.trailer.index_offset,
+            self.trailer.index_size,
+        )
+        .map_err(|_| "cannot read index")?;
+        let index_slice = index_cow.as_slice();
+        if index_slice.len() != self.trailer.index_size {
+            return Err(format_err_msg(FormatError::InvalidIndexSize));
+        }
+        if FastSha256::digest(index_slice) != self.trailer.expected_index_sha256 {
+            return Err(format_err_msg(FormatError::IndexChecksumMismatch));
+        }
+        Ok(index_cow)
+    }
+
+    pub fn read_verified_index(&self) -> ByteCow<'_> {
+        self.try_read_verified_index()
+            .unwrap_or_else(|msg| fatal(msg))
+    }
+}
+
+pub struct HostSelectionEnv {
+    pub host_caps: HostCaps,
+    pub policy: SelectionPolicy,
+    pub policy_applied: Option<&'static str>,
+    pub override_reason: Option<Vec<u8>>,
+}
+
+pub fn detect_host_selection_env() -> HostSelectionEnv {
     let host_caps = detect_host_caps();
     let (policy, policy_applied, override_reason) = resolve_selection_policy_full(
         host_caps,
@@ -299,11 +334,41 @@ pub unsafe fn run_launcher(
         getenv_bytes(b"MICROFAT_AVX512_DOWNCLOCK_PROTECTION\0"),
         is_skylake_x_or_cascade_lake(),
     );
+    HostSelectionEnv {
+        host_caps,
+        policy,
+        policy_applied,
+        override_reason,
+    }
+}
+
+/// Runs the production Rust self-dispatching launcher for `profile`.
+///
+/// # Safety
+/// Caller must pass a valid `argc` and NULL-terminated C `argv` vector from C runtime startup.
+pub unsafe fn run_launcher(
+    profile: StubProfile,
+    argc: libc::c_int,
+    argv: *const *const libc::c_char,
+) -> ! {
+    let boot = BootstrappedExecutable::open_self();
+    let index_cow = boot.read_verified_index();
+    let index_slice = index_cow.as_slice();
+
+    // SAFETY: caller guarantees `argc` and `argv` are valid C runtime arguments.
+    let is_meta_cmd =
+        unsafe { argv_bytes(argc, argv, 1) }.is_some_and(|a| a.starts_with(b"--microfat:"));
+    let HostSelectionEnv {
+        host_caps,
+        policy,
+        policy_applied,
+        override_reason,
+    } = detect_host_selection_env();
 
     let validated = if index_slice.starts_with(INDEX_MAGIC_V3) {
         match parse_and_select_v3_index_with_policy(
             index_slice,
-            trailer.index_offset,
+            boot.trailer.index_offset,
             host_caps.expected_arch_bytes(),
             host_caps,
             &policy,
@@ -318,12 +383,12 @@ pub unsafe fn run_launcher(
             Err(e) => fatal(v3_format_err_msg(e)),
         }
     } else if index_slice.starts_with(INDEX_MAGIC_V2) {
-        if (trailer.index_size as u64) > MAX_INDEX_SIZE {
+        if (boot.trailer.index_size as u64) > MAX_INDEX_SIZE {
             fatal(format_err_msg(FormatError::InvalidIndexSize));
         }
         match parse_and_select_v2_index_with_policy(
             index_slice,
-            trailer.index_offset,
+            boot.trailer.index_offset,
             host_caps.expected_arch_bytes(),
             host_caps,
             &policy,
@@ -350,13 +415,13 @@ pub unsafe fn run_launcher(
         exec_selected_binary(DispatchExecInput {
             argc,
             argv,
-            diag_mode,
-            start_ns,
+            diag_mode: boot.diag_mode,
+            start_ns: boot.start_ns,
             host_caps,
             policy_applied,
             override_reason: override_reason.as_deref(),
-            exe_fd: exe_fd.as_raw_fd(),
-            mapped: mapped.as_ref(),
+            exe_fd: boot.exe_fd.as_raw_fd(),
+            mapped: boot.mapped.as_ref(),
             validated: &validated,
         })
     }
@@ -639,5 +704,145 @@ pub unsafe fn exec_selected_binary(input: DispatchExecInput<'_>) -> ! {
         }
         "memfd_seal" => fatal_after_stage("sealing memfd failed", "", memfd_errno),
         _ => fatal_after_stage("memfd_create failed", "", memfd_errno),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn make_memfd_with_bytes(data: &[u8]) -> OwnedFd {
+        // SAFETY: static NUL-terminated string passed to `libc::memfd_create`.
+        let raw =
+            unsafe { libc::memfd_create(c"microfat-bootstrap-test".as_ptr(), libc::MFD_CLOEXEC) };
+        assert!(raw >= 0);
+        let fd = OwnedFd::from_raw(raw);
+        crate::io::write_all_fd(fd.as_raw_fd(), data).expect("write memfd bytes");
+        fd
+    }
+
+    fn build_trailer(
+        index_offset: u64,
+        index_size: u64,
+        index_sha256: [u8; 32],
+    ) -> [u8; TRAILER_SIZE] {
+        let mut buf = [0u8; TRAILER_SIZE];
+        buf[..8].copy_from_slice(&index_offset.to_le_bytes());
+        buf[8..16].copy_from_slice(&index_size.to_le_bytes());
+        buf[16..48].copy_from_slice(&index_sha256);
+        buf[48..56].copy_from_slice(microfat_stub_core::format::TRAILER_MAGIC);
+        buf
+    }
+
+    #[test]
+    fn bootstrap_accepts_valid_trailer_and_verified_index() {
+        let stub = b"stub-prefix-bytes";
+        let index = b"\x00\xFAM2-test-index";
+        let digest = FastSha256::digest(index);
+        let trailer = build_trailer(stub.len() as u64, index.len() as u64, digest);
+        let mut image = Vec::with_capacity(stub.len() + index.len() + trailer.len());
+        image.extend_from_slice(stub);
+        image.extend_from_slice(index);
+        image.extend_from_slice(&trailer);
+
+        let fd = make_memfd_with_bytes(&image);
+        let boot = BootstrappedExecutable::from_open_fd(fd, DiagMode::Off, 0)
+            .unwrap_or_else(|e| panic!("unexpected bootstrap error: {e}"));
+        assert!(boot.mapped.is_some());
+        assert_eq!(boot.file_size, image.len() as u64);
+        assert_eq!(boot.trailer.index_offset, stub.len() as u64);
+        assert_eq!(boot.trailer.index_size, index.len());
+        assert_eq!(boot.trailer.expected_index_sha256, digest);
+
+        let cow = boot
+            .try_read_verified_index()
+            .unwrap_or_else(|e| panic!("unexpected index verify error: {e}"));
+        assert!(matches!(cow, ByteCow::Borrowed(_)));
+        assert_eq!(cow.as_slice(), index);
+    }
+
+    #[test]
+    fn bootstrap_reads_verified_index_via_pread_fallback() {
+        let stub = b"stub-prefix-bytes";
+        let index = b"\x00\xFAM3-test-index";
+        let digest = FastSha256::digest(index);
+        let trailer = build_trailer(stub.len() as u64, index.len() as u64, digest);
+        let mut image = Vec::with_capacity(stub.len() + index.len() + trailer.len());
+        image.extend_from_slice(stub);
+        image.extend_from_slice(index);
+        image.extend_from_slice(&trailer);
+
+        let fd = make_memfd_with_bytes(&image);
+        let mut boot = BootstrappedExecutable::from_open_fd(fd, DiagMode::Off, 0)
+            .unwrap_or_else(|e| panic!("unexpected bootstrap error: {e}"));
+        boot.mapped = None;
+
+        let cow = boot
+            .try_read_verified_index()
+            .unwrap_or_else(|e| panic!("unexpected index verify error: {e}"));
+        assert!(matches!(cow, ByteCow::Owned(_)));
+        assert_eq!(cow.as_slice(), index);
+    }
+
+    #[test]
+    fn bootstrap_rejects_non_regular_fd() {
+        let mut fds = [-1 as libc::c_int; 2];
+        // SAFETY: `fds` is a valid 2-element stack array for `libc::pipe`.
+        assert_eq!(unsafe { libc::pipe(fds.as_mut_ptr()) }, 0);
+        let read_fd = OwnedFd::from_raw(fds[0]);
+        let _write_fd = OwnedFd::from_raw(fds[1]);
+        let res = BootstrappedExecutable::from_open_fd(read_fd, DiagMode::Off, 0);
+        assert_eq!(res.err(), Some("/proc/self/exe is not a regular file"));
+    }
+
+    #[test]
+    fn bootstrap_rejects_bad_fd() {
+        let res = BootstrappedExecutable::from_open_fd(OwnedFd::from_raw(-1), DiagMode::Off, 0);
+        assert_eq!(res.err(), Some("cannot stat /proc/self/exe"));
+    }
+
+    #[test]
+    fn bootstrap_rejects_too_small_file() {
+        let fd = make_memfd_with_bytes(&[0u8; 16]);
+        let res = BootstrappedExecutable::from_open_fd(fd, DiagMode::Off, 0);
+        assert_eq!(res.err(), Some(format_err_msg(FormatError::TooSmall)));
+    }
+
+    #[test]
+    fn bootstrap_rejects_invalid_trailer_magic() {
+        let fd = make_memfd_with_bytes(&[0u8; 64]);
+        let res = BootstrappedExecutable::from_open_fd(fd, DiagMode::Off, 0);
+        assert_eq!(
+            res.err(),
+            Some(v3_format_err_msg(V3FormatError::InvalidMagic))
+        );
+    }
+
+    #[test]
+    fn bootstrap_rejects_index_checksum_mismatch() {
+        let stub = b"stub";
+        let index = b"\x00\xFAM2-bad-digest";
+        let mut bad_digest = FastSha256::digest(index);
+        bad_digest[0] ^= 0xff;
+        let trailer = build_trailer(stub.len() as u64, index.len() as u64, bad_digest);
+        let mut image = Vec::with_capacity(stub.len() + index.len() + trailer.len());
+        image.extend_from_slice(stub);
+        image.extend_from_slice(index);
+        image.extend_from_slice(&trailer);
+
+        let fd = make_memfd_with_bytes(&image);
+        let boot = BootstrappedExecutable::from_open_fd(fd, DiagMode::Off, 0)
+            .unwrap_or_else(|e| panic!("unexpected bootstrap error: {e}"));
+        assert_eq!(
+            boot.try_read_verified_index().err(),
+            Some(format_err_msg(FormatError::IndexChecksumMismatch))
+        );
+    }
+
+    #[test]
+    fn try_read_range_fails_on_short_pread() {
+        let fd = make_memfd_with_bytes(b"12345678");
+        let res = try_read_range(fd.as_raw_fd(), None, 4, 16);
+        assert!(matches!(res, Err(libc::EIO)));
     }
 }

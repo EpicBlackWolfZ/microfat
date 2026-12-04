@@ -410,6 +410,26 @@ impl ByteCow<'_> {
     }
 }
 
+pub fn try_read_range<'a>(
+    fd: libc::c_int,
+    mapped: Option<&'a MappedFile>,
+    offset: u64,
+    len: usize,
+) -> Result<ByteCow<'a>, i32> {
+    if let Some(m) = mapped {
+        if let Ok(start) = usize::try_from(offset) {
+            if let Some(end) = start.checked_add(len) {
+                if let Some(slice) = m.as_slice().get(start..end) {
+                    return Ok(ByteCow::Borrowed(slice));
+                }
+            }
+        }
+    }
+    let mut buf = vec![0u8; len];
+    pread_exact(fd, &mut buf, offset)?;
+    Ok(ByteCow::Owned(buf))
+}
+
 pub fn read_range<'a>(
     fd: libc::c_int,
     mapped: Option<&'a MappedFile>,
@@ -417,20 +437,7 @@ pub fn read_range<'a>(
     len: usize,
     err_msg: &str,
 ) -> ByteCow<'a> {
-    if let Some(m) = mapped {
-        if let Ok(start) = usize::try_from(offset) {
-            if let Some(end) = start.checked_add(len) {
-                if let Some(slice) = m.as_slice().get(start..end) {
-                    return ByteCow::Borrowed(slice);
-                }
-            }
-        }
-    }
-    let mut buf = vec![0u8; len];
-    if pread_exact(fd, &mut buf, offset).is_err() {
-        fatal(err_msg);
-    }
-    ByteCow::Owned(buf)
+    try_read_range(fd, mapped, offset, len).unwrap_or_else(|_| fatal(err_msg))
 }
 
 pub fn random_bytes_8() -> [u8; 8] {
