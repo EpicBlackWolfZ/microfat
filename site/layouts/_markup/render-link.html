@@ -1,0 +1,156 @@
+{{- $dest := .Destination -}}
+{{- $isExternal := or (strings.HasPrefix $dest "http://") (strings.HasPrefix $dest "https://") -}}
+{{- $isSpecial := or $isExternal (strings.HasPrefix $dest "mailto:") (strings.HasPrefix $dest "tel:") (strings.HasPrefix $dest "data:") (strings.HasPrefix $dest "#") (eq $dest "") -}}
+
+{{- if not $isSpecial -}}
+  {{- $parsedURL := false -}}
+  {{- $url := urls.Parse "" -}}
+  {{- with try (urls.Parse $dest) -}}
+    {{- if not .Err -}}
+      {{- $url = .Value -}}
+      {{- $parsedURL = true -}}
+    {{- end -}}
+  {{- end -}}
+
+  {{- if $parsedURL -}}
+    {{- $fragment := "" -}}
+    {{- with $url.Fragment -}}
+      {{- $fragment = printf "#%s" . -}}
+    {{- end -}}
+    {{- $query := "" -}}
+    {{- with $url.RawQuery -}}
+      {{- $query = printf "?%s" . -}}
+    {{- end -}}
+    {{- $urlPath := $url.Path -}}
+
+    {{- if strings.HasPrefix $urlPath "/" -}}
+      {{- $resolved := false -}}
+      {{- with or (.PageInner.GetPage $urlPath) (.PageInner.Resources.Get $urlPath) (resources.Get $urlPath) -}}
+        {{- $dest = printf "%s%s%s" .RelPermalink $query $fragment -}}
+        {{- $resolved = true -}}
+      {{- end -}}
+      {{- if not $resolved -}}
+        {{- $hasBasePrefix := and (ne site.Home.RelPermalink "/") (hasPrefix $urlPath site.Home.RelPermalink) -}}
+        {{- if not $hasBasePrefix -}}
+          {{- $dest = printf "%s%s%s" (relURL (strings.TrimPrefix "/" $urlPath)) $query $fragment -}}
+        {{- end -}}
+      {{- end -}}
+    {{- else -}}
+      {{- $virtualPath := "" -}}
+      {{- with .PageInner.File -}}
+        {{- $virtualPath = replace .Path "\\" "/" -}}
+      {{- end -}}
+
+      {{- $repoFile := $virtualPath -}}
+      {{- if eq $virtualPath "overview.md" -}}
+        {{- $repoFile = "README.md" -}}
+      {{- else if eq $virtualPath "security.md" -}}
+        {{- $repoFile = "SECURITY.md" -}}
+      {{- else if eq $virtualPath "accessibility.md" -}}
+        {{- $repoFile = "ACCESSIBILITY.md" -}}
+      {{- else if eq $virtualPath "contributing.md" -}}
+        {{- $repoFile = "CONTRIBUTING.md" -}}
+      {{- else if eq $virtualPath "examples/demo.md" -}}
+        {{- $repoFile = "examples/demo/README.md" -}}
+      {{- else if eq $virtualPath "docs/adr/_index.md" -}}
+        {{- $repoFile = "docs/adr/README.md" -}}
+      {{- else if eq $virtualPath "docs/specs/_index.md" -}}
+        {{- $repoFile = "docs/specs/README.md" -}}
+      {{- else if eq $virtualPath "docs/verification/_index.md" -}}
+        {{- $repoFile = "docs/verification/README.md" -}}
+      {{- else if eq $virtualPath "docs/benchmarks/_index.md" -}}
+        {{- $repoFile = "docs/benchmarks/README.md" -}}
+      {{- end -}}
+
+      {{- $repoDir := path.Dir $repoFile -}}
+      {{- $repoTarget := path.Clean (path.Join $repoDir $urlPath) -}}
+      {{- $repoTarget = strings.TrimPrefix "./" $repoTarget -}}
+      {{- $hadTrailingSlash := strings.HasSuffix $urlPath "/" -}}
+
+      {{- $resolved := false -}}
+      {{- if eq $repoTarget "README.md" -}}
+        {{- with .PageInner.GetPage "/overview" -}}
+          {{- $dest = printf "%s%s%s" .RelPermalink $query $fragment -}}
+          {{- $resolved = true -}}
+        {{- end -}}
+      {{- else if eq $repoTarget "SECURITY.md" -}}
+        {{- with .PageInner.GetPage "/security" -}}
+          {{- $dest = printf "%s%s%s" .RelPermalink $query $fragment -}}
+          {{- $resolved = true -}}
+        {{- end -}}
+      {{- else if eq $repoTarget "ACCESSIBILITY.md" -}}
+        {{- with .PageInner.GetPage "/accessibility" -}}
+          {{- $dest = printf "%s%s%s" .RelPermalink $query $fragment -}}
+          {{- $resolved = true -}}
+        {{- end -}}
+      {{- else if eq $repoTarget "CONTRIBUTING.md" -}}
+        {{- with .PageInner.GetPage "/contributing" -}}
+          {{- $dest = printf "%s%s%s" .RelPermalink $query $fragment -}}
+          {{- $resolved = true -}}
+        {{- end -}}
+      {{- else if eq $repoTarget "examples/demo/README.md" -}}
+        {{- with .PageInner.GetPage "/examples/demo" -}}
+          {{- $dest = printf "%s%s%s" .RelPermalink $query $fragment -}}
+          {{- $resolved = true -}}
+        {{- end -}}
+      {{- else if eq $repoTarget "docs/adr/README.md" -}}
+        {{- with .PageInner.GetPage "/docs/adr" -}}
+          {{- $dest = printf "%s%s%s" .RelPermalink $query $fragment -}}
+          {{- $resolved = true -}}
+        {{- end -}}
+      {{- else if eq $repoTarget "docs/specs/README.md" -}}
+        {{- with .PageInner.GetPage "/docs/specs" -}}
+          {{- $dest = printf "%s%s%s" .RelPermalink $query $fragment -}}
+          {{- $resolved = true -}}
+        {{- end -}}
+      {{- else if eq $repoTarget "docs/verification/README.md" -}}
+        {{- with .PageInner.GetPage "/docs/verification" -}}
+          {{- $dest = printf "%s%s%s" .RelPermalink $query $fragment -}}
+          {{- $resolved = true -}}
+        {{- end -}}
+      {{- else if eq $repoTarget "docs/benchmarks/README.md" -}}
+        {{- with .PageInner.GetPage "/docs/benchmarks" -}}
+          {{- $dest = printf "%s%s%s" .RelPermalink $query $fragment -}}
+          {{- $resolved = true -}}
+        {{- end -}}
+      {{- else if eq $repoTarget "docs" -}}
+        {{- with .PageInner.GetPage "/docs" -}}
+          {{- $dest = printf "%s%s%s" .RelPermalink $query $fragment -}}
+          {{- $resolved = true -}}
+        {{- end -}}
+      {{- else if and (hasPrefix $repoTarget "docs/") (strings.HasSuffix (lower $repoTarget) ".md") -}}
+        {{- with .PageInner.GetPage (printf "/%s" $repoTarget) -}}
+          {{- $dest = printf "%s%s%s" .RelPermalink $query $fragment -}}
+          {{- $resolved = true -}}
+        {{- end -}}
+      {{- else if hasPrefix $repoTarget "docs/benchmarks/v050-paired-47335809560/" -}}
+        {{- $staticSubpath := printf "data/benchmarks/%s" (strings.TrimPrefix "docs/benchmarks/" $repoTarget) -}}
+        {{- $dest = printf "%s%s%s" (relURL $staticSubpath) $query $fragment -}}
+        {{- $resolved = true -}}
+      {{- else -}}
+        {{- $pagePath := path.Clean (path.Join .PageInner.File.Dir $urlPath) -}}
+        {{- with .PageInner.GetPage $pagePath -}}
+          {{- $dest = printf "%s%s%s" .RelPermalink $query $fragment -}}
+          {{- $resolved = true -}}
+        {{- end -}}
+      {{- end -}}
+
+      {{- if not $resolved -}}
+        {{- $ghBase := "https://github.com/nodewright/microfat" -}}
+        {{- if or (eq $repoTarget ".") (eq $repoTarget "") -}}
+          {{- $dest = printf "%s%s%s" $ghBase $query $fragment -}}
+        {{- else if $hadTrailingSlash -}}
+          {{- $dest = printf "%s/tree/main/%s%s%s" $ghBase $repoTarget $query $fragment -}}
+        {{- else -}}
+          {{- $dest = printf "%s/blob/main/%s%s%s" $ghBase $repoTarget $query $fragment -}}
+        {{- end -}}
+        {{- $isExternal = true -}}
+      {{- end -}}
+    {{- end -}}
+  {{- end -}}
+{{- end -}}
+<a
+  href="{{ $dest | safeURL }}"
+  {{- with .Title }} title="{{ . }}"{{ end -}}
+  {{- if $isExternal }} target="_blank" rel="noopener"{{ end -}}
+>{{ .Text | safeHTML }}</a>

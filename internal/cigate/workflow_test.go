@@ -58,6 +58,12 @@ const (
 type pullRequestTrigger struct {
 	Branches []string `yaml:"branches"`
 	Types    []string `yaml:"types"`
+	Paths    []string `yaml:"paths"`
+}
+
+type pushTrigger struct {
+	Branches []string `yaml:"branches"`
+	Paths    []string `yaml:"paths"`
 }
 
 func decodePullRequestTrigger(t *testing.T, w workflow) pullRequestTrigger {
@@ -65,6 +71,15 @@ func decodePullRequestTrigger(t *testing.T, w workflow) pullRequestTrigger {
 	node, ok := w.On[eventPullRequest]
 	require.True(t, ok, "expected pull_request trigger")
 	var trigger pullRequestTrigger
+	require.NoError(t, node.Decode(&trigger))
+	return trigger
+}
+
+func decodePushTrigger(t *testing.T, w workflow) pushTrigger {
+	t.Helper()
+	node, ok := w.On[eventPush]
+	require.True(t, ok, "expected push trigger")
+	var trigger pushTrigger
 	require.NoError(t, node.Decode(&trigger))
 	return trigger
 }
@@ -86,9 +101,13 @@ type workflowJob struct {
 	If          string            `yaml:"if"`
 	Uses        string            `yaml:"uses"`
 	Timeout     int               `yaml:"timeout-minutes"`
-	Env         map[string]string `yaml:"env"`
-	Steps       []workflowStep    `yaml:"steps"`
-	Strategy    struct {
+	Environment struct {
+		Name string `yaml:"name"`
+		URL  string `yaml:"url"`
+	} `yaml:"environment"`
+	Env      map[string]string `yaml:"env"`
+	Steps    []workflowStep    `yaml:"steps"`
+	Strategy struct {
 		FailFast *bool `yaml:"fail-fast"`
 		Matrix   struct {
 			Include []map[string]string `yaml:"include"`
@@ -193,8 +212,8 @@ func TestOnlySharedCIAndTitleWorkflowHandlePullRequests(t *testing.T) {
 			t.Parallel()
 			w := readWorkflow(t, base)
 			_, pr := w.On[eventPullRequest]
-			wantPR := base == "ci.yml" || base == "pr-title.yml"
-			assert.Equal(t, wantPR, pr, "only shared CI and standalone PR title validation may handle pull_request")
+			wantPR := base == "ci.yml" || base == "pr-title.yml" || base == "docs-pages.yml"
+			assert.Equal(t, wantPR, pr, "only shared CI, docs-pages, and standalone PR title validation may handle pull_request")
 			assert.NotContains(t, w.On, "pull_request_target", "untrusted PR code must not receive privileged target events")
 		})
 	}
@@ -204,6 +223,19 @@ func TestOnlySharedCIAndTitleWorkflowHandlePullRequests(t *testing.T) {
 	assert.Equal(t, expectedBranches, ciPR.Branches)
 	assert.ElementsMatch(t, []string{"opened", "synchronize", "reopened"}, ciPR.Types)
 	assert.NotContains(t, ciPR.Types, "edited", "PR metadata edits must not restart full CI")
+
+	pages := readWorkflow(t, "docs-pages.yml")
+	pagesPR := decodePullRequestTrigger(t, pages)
+	assert.Equal(t, expectedBranches, pagesPR.Branches)
+	assert.ElementsMatch(t, []string{"opened", "synchronize", "reopened"}, pagesPR.Types)
+	assert.Contains(t, pagesPR.Paths, "examples/demo/README.md")
+	assert.Contains(t, pagesPR.Paths, "go.mod")
+	pagesPush := decodePushTrigger(t, pages)
+	assert.Equal(t, []string{"main"}, pagesPush.Branches)
+	assert.Contains(t, pagesPush.Paths, "examples/demo/README.md")
+	assert.Contains(t, pagesPush.Paths, "go.mod")
+	assert.Contains(t, pages.On, eventWorkflowDispatch)
+	assert.NotContains(t, pages.On, "pull_request_target")
 
 	title := readWorkflow(t, "pr-title.yml")
 	assert.Len(t, title.On, 1, "pr-title.yml must only trigger on pull_request")
@@ -255,7 +287,7 @@ func TestReusableStagesCannotSilentlySkip(t *testing.T) {
 func TestCIExecutionBoundaries(t *testing.T) {
 	t.Parallel()
 	pin := regexp.MustCompile(`^[^@]+@[0-9a-f]{40}$`)
-	for _, name := range []string{"ci.yml", "pr-title.yml", "benchmark-smoke.yml", "benchmark-kernel.yml",
+	for _, name := range []string{"ci.yml", "pr-title.yml", "docs-pages.yml", "benchmark-smoke.yml", "benchmark-kernel.yml",
 		"codeql.yml", "scorecard.yml"} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
@@ -436,4 +468,58 @@ func TestCodeQLCoversActionsGoAndRust(t *testing.T) {
 	require.NotEqual(t, -1, initIdx, "codeql.yml must invoke codeql-action/init")
 	assert.Less(t, rustSetupIdx, initIdx)
 	assert.Less(t, toolchainSelectIdx, initIdx)
+}
+
+func TestDocsPagesWorkflowContract(t *testing.T) {
+	t.Parallel()
+	const (
+		pagesGateCondition = "github.event_name != 'pull_request'"
+		deployPagesPin     = "actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346"
+		buildJobName       = "build"
+	)
+
+	w := readWorkflow(t, "docs-pages.yml")
+	assert.Equal(t, map[string]string{permissionContents: permissionRead}, w.Permissions)
+
+	build, ok := w.Jobs[buildJobName]
+	require.True(t, ok, "docs-pages.yml must define build job")
+	assert.Positive(t, build.Timeout)
+	assert.Equal(t, map[string]string{permissionContents: permissionRead}, build.Permissions)
+
+	var foundBuildRun, foundConfigure, foundUpload bool
+	for _, step := range build.Steps {
+		if strings.Contains(step.Run, "task docs-build") {
+			foundBuildRun = true
+		}
+		if strings.HasPrefix(step.Uses, "actions/configure-pages@") {
+			foundConfigure = true
+			assert.Equal(t, pagesGateCondition, step.If)
+		}
+		if strings.HasPrefix(step.Uses, "actions/upload-pages-artifact@") {
+			foundUpload = true
+			assert.Equal(t, pagesGateCondition, step.If)
+		}
+	}
+	assert.True(t, foundBuildRun, "docs-pages.yml build job must run task docs-build")
+	assert.True(t, foundConfigure, "docs-pages.yml build job must invoke actions/configure-pages")
+	assert.True(t, foundUpload, "docs-pages.yml build job must invoke actions/upload-pages-artifact")
+
+	deploy, ok := w.Jobs["deploy"]
+	require.True(t, ok, "docs-pages.yml must define deploy job")
+	assert.Positive(t, deploy.Timeout)
+	assert.Equal(t, []string{buildJobName}, needs(t, deploy))
+	assert.Equal(t, "github.event_name == 'push' || github.event_name == 'workflow_dispatch'", deploy.If)
+	assert.Equal(t, map[string]string{
+		"pages":    permissionWrite,
+		"id-token": permissionWrite,
+	}, deploy.Permissions)
+	assert.Equal(t, "github-pages", deploy.Environment.Name)
+
+	var foundDeploy bool
+	for _, step := range deploy.Steps {
+		if step.Uses == deployPagesPin {
+			foundDeploy = true
+		}
+	}
+	assert.True(t, foundDeploy, "docs-pages.yml deploy job must invoke %s", deployPagesPin)
 }
