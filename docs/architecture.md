@@ -10,28 +10,24 @@ This document provides a technical specification of the **Microfat** binary form
 
 ## 1. Binary Layout Specification
 
-A Microfat fat executable is a composite single-file binary composed of sequential regions:
+A Microfat fat executable is a composite single-file binary starting with the executable ELF launcher stub at offset `0` and terminating with a fixed 56-byte EOF trailer (`MagicString = "\x00\xFA\x7FMICRO"`). Format v2 (default) stores contiguous compressed variants; opt-in Format v3 (`--format-version 3`) stores a content-addressed block pool with shared variant extents:
 
-```
-+-------------------------------------------------------------------+
-| Region 1: Universal Launcher Stub Binary (ELF x86_64 or aarch64)  |
-+-------------------------------------------------------------------+
-| Region 2 (Optional): Shared Inter-Variant Dictionary (Zstd)       |
-+-------------------------------------------------------------------+
-| Region 3: Compressed Variant Payloads                             |
-|   - Variant 1 (e.g., GOAMD64=v1 / GOARM64=v8.0)                   |
-|   - Variant 2 (e.g., GOAMD64=v2 / GOARM64=v8.2)                   |
-|   - Variant 3 (e.g., GOAMD64=v3 / GOARM64=v9.0)                   |
-|   - Variant 4 (e.g., GOAMD64=v4 / GOARM64=v9.2)                   |
-+-------------------------------------------------------------------+
-| Region 4: Metadata Index Table (Format v2 or Format v3 Binary)      |
-+-------------------------------------------------------------------+
-| Region 5: Fixed 56-Byte Trailer & Payload Integrity (at EOF)      |
-|   - 8 Bytes uint64 LE : Index Offset                              |
-|   - 8 Bytes uint64 LE : Index Size                                |
-|   - 32 Bytes Raw      : Index SHA-256 Checksum                    |
-|   - 8 Bytes Magic     : "\x00\xFA\x7FMICRO"                       |
-+-------------------------------------------------------------------+
+```mermaid
+flowchart TB
+    subgraph F2["Format v2 Container (Default, IndexMagicV2 = 0x00 FA M2)"]
+        direction TB
+        F2_S["1. Launcher Stub ELF (x86_64 or aarch64)"] --> F2_D["2. Optional Zstd Dict (112 KiB)"]
+        F2_D --> F2_P["3. Contiguous Compressed Variants (v1, v2, v3, ...)"]
+        F2_P --> F2_I["4. Compact Binary v2 Index Table"]
+        F2_I --> F2_T["5. Fixed 56-Byte EOF Trailer (IndexOffset, IndexSize, IndexSHA256, 0x00 FA 7F MICRO)"]
+    end
+    subgraph F3["Format v3 Container (Opt-In, IndexMagicV3 = 0x00 FA M3)"]
+        direction TB
+        F3_S["1. Launcher Stub ELF (x86_64 or aarch64)"] --> F3_D["2. Optional Stratified Block Dict (up to 1 MiB)"]
+        F3_D --> F3_P["3. Content-Addressed Block Pool 0..N-1 (per-block none/zstd/lz4 + optional ISA filter)"]
+        F3_P --> F3_I["4. Canonical Binary v3 Index (Variant Extents + OrigSHA256)"]
+        F3_I --> F3_T["5. Fixed 56-Byte EOF Trailer (IndexOffset, IndexSize, IndexSHA256, 0x00 FA 7F MICRO)"]
+    end
 ```
 
 ---
@@ -139,17 +135,16 @@ that cannot execute uses this pipeline. It preserves process identity and signal
 
 ```mermaid
 sequenceDiagram
-    participant OS as Linux Kernel
-    participant Stub as Rust Launcher Stub (PID 100)
-    participant RAM as Anonymous RAM (memfd)
-    participant App as Selected Variant (PID 100)
+    participant OS as "Linux Kernel"
+    participant Stub as "Rust Launcher Stub (PID 100)"
+    participant RAM as "Anonymous RAM (memfd)"
+    participant App as "Selected Variant (PID 100)"
 
-    OS->>Stub: execve(./myapp)
-    Stub->>Stub: Read Trailer & Zero-Alloc Decode Index Table (< 800ns)
-    Stub->>Stub: Detect Host CPUID / AT_HWCAP (< 100ns)
-    Stub->>Stub: Probe Cgroups (Auto GOMEMLIMIT, GOMAXPROCS)
+    OS->>Stub: execve("./myapp")
+    Stub->>Stub: Read 56B trailer & verify index SHA-256
+    Stub->>Stub: Detect Host CPUID / AT_HWCAP & cgroup limits
     OS-->>Stub: memfd_create("microfat_payload", MFD_EXEC | MFD_CLOEXEC | MFD_ALLOW_SEALING) -> fd=3
-    Stub->>RAM: Stream and verify selected payload into fd=3
+    Stub->>RAM: Stream, decode & verify selected payload SHA-256 into fd=3
     Stub->>OS: fcntl(fd=3, F_ADD_SEALS, F_SEAL_WRITE | F_SEAL_SHRINK | F_SEAL_GROW | F_SEAL_SEAL)
     OS-->>Stub: 0 (sealed read-only and immutable)
     Stub->>OS: execve("/proc/self/fd/3", argv, envp)
@@ -177,6 +172,33 @@ Microfat enforces kernel-level memory descriptor sealing to protect decompressed
 ## 7. Cache-First Auto Dispatch & Descriptor-Bound Execution
 
 Unset `MICROFAT_EXEC_MODE` and explicit `auto` use the same policy in full and minimal launchers:
+
+```mermaid
+flowchart TD
+    Entry["Stub Entry"] --> Priv{"Privilege Gate<br/>uid==euid, gid==egid<br/>AT_SECURE==0, no caps"}
+    Priv -- "Fail" --> FailPriv["Fail Closed"]
+    Priv -- "Pass" --> Mode{"MICROFAT_EXEC_MODE"}
+
+    Mode -- "memfd" --> MemfdCreate["memfd_create MFD_EXEC | MFD_CLOEXEC | MFD_ALLOW_SEALING<br/>(retry without MFD_EXEC on EINVAL only)"]
+    Mode -- "cache" --> CacheMat["Atomic .exec-*.tmp Materialize, Verify & Install"]
+    CacheMat --> CacheExec["Open O_RDONLY | O_NOFOLLOW | O_NONBLOCK -> execve /proc/self/fd/fd"]
+
+    Mode -- "auto (default)" --> DirCheck["Read-Only Dir Lookup<br/>O_DIRECTORY | O_NOFOLLOW, ST_NOEXEC clear"]
+    DirCheck -- "Dir absent or noexec" --> MemfdCreate
+    DirCheck -- "Dir valid" --> OpenEntry["Open Entry O_RDONLY | O_NOFOLLOW | O_NONBLOCK<br/>+ CacheEntryCheck (size, uid, mode, SHA-256)"]
+    OpenEntry -- "Unsafe (symlink/FIFO/foreign uid/unsafe mode/uninspectable)" --> FailUnsafe["Reject Dispatch (No Repair)"]
+    OpenEntry -- "Valid Warm Hit" --> WarmExec["execve /proc/self/fd/fd"]
+    WarmExec -- "Exec fails" --> MemfdRetry["Single Sealed memfd Retry<br/>(no cache rewrite)"]
+    MemfdRetry -- "Fail" --> FailBoth["Report Cache then memfd Errors"]
+    OpenEntry -- "Absent or Corrupt Safe Entry" --> MemfdCreate
+
+    MemfdCreate --> DecodeVerify["Decode & Verify Payload / Block SHA-256"]
+    DecodeVerify -- "Corruption / Budget Error" --> FailExtract["Terminal Error (Cache Untouched)"]
+    DecodeVerify -- "OK" --> Seal["fcntl F_ADD_SEALS<br/>F_SEAL_WRITE | SHRINK | GROW | SEAL"]
+    Seal -- "OK" --> MemfdExec["execve /proc/self/fd/fd"]
+    Seal -- "Cold auto memfd denied" --> CacheMat
+    MemfdExec -- "Cold auto exec denied" --> CacheMat
+```
 
 | Existing cache result | Next action | Filesystem effects |
 | :--- | :--- | :--- |
@@ -265,6 +287,37 @@ v8/v9 branches do not form a numeric compatibility ladder. The
 the simpler selector after the test-only mask candidate missed its fixed gates.
 AMD64 architecture aliases `amd64`, `x86_64` and `x86-64` share compatibility and
 safe AVX-512 policy behavior; forced levels retain their explicit precedence.
+
+```mermaid
+flowchart LR
+    subgraph AMD64["AMD64 Linear Chain (CPUID / XGETBV)"]
+        direction LR
+        X1["v1 (x86-64 baseline)"] --> X2["v2 (LAHF/SAHF, CX16, POPCNT, SSE3..4.2)"]
+        X2 --> X3["v3 (AVX, AVX2, BMI1/2, FMA, OSXSAVE, F16C, LZCNT, MOVBE)"]
+        X3 --> X4["v4 (AVX-512F/BW/CD/DQ/VL)"]
+        X4 -. "safe_avx512 / no_downclock cap<br/>(Skylake-X / Cascade Lake)" .-> X3
+    end
+
+    subgraph ARM64["ARM64 Non-Linear ISA DAG (AT_HWCAP / auxv)"]
+        direction LR
+        A80["v8.0"] --> A81["v8.1"] --> A82["v8.2"] --> A83["v8.3"] --> A84["v8.4"] --> A85["v8.5"]
+        A85 --> A86["v8.6 (i8mm, bf16)"]
+        A86 --> A87["v8.7 (wfxt)"]
+        A87 --> A88["v8.8 (mops, nmi, hbc)<br/>native auto-select unavailable: nmi"]
+        A88 --> A89["v8.9 (gcs, the)<br/>native auto-select unavailable: nmi, the"]
+        A85 --> A90["v9.0 (sve)"]
+        A90 --> A91["v9.1 (Prereqs: v9.0 + v8.6)"]
+        A86 --> A91
+        A91 --> A92["v9.2 (sve2)"] --> A93["v9.3 (sme)"] --> A94["v9.4"] --> A95["v9.5 (sme2)"]
+    end
+
+    subgraph POL["Policy Precedence (SPEC-0002 REQ-0002-04)"]
+        direction LR
+        P1["1. MICROFAT_FORCE_LEVEL"] --> P2["2. min(MICROFAT_MAX_LEVEL, AVX-512 cap)"]
+        P2 --> P3["3. Exclude MICROFAT_DISABLE_VARIANTS"]
+        P3 --> P4["4. Highest compatible remaining variant"]
+    end
+```
 
 Microfat provides an ARM64 compatibility model based on the Arm Architecture Reference Manual (ARM DDI 0487) ISA specifications and aligned with the Go compiler `GOARM64` level hierarchy (`v8.0` through `v9.5`):
 

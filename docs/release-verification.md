@@ -82,6 +82,16 @@ The accepted Cosign signing identity authenticates `checksums.txt`, and each ver
 signed SHA-256 digest. Cosign verification by itself proves publisher-workflow origin and artifact integrity;
 independent CI and release gates enforce the remaining supply-chain properties:
 
+```mermaid
+flowchart LR
+    Tag["Tag v* Push"] --> Gate["Pre-Release Gate<br/>Go/Rust lint, Gobra/Z3/Lean/Kani/Verus,<br/>lint-docs, lint-licenses"]
+    Gate --> Repro["Reproducible Build<br/>Concurrent vs Serialized GoReleaser<br/>+ Static Musl Rust Stubs"]
+    Repro --> Draft["Draft GitHub Release (draft=true)<br/>12 artifacts + checksums.txt + .sig<br/>+ slsa-provenance.sigstore.json + openvex.json"]
+    Draft --> Qual["Native Draft Qualification<br/>amd64 + arm64 + benchmarks.yml"]
+    Qual --> Fin["release-finalize.yml<br/>Verify cohort, attach evidence,<br/>flip release immutable"]
+    Fin --> Post["Post-Publication Gates<br/>advisory-scan.yml, release-audit.yml,<br/>release-public-acceptance.yml, homebrew-tap PR"]
+```
+
 - **SLSA v1.0 Build L2 Provenance (`v0.5.0+`)**: Enforced by [`release.yml`](../.github/workflows/release.yml)
   (`actions/attest` emitting `slsa-provenance.sigstore.json` verified via `release-audit verify-slsa`), required
   before publication in [`finalize.go`](../internal/releaseworkflow/finalize.go), and checked in
@@ -120,6 +130,20 @@ on the GitHub Release, validated by [`ValidateSLSABundle`](../internal/releaseau
   builder repository.
 
 Online verification with `gh`:
+
+```mermaid
+sequenceDiagram
+    participant Verifier as "Operator or Audit Gate"
+    participant GH as "GitHub Release & Attestations"
+    participant Sigstore as "Sigstore Rekor & Fulcio OIDC"
+
+    Verifier->>GH: Fetch archive, checksums.txt, checksums.txt.sig & slsa-provenance.sigstore.json
+    Verifier->>Sigstore: cosign verify-blob checksums.txt (OIDC issuer + release.yml tag identity)
+    Sigstore-->>Verifier: Checksum manifest authenticity confirmed
+    Verifier->>Verifier: Verify archive SHA-256 against signed checksums.txt
+    Verifier->>Sigstore: gh attestation verify --deny-self-hosted-runners --signer-workflow release.yml
+    Sigstore-->>Verifier: SLSA v1.0 Build L2 provenance & source digest verified
+```
 
 ```bash
 gh attestation verify microfat_<VERSION>_linux_<ARCH>.tar.gz \

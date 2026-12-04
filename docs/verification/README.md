@@ -2,6 +2,51 @@
 
 This ledger tracks every formal verification obligation across `microfat` as mandated by [ADR-0012](../adr/ADR-0012-engineering-governance-and-docs-as-code.md). Every entry links a named `LAW-*` invariant to its production or model source, pinned verifier in [`.config/tool-versions.env`](../../.config/tool-versions.env), reproducible Task target, CI/release gate step, trusted assumptions, and regression sensitivity test.
 
+## Formal Assurance Architecture
+
+```mermaid
+flowchart TB
+    subgraph L1["1. Mathematical & Bit-Vector Models"]
+        direction LR
+        Lean["Lean 4 (zero sorryAx)<br/>FormatV2, Microarch, CgroupMath,<br/>ElfFilter, DispatchState, InstallTx, FormatV3"]
+        Z3["Z3 QF_BV<br/>format_v2_bounds, cgroup_memory,<br/>microarch_dag, lz4_zstd_bounds, format_v3_bounds"]
+    end
+
+    subgraph L2["2. Cross-Language Golden Conformance"]
+        direction LR
+        Gen["Conformance.lean -> formal/conformance/vectors.json"]
+        CAVP["NIST CAVP sha256_cavp.json"]
+    end
+
+    subgraph L3["3. Direct Production Code Verifiers"]
+        direction LR
+        GoCode["Go Packages<br/>internal/{cgroup,format,pack,cache,<br/>install,microarch,lifecycle}"]
+        Gobra["Gobra v26.09<br/>(cgroup, format v2/v3, pack,<br/>cache, install, microarch, lifecycle)"]
+        Gobra --> GoCode
+
+        RustCore["Rust #![forbid(unsafe_code)]<br/>microfat-stub-core"]
+        Verus["Verus (21 verified, mutant checks)"] --> RustCore
+        Kani["Kani (2^21 AMD64, 2^24 ARM64, protocols)"] --> RustCore
+        MiriCov["Miri (UB) + cargo-llvm-cov (>= 95%)"] --> RustCore
+    end
+
+    subgraph L4["4. FFI TCB Boundary & Runtime / Chaos Gates"]
+        direction LR
+        FFI["unsafe isolated to microfat-stub-{runtime,minimal,full}<br/>deny(unsafe_op_in_unsafe_fn, undocumented_unsafe_blocks)"]
+        Gates["cargo-fuzz + task chaos + task test-rust-stub-e2e<br/>+ task qualify-{runtime,mounts,qemu}"]
+        FFI --> Gates
+    end
+
+    Lean --> Gen
+    Gen --> GoCode
+    Gen --> RustCore
+    CAVP --> RustCore
+    Z3 --> GoCode
+    Z3 --> RustCore
+    GoCode --> Gates
+    RustCore --> FFI
+```
+
 ## Verified Properties & Invariants (CI & Release Enforced)
 
 | Law ID | Target Source & Symbol | Verifier & Pin | Task Target | CI & Release Gate | Assumptions, Scope & Mutant Check |
