@@ -338,6 +338,33 @@ func TestRustStubFullTrimOptimizeAndLifecycleSafety(t *testing.T) {
 		require.Contains(t, existErr, "destination already exists")
 	})
 
+	t.Run("EmptySourceDateEpochFailsClosed", func(t *testing.T) {
+		t.Parallel()
+		fatV2 := packRustStubGolden(t, fullStub, t.TempDir(), "full-epoch-v2.fat", true, "")
+		fatV3 := packRustStubGoldenV3(t, fullStub, t.TempDir(), "full-epoch-v3.fat", true, "")
+		for _, tc := range []struct {
+			name    string
+			fatPath string
+		}{
+			{name: "FormatV2", fatPath: fatV2},
+			{name: "FormatV3", fatPath: fatV3},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				t.Parallel()
+				outPath := filepath.Join(t.TempDir(), "should-not-exist.fat")
+				env := stubInfoProcessEnvironment(t.TempDir(), rustFullEnvEpoch+"=")
+				_, trimErr, trimCode, execErr := executeFatBinary(
+					t, tc.fatPath, env, rustFullFlagTrimTo+"="+outPath,
+				)
+				require.Error(t, execErr)
+				require.NotEqual(t, defaultExitCode, trimCode)
+				require.Contains(t, trimErr, rustFullEnvEpoch)
+				_, statErr := os.Stat(outPath)
+				require.True(t, os.IsNotExist(statErr), "failed trim must not create %s", outPath)
+			})
+		}
+	})
+
 	t.Run("InPlaceTrimAndOptimizeAndHardlinkGuards", func(t *testing.T) {
 		t.Parallel()
 		workDir := t.TempDir()

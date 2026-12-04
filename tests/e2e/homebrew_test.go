@@ -19,6 +19,7 @@ import (
 	"time"
 
 	"github.com/nodewright/microfat/internal/homebrew"
+	"github.com/nodewright/microfat/internal/releaseaudit"
 	"github.com/nodewright/microfat/internal/releasecheck"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -208,7 +209,7 @@ func (b brewFixture) verifyPlatforms() {
 		if value.SHA256 == "" {
 			value.SHA256 = result.SHA256
 		}
-		require.Equal(b.t, "https://github.com/nodewright/microfat/releases/download/v0.3.0/"+
+		require.Equal(b.t, "https://github.com/"+releaseaudit.RepositoryForVersion("0.3.0")+"/releases/download/v0.3.0/"+
 			"microfat_0.3.0_linux_"+arch+".tar.gz", value.URL)
 		digest := strings.Repeat("a", 64)
 		if arch == "arm64" {

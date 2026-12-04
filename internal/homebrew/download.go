@@ -17,6 +17,15 @@ import (
 
 const apiBase = "https://api.github.com/repos/" + Repository
 const assetBase = "https://github.com/" + Repository + "/releases/download/"
+
+func apiBaseForRepo(repo string) string {
+	return "https://api.github.com/repos/" + repo
+}
+
+func assetBaseForRepo(repo string) string {
+	return "https://github.com/" + repo + "/releases/download/"
+}
+
 const metadataLimit int64 = 1 << 20
 const assetLimit int64 = 256 << 20
 const downloadTimeout = 2 * time.Minute

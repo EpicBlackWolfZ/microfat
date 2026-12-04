@@ -14,7 +14,9 @@ use microfat_stub_runtime::cache::{
 };
 use microfat_stub_runtime::extract::DispatchVariant;
 use microfat_stub_runtime::io::{getenv_bytes, write_stdout, ByteCow, MappedFile};
-use microfat_stub_runtime::launcher::{as_extraction_source, prepare_extraction, SelectedIndex};
+use microfat_stub_runtime::launcher::{
+    as_extraction_source, try_prepare_extraction, SelectedIndex,
+};
 use microfat_stub_runtime::telemetry::{
     errno_description, monotonic_ns, push_json_escaped, realtime_ns,
 };
@@ -382,7 +384,10 @@ pub fn run_prewarm(
             }
             VariantRef::V3(parsed, v) => SelectedIndex::V3(parsed.into_validated(*v)),
         };
-        let (budget, dict_cow) = prepare_extraction(&selected_idx, None, src_fd, mapped, false);
+        let (budget, dict_cow) = try_prepare_extraction(&selected_idx, None, src_fd, mapped, false)
+            .map_err(|msg| {
+                crate::join_strs(&["prewarming variant ", &crate::lossy(s.level), ": ", msg])
+            })?;
         let source = as_extraction_source(
             &selected_idx,
             &budget,
