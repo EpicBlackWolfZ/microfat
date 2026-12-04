@@ -13,8 +13,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/EpicBlackWolfZ/microfat/benchmarks/load"
-	"github.com/EpicBlackWolfZ/microfat/internal/format"
+	"github.com/nodewright/microfat/benchmarks/load"
+	"github.com/nodewright/microfat/internal/format"
 	"github.com/stretchr/testify/require"
 )
 

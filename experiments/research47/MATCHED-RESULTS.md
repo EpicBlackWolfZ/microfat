@@ -94,4 +94,4 @@ audit and cost outcomes. The size report replaces machine-specific path prefixes
 inputs, worker, protocol and raw results. To inspect the per-attempt costs and exactness, decompress
 `cost-diagnostic.json.gz` and `independent-audit.json.gz` with `gzip -dc`.
 
-[issue]: https://github.com/EpicBlackWolfZ/microfat/issues/410
+[issue]: https://github.com/nodewright/microfat/issues/410

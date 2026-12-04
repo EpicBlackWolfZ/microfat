@@ -11,8 +11,8 @@ import (
 
 	"golang.org/x/sys/unix"
 
-	"github.com/EpicBlackWolfZ/microfat/benchmarks/schema"
-	"github.com/EpicBlackWolfZ/microfat/internal/microarch"
+	"github.com/nodewright/microfat/benchmarks/schema"
+	"github.com/nodewright/microfat/internal/microarch"
 )
 
 const (

@@ -1,4 +1,4 @@
-module github.com/EpicBlackWolfZ/microfat
+module github.com/nodewright/microfat
 
 go 1.27.4
 

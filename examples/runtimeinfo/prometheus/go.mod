@@ -1,9 +1,9 @@
-module github.com/EpicBlackWolfZ/microfat/examples/runtimeinfo/prometheus
+module github.com/nodewright/microfat/examples/runtimeinfo/prometheus
 
 go 1.27.4
 
 require (
-	github.com/EpicBlackWolfZ/microfat v0.0.0
+	github.com/nodewright/microfat v0.0.0
 	github.com/prometheus/client_golang v1.25.0
 	github.com/stretchr/testify v1.12.1
 )
@@ -21,4 +21,4 @@ require (
 	google.golang.org/protobuf v1.36.12 // indirect
 )
 
-replace github.com/EpicBlackWolfZ/microfat => ../../..
+replace github.com/nodewright/microfat => ../../..

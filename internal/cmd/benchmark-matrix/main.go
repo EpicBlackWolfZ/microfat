@@ -12,8 +12,8 @@ import (
 	"os/signal"
 	"syscall"
 
-	"github.com/EpicBlackWolfZ/microfat/benchmarks/process"
-	"github.com/EpicBlackWolfZ/microfat/internal/benchmarkmatrix"
+	"github.com/nodewright/microfat/benchmarks/process"
+	"github.com/nodewright/microfat/internal/benchmarkmatrix"
 )
 
 func run(ctx context.Context, args []string, out io.Writer, execute benchmarkmatrix.Execute) error {

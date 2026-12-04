@@ -14,8 +14,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/EpicBlackWolfZ/microfat/benchmarks/system"
-	"github.com/EpicBlackWolfZ/microfat/runtimeinit"
+	"github.com/nodewright/microfat/benchmarks/system"
+	"github.com/nodewright/microfat/runtimeinit"
 )
 
 const (

@@ -13,7 +13,7 @@ import (
 	"path/filepath"
 	"syscall"
 
-	"github.com/EpicBlackWolfZ/microfat/internal/format"
+	"github.com/nodewright/microfat/internal/format"
 	"golang.org/x/sys/unix"
 )
 

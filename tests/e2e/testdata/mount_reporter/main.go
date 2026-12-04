@@ -16,8 +16,8 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/EpicBlackWolfZ/microfat/runtimeinit"
-	"github.com/EpicBlackWolfZ/microfat/tests/e2e/testdata/mountfixture"
+	"github.com/nodewright/microfat/runtimeinit"
+	"github.com/nodewright/microfat/tests/e2e/testdata/mountfixture"
 	"golang.org/x/sys/unix"
 )
 

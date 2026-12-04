@@ -13,9 +13,9 @@ import (
 	"strings"
 	"time"
 
-	"github.com/EpicBlackWolfZ/microfat"
-	"github.com/EpicBlackWolfZ/microfat/benchmarks/process"
-	"github.com/EpicBlackWolfZ/microfat/internal/releaseaudit"
+	"github.com/nodewright/microfat"
+	"github.com/nodewright/microfat/benchmarks/process"
+	"github.com/nodewright/microfat/internal/releaseaudit"
 )
 
 type controller struct {

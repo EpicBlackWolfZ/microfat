@@ -18,11 +18,11 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/EpicBlackWolfZ/microfat"
-	"github.com/EpicBlackWolfZ/microfat/benchmarks/process"
-	"github.com/EpicBlackWolfZ/microfat/internal/format"
-	"github.com/EpicBlackWolfZ/microfat/internal/releaseaudit"
-	"github.com/EpicBlackWolfZ/microfat/tests/e2e/testdata/mountfixture"
+	"github.com/nodewright/microfat"
+	"github.com/nodewright/microfat/benchmarks/process"
+	"github.com/nodewright/microfat/internal/format"
+	"github.com/nodewright/microfat/internal/releaseaudit"
+	"github.com/nodewright/microfat/tests/e2e/testdata/mountfixture"
 	"github.com/stretchr/testify/require"
 )
 

@@ -4,8 +4,8 @@ import (
 	"strconv"
 	"testing"
 
-	"github.com/EpicBlackWolfZ/microfat/benchmarks/schema"
-	"github.com/EpicBlackWolfZ/microfat/internal/cgroup"
+	"github.com/nodewright/microfat/benchmarks/schema"
+	"github.com/nodewright/microfat/internal/cgroup"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )

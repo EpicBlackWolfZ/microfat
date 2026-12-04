@@ -12,7 +12,7 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/EpicBlackWolfZ/microfat/internal/dxnet"
+	"github.com/nodewright/microfat/internal/dxnet"
 )
 
 const serverLifetime = 5 * time.Minute

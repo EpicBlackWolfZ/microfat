@@ -8,9 +8,9 @@ import (
 	"os"
 	"runtime"
 
-	"github.com/EpicBlackWolfZ/microfat/internal/builder"
-	"github.com/EpicBlackWolfZ/microfat/internal/install"
-	"github.com/EpicBlackWolfZ/microfat/internal/installrelease"
+	"github.com/nodewright/microfat/internal/builder"
+	"github.com/nodewright/microfat/internal/install"
+	"github.com/nodewright/microfat/internal/installrelease"
 )
 
 const (

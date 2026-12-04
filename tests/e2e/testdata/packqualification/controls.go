@@ -9,7 +9,7 @@ import (
 	"path/filepath"
 	"strings"
 
-	"github.com/EpicBlackWolfZ/microfat/benchmarks/system"
+	"github.com/nodewright/microfat/benchmarks/system"
 	"golang.org/x/sys/unix"
 )
 

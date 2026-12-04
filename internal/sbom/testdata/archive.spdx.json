@@ -988,7 +988,7 @@
             },
             {
               "extension_cdxPropName": "properties.microfat:module:version",
-              "extension_cdxPropValue": "v1.20.0",
+              "extension_cdxPropValue": "v1.20.5",
               "type": "extension_CdxPropertyEntry"
             },
             {
@@ -998,7 +998,7 @@
             },
             {
               "extension_cdxPropName": "properties.microfat:module:sum",
-              "extension_cdxPropValue": "h1:a3C1ke2ohxFymNlb2HWAHjDeKCI90scRskErZkR0ezA=",
+              "extension_cdxPropValue": "h1:rJj5VjH4xQxbnLphg6eqUcDxRFCw1jpMdDY9qXlrwSs=",
               "type": "extension_CdxPropertyEntry"
             },
             {
@@ -1026,8 +1026,8 @@
         }
       ],
       "name": "github.com/klauspost/compress",
-      "software_packageUrl": "pkg:golang/github.com/klauspost/compress@v1.20.0",
-      "software_packageVersion": "v1.20.0",
+      "software_packageUrl": "pkg:golang/github.com/klauspost/compress@v1.20.5",
+      "software_packageVersion": "v1.20.5",
       "spdxId": "urn:cdxgen:spdx:1260fe23-6c2d-8d22-ac3a-451f217e8fcd#SPDXRef-module-336c2b04c8ef3d4205c93336c5f197956f17d8cc902c65b69f1f3209cfa76b09",
       "type": "software_Package"
     },

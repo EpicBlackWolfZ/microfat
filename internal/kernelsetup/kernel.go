@@ -21,7 +21,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/EpicBlackWolfZ/microfat/internal/tlsclient"
+	"github.com/nodewright/microfat/internal/tlsclient"
 )
 
 const (

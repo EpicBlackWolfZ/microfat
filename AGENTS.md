@@ -52,7 +52,7 @@ A `microfat` fat binary consists of contiguous segments:
   - Always target and strictly operate on the exact Go patch pinned in the root `go.mod`.
   - **NEVER downgrade `go.mod` or test toolchain directives** (e.g., to Go 1.26) to bypass local sandbox network restrictions or proxy 403 fetch errors.
   - If the Go toolchain needs to be fetched or updated, run the command with `BypassSandbox: true` instead of altering project version definitions.
-- **Module Path**: `github.com/EpicBlackWolfZ/microfat`
+- **Module Path**: `github.com/nodewright/microfat`
 - **Strict Linting**: Strictly adhere to `golangci-lint` baseline rules:
   - Zero tolerance for unchecked errors (`errcheck`).
   - No magic numbers (`mnd`). Extract constants.
@@ -119,7 +119,7 @@ task clean         # Remove build artifacts and coverage files
 
 > **Terminal Output & Colors**: All Task commands support the standard [`NO_COLOR`](https://no-color.org) environment variable (`NO_COLOR=1`) and `COLOR=0` Task variable to strip ANSI escape codes and switch Unicode symbols (`✔`/`✖`) to clean ASCII markers (`[OK]`/`[FAIL]`). Terminal detection checks standard output (`[ -t 1 ]`) to automatically disable colors when redirected or non-interactive.
 > **Port Safety & Profiling**: Profiling targets (`check-leaks`, `pprof`) detect occupied ports cleanly and fail with an actionable message (`PORT=<port>`, `HTTP_PORT=<port>`) rather than terminating external processes. Profiling cleanup sends graceful SIGTERM before SIGKILL strictly to spawned child processes. Mutex and block profile sampling rates (`MICROFAT_PPROF_BLOCK_RATE`, `MICROFAT_PPROF_MUTEX_FRACTION`) are enabled only when `PROFILE=block` or `PROFILE=mutex` is requested.
-> **CI Regression Gates**: Developer workflow regression tests (`test-dx`, `check-leaks`, `demo-check`) and in-process goroutine leak checks (`MICROFAT_TEST_LEAKS=1` in unit and E2E stages) are CI-enforced on code-changing pull requests. PR title validation runs independently in `.github/workflows/pr-title.yml` so metadata edits do not cancel full CI. Documentation-only pull requests still run required CI classification, title validation and secret scanning; see the documentation-only policy in `CONTRIBUTING.md`. Default-branch `push` runs validate `lint`, `test` (Codecov baselines), `codeql`, and `CI Complete`, while PRs, manual `workflow_dispatch`, and `release.yml` retain the full checks.
+> **CI Regression Gates**: Developer workflow regression tests (`test-dx`, `check-leaks`, `demo-check`) and in-process goroutine leak checks (`MICROFAT_TEST_LEAKS=1` in unit and E2E stages) are CI-enforced on code-changing pull requests. PR title validation runs independently in `.github/workflows/pr-title.yml` so metadata edits do not cancel full CI. Documentation-only pull requests still run required CI classification, title validation, secret scanning, and lightweight `CodeQL (actions)` scanning; see the documentation-only policy in `CONTRIBUTING.md`. Default-branch `push` runs validate `lint`, `test` (Codecov baselines), `codeql`, and `CI Complete`, while PRs, manual `workflow_dispatch`, and `release.yml` retain the full checks.
 
 
 ---
@@ -129,10 +129,10 @@ task clean         # Remove build artifacts and coverage files
 - **Branching & PR Workflow**:
   - **NEVER commit or push directly to the default branch (`main`)**.
   - Always create a dedicated topic branch: `feat/<name>`, `fix/<name>`, `perf/<name>`, `refactor/<name>`, or `docs/<name>`.
-  - Open a Pull Request against `main` using `gh pr create` with a Conventional Commit title and detailed markdown body referencing the target issue (`Resolves #<id>`).
+  - Open a Pull Request against `main` using `gh pr create` with a Conventional Commit title, signed-off (`git commit -s`) commits, and a detailed markdown body referencing any target issue (`Resolves #<id>`) or Project item.
+  - **Projects vs Issues**: Multi-phase planning, benchmarks, and research tracks live in **GitHub Projects** rather than open Issues; reserve Issues for actionable bugs, focused feature requests, and accessibility barriers (`ACCESSIBILITY.md`).
   - **Issue Lifecycle**: Do NOT manually close issues via `gh issue close` upon pushing. Issues remain open until the associated PR is merged.
-  - **CI Monitoring**: Actively watch and monitor GitHub Actions CI checks (`gh pr checks <pr-number>` or `gh run list`) until all jobs pass green.
-  - **Merge Policy**: The project maintainer reviews and merges pull requests manually. Report back once CI is green and matrix verification is complete.
+  - **CI & Review Policy**: Actively monitor GitHub Actions CI checks (`gh pr checks <pr-number>` or `gh run list`). `main` enforces squash-only merges, 1 approving review, `@nodewright` CODEOWNERS review, approval of the most recent push, resolved review threads, required commit signoff, and PR-scoped admin bypass.
 - **Conventional Commits**: PR titles and commit messages must strictly follow the Conventional Commits specification:
   - `feat:` New feature or capability
   - `fix:` Bug fix

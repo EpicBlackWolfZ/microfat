@@ -15,19 +15,19 @@ import (
 	"strings"
 	"time"
 
-	"github.com/EpicBlackWolfZ/microfat"
-	"github.com/EpicBlackWolfZ/microfat/benchmarks/process"
-	"github.com/EpicBlackWolfZ/microfat/benchmarks/report"
-	"github.com/EpicBlackWolfZ/microfat/benchmarks/schema"
-	"github.com/EpicBlackWolfZ/microfat/internal/format"
-	"github.com/EpicBlackWolfZ/microfat/internal/microarch"
+	"github.com/nodewright/microfat"
+	"github.com/nodewright/microfat/benchmarks/process"
+	"github.com/nodewright/microfat/benchmarks/report"
+	"github.com/nodewright/microfat/benchmarks/schema"
+	"github.com/nodewright/microfat/internal/format"
+	"github.com/nodewright/microfat/internal/microarch"
 )
 
 const (
 	nativeMode    = "native"
 	buildTimeout  = 5 * time.Minute
 	targetPackage = "./benchmarks/workloads/server/cmd/bench-server"
-	levelSymbol   = "github.com/EpicBlackWolfZ/microfat/benchmarks/workloads/server.Level"
+	levelSymbol   = "github.com/nodewright/microfat/benchmarks/workloads/server.Level"
 )
 
 type builtArtifacts struct {

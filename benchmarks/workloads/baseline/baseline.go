@@ -10,8 +10,8 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/EpicBlackWolfZ/microfat/benchmarks/schema"
-	"github.com/EpicBlackWolfZ/microfat/benchmarks/workloads"
+	"github.com/nodewright/microfat/benchmarks/schema"
+	"github.com/nodewright/microfat/benchmarks/workloads"
 )
 
 const (

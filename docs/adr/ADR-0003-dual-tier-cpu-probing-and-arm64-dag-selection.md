@@ -2,8 +2,8 @@
 
 - **Status**: Accepted (Retroactive — v0.1–v0.3)
 - **Date**: 2026-11-27
-- **Deciders**: Project Maintainer (@EpicBlackWolfZ)
-- **Related Issues**: [#523](https://github.com/EpicBlackWolfZ/microfat/issues/523), [#526](https://github.com/EpicBlackWolfZ/microfat/issues/526)
+- **Deciders**: Project Maintainer (@nodewright)
+- **Related Issues**: [#523](https://github.com/nodewright/microfat/issues/523), [#526](https://github.com/nodewright/microfat/issues/526)
 - **Related Specs**: [SPEC Index](../specs/README.md) (`SPEC-0002`), [Architecture Specification](../architecture.md#8-arm64-aarch64-microarchitecture-matrix)
 - **Supersedes**: None
 - **Superseded By**: None

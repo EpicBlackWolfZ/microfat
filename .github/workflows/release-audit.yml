@@ -44,15 +44,15 @@ jobs:
         run: |
           go run ./internal/cmd/release-audit validate-tag "$RELEASE_TAG"
           mkdir -p .work/audit
-          gh release view "$RELEASE_TAG" --repo EpicBlackWolfZ/microfat \
+          gh release view "$RELEASE_TAG" --repo nodewright/microfat \
             --json tagName,isDraft,isImmutable,publishedAt,assets > .work/audit/release.json
-          gh api "repos/EpicBlackWolfZ/microfat/commits/$RELEASE_TAG" --jq .sha > .work/audit/source.txt
+          gh api "repos/nodewright/microfat/commits/$RELEASE_TAG" --jq .sha > .work/audit/source.txt
           go run ./internal/cmd/release-audit metadata "$RELEASE_TAG" \
             .work/audit/release.json .work/audit/source.txt >> "$GITHUB_OUTPUT"
-          gh release download "$RELEASE_TAG" --repo EpicBlackWolfZ/microfat \
+          gh release download "$RELEASE_TAG" --repo nodewright/microfat \
             --dir .work/audit/dist --pattern 'microfat_*' --pattern 'microfat-install_*' --pattern 'checksums.txt*'
           if jq -e '.assets[] | select(.name == "slsa-provenance.sigstore.json")' .work/audit/release.json >/dev/null; then
-            gh release download "$RELEASE_TAG" --repo EpicBlackWolfZ/microfat \
+            gh release download "$RELEASE_TAG" --repo nodewright/microfat \
               --dir .work/audit/dist --pattern 'slsa-provenance.sigstore.json'
           fi
       - name: Authenticate and exercise downloaded CLI and launchers

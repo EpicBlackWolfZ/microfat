@@ -1,6 +1,6 @@
 # Compression profiles: prospective complete-cost evaluation
 
-Issue [#42](https://github.com/EpicBlackWolfZ/microfat/issues/42) evaluates the
+Issue [#42](https://github.com/nodewright/microfat/issues/42) evaluates the
 existing deterministic policy. Production source starts at
 `67624ef9644242be74556f28c7ed134292a33aab` (requirements-exact selection, #400). Commit this protocol, corpus
 recipe and collection harness before collecting measurements. Record their

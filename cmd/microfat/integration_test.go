@@ -9,9 +9,9 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/EpicBlackWolfZ/microfat"
-	"github.com/EpicBlackWolfZ/microfat/internal/microarch"
-	"github.com/EpicBlackWolfZ/microfat/internal/testutil"
+	"github.com/nodewright/microfat"
+	"github.com/nodewright/microfat/internal/microarch"
+	"github.com/nodewright/microfat/internal/testutil"
 
 	"github.com/stretchr/testify/require"
 )

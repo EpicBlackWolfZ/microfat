@@ -5,8 +5,8 @@ package env
 import (
 	"runtime"
 
-	"github.com/EpicBlackWolfZ/microfat/benchmarks/schema"
-	"github.com/EpicBlackWolfZ/microfat/internal/microarch"
+	"github.com/nodewright/microfat/benchmarks/schema"
+	"github.com/nodewright/microfat/internal/microarch"
 )
 
 func (d *Detector) detectKernelRelease() (string, []string) {

@@ -1,5 +1,11 @@
 blank_issues_enabled: false
 contact_links:
   - name: Security Disclosures
-    url: https://github.com/EpicBlackWolfZ/microfat/security/advisories/new
+    url: https://github.com/nodewright/microfat/security/advisories/new
     about: Please report security vulnerabilities privately via GitHub Security Advisories.
+  - name: Roadmap & Research (GitHub Projects)
+    url: https://github.com/nodewright/microfat/projects
+    about: Long-horizon roadmap items, benchmarks, and research tracks are organized in GitHub Projects rather than open Issues.
+  - name: Questions & Design Ideas (GitHub Discussions)
+    url: https://github.com/nodewright/microfat/discussions
+    about: Ask usage questions or discuss architecture and RFC proposals in GitHub Discussions.

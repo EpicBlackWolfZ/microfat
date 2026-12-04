@@ -383,9 +383,9 @@ jobs:
           RELEASE_TAG: ${{ github.ref_name }}
         run: |
           mkdir -p .work/signed-candidate
-          release_id=$(gh release view "$RELEASE_TAG" --repo EpicBlackWolfZ/microfat --json databaseId --jq .databaseId)
-          gh api "repos/EpicBlackWolfZ/microfat/releases/$release_id" > .work/signed-candidate/release.json
-          gh release download "$RELEASE_TAG" --repo EpicBlackWolfZ/microfat --dir .work/signed-candidate \
+          release_id=$(gh release view "$RELEASE_TAG" --repo nodewright/microfat --json databaseId --jq .databaseId)
+          gh api "repos/nodewright/microfat/releases/$release_id" > .work/signed-candidate/release.json
+          gh release download "$RELEASE_TAG" --repo nodewright/microfat --dir .work/signed-candidate \
             --pattern 'microfat_*' --pattern 'microfat-install_*' --pattern 'checksums.txt*' --pattern 'slsa-provenance.sigstore.json'
       - name: Transfer signed draft without granting publishing access
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -442,7 +442,7 @@ jobs:
           [[ "$RELEASE_TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
           version=${RELEASE_TAG#v}
           cosign verify-blob \
-            --certificate-identity "https://github.com/EpicBlackWolfZ/microfat/.github/workflows/release.yml@refs/tags/$RELEASE_TAG" \
+            --certificate-identity "https://github.com/nodewright/microfat/.github/workflows/release.yml@refs/tags/$RELEASE_TAG" \
             --certificate-oidc-issuer 'https://token.actions.githubusercontent.com' \
             --certificate-github-workflow-sha "$GITHUB_SHA" \
             --bundle .work/draft/checksums.txt.sig .work/draft/checksums.txt

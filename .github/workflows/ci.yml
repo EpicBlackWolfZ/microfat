@@ -55,7 +55,7 @@ jobs:
             run_code_checks=$(bash scripts/ci-code-changes.sh HEAD^1 HEAD)
           fi
           echo "run-code-checks=${run_code_checks}" >> "${GITHUB_OUTPUT}"
-          echo "Run code checks: ${run_code_checks}. Title and secret checks remain enabled." >> "${GITHUB_STEP_SUMMARY}"
+          echo "Run code checks: ${run_code_checks}. Title, secret, and workflow CodeQL checks remain enabled." >> "${GITHUB_STEP_SUMMARY}"
 
       - name: Read shared tool versions
         id: toolchain
@@ -1038,14 +1038,16 @@ jobs:
     if: >-
       !cancelled() &&
       needs.lint.result == 'success' &&
-      needs.test.result == 'success' &&
-      needs.lint.outputs.run-code-checks == 'true'
+      ((needs.lint.outputs.run-code-checks == 'true' && needs.test.result == 'success') ||
+      (needs.lint.outputs.run-code-checks == 'false' && needs.test.result == 'skipped'))
     permissions:
       contents: read
       security-events: write
       packages: read
       actions: read
     uses: ./.github/workflows/codeql.yml
+    with:
+      docs-only: ${{ needs.lint.outputs.run-code-checks == 'false' }}
 
   complete:
     name: CI Complete

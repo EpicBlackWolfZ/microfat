@@ -14,8 +14,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/EpicBlackWolfZ/microfat/internal/releasecheck"
-	"github.com/EpicBlackWolfZ/microfat/internal/runtimequalify"
+	"github.com/nodewright/microfat/internal/releasecheck"
+	"github.com/nodewright/microfat/internal/runtimequalify"
 	"github.com/stretchr/testify/require"
 )
 

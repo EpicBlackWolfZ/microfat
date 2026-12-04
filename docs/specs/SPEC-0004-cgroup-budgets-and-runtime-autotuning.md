@@ -4,7 +4,7 @@
 - **Status**: Normative
 - **Date**: 2026-11-28
 - **Related ADRs**: [`ADR-0001`](../design/adr-0001-formal-verification-and-v3-lab.md), [`ADR-0005`](../adr/ADR-0005-cgroup-autotuning-and-extraction-memory-budgets.md), [`ADR-0011`](../adr/ADR-0011-observability-runtimeinfo-and-benchmark-methodology.md)
-- **Related Issues**: [#501](https://github.com/EpicBlackWolfZ/microfat/issues/501), [#516](https://github.com/EpicBlackWolfZ/microfat/issues/516), [#525](https://github.com/EpicBlackWolfZ/microfat/issues/525), [#527](https://github.com/EpicBlackWolfZ/microfat/issues/527), [#573](https://github.com/EpicBlackWolfZ/microfat/issues/573)
+- **Related Issues**: [#501](https://github.com/nodewright/microfat/issues/501), [#516](https://github.com/nodewright/microfat/issues/516), [#525](https://github.com/nodewright/microfat/issues/525), [#527](https://github.com/nodewright/microfat/issues/527), [#573](https://github.com/nodewright/microfat/issues/573)
 - **Verified By**: [`internal/cgroup`](../../internal/cgroup/cgroup_test.go), [`runtimeinit`](../../runtimeinit/runtimeinit_test.go), [`formal/lean/Microfat/CgroupMath.lean`](../../formal/lean/Microfat/CgroupMath.lean), [`formal/smt/cgroup_memory.smt2`](../../formal/smt/cgroup_memory.smt2), `LAW-CGROUP-*`, `LAW-SMT-02`, `LAW-LEAN-03`, `LAW-KANI-03`, `LAW-VERUS-*`
 
 The key words "MUST", "MUST NOT", "REQUIRED", "SHALL", "SHALL NOT", "SHOULD", "SHOULD NOT", "RECOMMENDED", "MAY", and "OPTIONAL" in this document are to be interpreted as described in RFC 2119.

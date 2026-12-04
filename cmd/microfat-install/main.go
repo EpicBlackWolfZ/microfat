@@ -16,9 +16,9 @@ import (
 	"strings"
 	"syscall"
 
-	"github.com/EpicBlackWolfZ/microfat/internal/install"
-	"github.com/EpicBlackWolfZ/microfat/internal/installrelease"
-	"github.com/EpicBlackWolfZ/microfat/internal/version"
+	"github.com/nodewright/microfat/internal/install"
+	"github.com/nodewright/microfat/internal/installrelease"
+	"github.com/nodewright/microfat/internal/version"
 )
 
 const failureCode = 1

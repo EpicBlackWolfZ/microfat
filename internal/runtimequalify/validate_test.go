@@ -7,10 +7,10 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/EpicBlackWolfZ/microfat"
-	"github.com/EpicBlackWolfZ/microfat/internal/format"
-	"github.com/EpicBlackWolfZ/microfat/internal/releasecheck"
-	"github.com/EpicBlackWolfZ/microfat/tests/e2e/testdata/mountfixture"
+	"github.com/nodewright/microfat"
+	"github.com/nodewright/microfat/internal/format"
+	"github.com/nodewright/microfat/internal/releasecheck"
+	"github.com/nodewright/microfat/tests/e2e/testdata/mountfixture"
 	"github.com/stretchr/testify/require"
 	"golang.org/x/sys/unix"
 )

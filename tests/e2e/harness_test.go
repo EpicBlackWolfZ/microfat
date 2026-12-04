@@ -24,9 +24,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/EpicBlackWolfZ/microfat/internal/format"
-	"github.com/EpicBlackWolfZ/microfat/internal/testutil"
-	"github.com/EpicBlackWolfZ/microfat/internal/testutil/seccomp"
+	"github.com/nodewright/microfat/internal/format"
+	"github.com/nodewright/microfat/internal/testutil"
+	"github.com/nodewright/microfat/internal/testutil/seccomp"
 )
 
 const (

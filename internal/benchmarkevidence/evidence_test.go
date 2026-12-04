@@ -13,7 +13,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/EpicBlackWolfZ/microfat/internal/releaseworkflow"
+	"github.com/nodewright/microfat/internal/releaseworkflow"
 	"github.com/stretchr/testify/require"
 )
 

@@ -13,7 +13,7 @@ import (
 	"runtime/debug"
 	"testing"
 
-	"github.com/EpicBlackWolfZ/microfat/internal/format"
+	"github.com/nodewright/microfat/internal/format"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -106,7 +106,7 @@ func TestDetectStubProfile(t *testing.T) {
 
 	readBuildInfoFunc = func(io.ReaderAt) (*buildinfo.BuildInfo, error) {
 		return &buildinfo.BuildInfo{
-			Path: "github.com/EpicBlackWolfZ/microfat/cmd/microfat-stub",
+			Path: "github.com/nodewright/microfat/cmd/microfat-stub",
 			Settings: []debug.BuildSetting{
 				{Key: "-tags", Value: "netgo"},
 			},

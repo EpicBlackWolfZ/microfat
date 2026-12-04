@@ -15,8 +15,8 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/EpicBlackWolfZ/microfat/internal/format"
-	"github.com/EpicBlackWolfZ/microfat/internal/install"
+	"github.com/nodewright/microfat/internal/format"
+	"github.com/nodewright/microfat/internal/install"
 )
 
 const maxExtractedBytes int64 = 500 * 1024 * 1024

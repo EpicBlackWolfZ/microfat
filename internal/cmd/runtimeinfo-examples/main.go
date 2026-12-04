@@ -8,7 +8,7 @@ import (
 	"io"
 	"os"
 
-	"github.com/EpicBlackWolfZ/microfat/internal/runtimeinfocheck"
+	"github.com/nodewright/microfat/internal/runtimeinfocheck"
 )
 
 func run(args []string, stderr io.Writer) int {

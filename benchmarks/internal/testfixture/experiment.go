@@ -7,8 +7,8 @@ import (
 	"regexp"
 	"strings"
 
-	"github.com/EpicBlackWolfZ/microfat/benchmarks"
-	"github.com/EpicBlackWolfZ/microfat/benchmarks/schema"
+	"github.com/nodewright/microfat/benchmarks"
+	"github.com/nodewright/microfat/benchmarks/schema"
 )
 
 var fortioVersion = regexp.MustCompile(`("Version"\s*:\s*")[^"]*(")`)

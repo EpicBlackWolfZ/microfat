@@ -5,9 +5,9 @@ package main
 import (
 	"fmt"
 
-	"github.com/EpicBlackWolfZ/microfat/internal/cgroup"
-	"github.com/EpicBlackWolfZ/microfat/internal/lifecycle"
-	"github.com/EpicBlackWolfZ/microfat/internal/memfd"
+	"github.com/nodewright/microfat/internal/cgroup"
+	"github.com/nodewright/microfat/internal/lifecycle"
+	"github.com/nodewright/microfat/internal/memfd"
 	"golang.org/x/sys/unix"
 )
 

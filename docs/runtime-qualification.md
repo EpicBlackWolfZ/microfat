@@ -1,6 +1,6 @@
 # Native runtime qualification
 
-Issue [#260](https://github.com/EpicBlackWolfZ/microfat/issues/260) requires evidence
+Issue [#260](https://github.com/nodewright/microfat/issues/260) requires evidence
 from the real launcher on native Linux amd64 and arm64. The qualification controller
 is `internal/cmd/runtime-qualify`; its evidence contract is in
 `internal/runtimequalify`. It uses the existing disposable mount runner and stays
@@ -117,9 +117,9 @@ maintainer stages a signed draft:
 tag=v0.3.0
 dist="$PWD/.work/runtime-dist"
 mkdir -p "$dist"
-release_id=$(gh release view "$tag" --repo EpicBlackWolfZ/microfat --json databaseId --jq .databaseId)
-gh api "repos/EpicBlackWolfZ/microfat/releases/$release_id" > "$dist/release.json"
-gh release download "$tag" --repo EpicBlackWolfZ/microfat --dir "$dist" \
+release_id=$(gh release view "$tag" --repo nodewright/microfat --json databaseId --jq .databaseId)
+gh api "repos/nodewright/microfat/releases/$release_id" > "$dist/release.json"
+gh release download "$tag" --repo nodewright/microfat --dir "$dist" \
   --pattern 'microfat_*' --pattern 'microfat-install_*' --pattern 'checksums.txt*'
 task qualify-runtime RUNTIME_INPUT=candidate RUNTIME_TESTS=required \
   RUNTIME_BACKEND=sudo RUNTIME_DIST="$dist" RUNTIME_TAG="$tag" \
@@ -195,7 +195,7 @@ contract. Historical release requirements remain unchanged.
 
 Implementation and green source CI alone do not complete #260. The integrated v0.3.0 source passed
 signed-candidate qualification in
-[producer 38334917557, attempt 1](https://github.com/EpicBlackWolfZ/microfat/actions/runs/38334917557/attempts/1).
+[producer 38334917557, attempt 1](https://github.com/nodewright/microfat/actions/runs/38334917557/attempts/1).
 Then-private draft release `411193467`, subsequently published immutable, and annotated tag object `61b136c286cf1e8fa47251f9e2234f00f8dc0fc5`
 bind source `d3883d59674eb32351717f6d28744862d1cc45c9`. Each native architecture completed
 1,059/1,059 required cases with 4,051 execution observations and no skips against the same authenticated
@@ -205,10 +205,10 @@ The published runtime aggregate's entire SHA-256 and gzip CRC are verified; four
 authentication/summary members match the qualified producer bytes exactly, and production validators
 passed against the immutable inventory. This extends the earlier private observer's selected-ZIP-member
 checks; it does not establish public bootstrap or remote tap acceptance.
-[Immutable publication](https://github.com/EpicBlackWolfZ/microfat/actions/runs/38351256164/attempts/1) passed;
-the [published archive audit](https://github.com/EpicBlackWolfZ/microfat/actions/runs/38359140179/attempts/1)
+[Immutable publication](https://github.com/nodewright/microfat/actions/runs/38351256164/attempts/1) passed;
+the [published archive audit](https://github.com/nodewright/microfat/actions/runs/38359140179/attempts/1)
 completed successfully on both native architectures. Independently verified
-[public acceptance 38376089070, attempt 2](https://github.com/EpicBlackWolfZ/microfat/actions/runs/38376089070/attempts/2)
+[public acceptance 38376089070, attempt 2](https://github.com/nodewright/microfat/actions/runs/38376089070/attempts/2)
 passed all four native installer/Homebrew jobs from qualification source `5f09b0185b1c51daa54a641d7241ac111c340555`,
 against immutable product source `d3883d59674eb32351717f6d28744862d1cc45c9` and tap recipe merge
 `87061d5bd8411a3e729ad5a6d25925ff76f669bb`. The acceptance requirements are complete; final issue

@@ -7,7 +7,7 @@ import (
 	"io"
 	"os"
 
-	"github.com/EpicBlackWolfZ/microfat/internal/docgate"
+	"github.com/nodewright/microfat/internal/docgate"
 )
 
 func run(args []string, stdout, stderr io.Writer) int {

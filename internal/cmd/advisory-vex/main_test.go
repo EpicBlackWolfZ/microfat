@@ -7,7 +7,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/EpicBlackWolfZ/microfat/internal/vex"
+	"github.com/nodewright/microfat/internal/vex"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )

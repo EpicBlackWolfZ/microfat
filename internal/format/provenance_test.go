@@ -199,7 +199,7 @@ func TestDetectGoBuildInfoEngine(t *testing.T) {
 		{
 			name: "go_minimal_tag",
 			bi: &buildinfo.BuildInfo{
-				Path:     "github.com/EpicBlackWolfZ/microfat/cmd/microfat-stub",
+				Path:     "github.com/nodewright/microfat/cmd/microfat-stub",
 				Settings: []debug.BuildSetting{{Key: "-tags", Value: "netgo,minimal"}},
 			},
 			want: StubEngineGoMinimal,
@@ -207,14 +207,14 @@ func TestDetectGoBuildInfoEngine(t *testing.T) {
 		{
 			name: "go_full_path",
 			bi: &buildinfo.BuildInfo{
-				Path:     "github.com/EpicBlackWolfZ/microfat/cmd/microfat-stub",
+				Path:     "github.com/nodewright/microfat/cmd/microfat-stub",
 				Settings: []debug.BuildSetting{{Key: "-trimpath", Value: "true"}},
 			},
 			want: StubEngineGoFull,
 		},
 		{
 			name: "regular_cli",
-			bi:   &buildinfo.BuildInfo{Path: "github.com/EpicBlackWolfZ/microfat/cmd/microfat"},
+			bi:   &buildinfo.BuildInfo{Path: "github.com/nodewright/microfat/cmd/microfat"},
 			want: StubEngineUnknown,
 		},
 	}

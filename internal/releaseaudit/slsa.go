@@ -13,7 +13,7 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/EpicBlackWolfZ/microfat/internal/releasecheck"
+	"github.com/nodewright/microfat/internal/releasecheck"
 )
 
 const (
@@ -110,13 +110,14 @@ func VerifySLSAProvenance(options Options, runner Runner, verified map[string]st
 	if err := ValidateSLSABundle(bundlePath, verified, options.Version, options.Source); err != nil {
 		return err
 	}
+	repo := RepositoryForVersion(options.Version)
 	tagRef := "refs/tags/v" + options.Version
-	signerWorkflow := Repository + "/" + SLSAWorkflowPath
+	signerWorkflow := repo + "/" + SLSAWorkflowPath
 	for _, name := range slices.Sorted(maps.Keys(verified)) {
 		args := []string{
 			"gh", "attestation", "verify", filepath.Join(options.Dist, name),
 			"--bundle", bundlePath,
-			"--repo", Repository,
+			"--repo", repo,
 			"--predicate-type", SLSAPredicateTypeV1,
 			"--signer-workflow", signerWorkflow,
 			"--source-ref", tagRef,
@@ -287,7 +288,7 @@ func validateSLSASubjects(subjects []inTotoSubject, expected map[string]string) 
 }
 
 func validateSLSAPredicate(pred *slsaPredicateV1, version, source string) error {
-	wantRepoURL := "https://github.com/" + Repository
+	wantRepoURL := "https://github.com/" + RepositoryForVersion(version)
 	wantRef := "refs/tags/v" + version
 	wantBuilder := wantRepoURL + "/" + SLSAWorkflowPath + "@" + wantRef
 	wantDepURI := "git+" + wantRepoURL + "@" + wantRef

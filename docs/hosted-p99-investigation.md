@@ -1,7 +1,7 @@
 # Controlled investigation of the v0.2.4 service-p99 signals
 
 This protocol freezes the bounded hosted investigation for
-[#230](https://github.com/EpicBlackWolfZ/microfat/issues/230) before new
+[#230](https://github.com/nodewright/microfat/issues/230) before new
 measurements. Its endpoint is the median paired difference between **per-trial
 service-request p99 estimates**, with a separate median of paired percentage
 changes. Requests and observer samples inside a trial are not independent
@@ -14,11 +14,11 @@ remains pinned in that report.
 
 ## Immutable historical comparison
 
-[Run 35549234214, attempt 1](https://github.com/EpicBlackWolfZ/microfat/actions/runs/35549234214)
+[Run 35549234214, attempt 1](https://github.com/nodewright/microfat/actions/runs/35549234214)
 compared packer/stub base `3d8496b6f01f97a2fae1b27ff04215f9b8fad257` with
 head `9607f3a0bb5954f37e8775351d76cee3398574a8`. Both packed the same native
 payloads from the historical head. The checksummed
-[v0.2.4 evidence archive](https://github.com/EpicBlackWolfZ/microfat/releases/download/v0.2.4/benchmark-evidence-9607f3a0bb5954f37e8775351d76cee3398574a8-35549234214-1.tar.gz)
+[v0.2.4 evidence archive](https://github.com/nodewright/microfat/releases/download/v0.2.4/benchmark-evidence-9607f3a0bb5954f37e8775351d76cee3398574a8-35549234214-1.tar.gz)
 has SHA-256
 `20a0d4d61a27754ec3b4f410d37b76a447b38ae4b6916412e802814d1cfd41a6`.
 

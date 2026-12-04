@@ -7,7 +7,7 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/EpicBlackWolfZ/microfat/internal/cgroup"
+	"github.com/nodewright/microfat/internal/cgroup"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )

@@ -2,8 +2,8 @@
 
 - **Status**: Accepted & Implemented (`#535`)
 - **Date**: 2026-11-27
-- **Deciders**: Project Maintainer (@EpicBlackWolfZ)
-- **Related Issues**: [#497](https://github.com/EpicBlackWolfZ/microfat/issues/497), [#523](https://github.com/EpicBlackWolfZ/microfat/issues/523), [#525](https://github.com/EpicBlackWolfZ/microfat/issues/525), [#526](https://github.com/EpicBlackWolfZ/microfat/issues/526), [#531](https://github.com/EpicBlackWolfZ/microfat/issues/531), [#532](https://github.com/EpicBlackWolfZ/microfat/issues/532), [#533](https://github.com/EpicBlackWolfZ/microfat/issues/533), [#534](https://github.com/EpicBlackWolfZ/microfat/issues/534), [#535](https://github.com/EpicBlackWolfZ/microfat/issues/535), [#536](https://github.com/EpicBlackWolfZ/microfat/issues/536)
+- **Deciders**: Project Maintainer (@nodewright)
+- **Related Issues**: [#497](https://github.com/nodewright/microfat/issues/497), [#523](https://github.com/nodewright/microfat/issues/523), [#525](https://github.com/nodewright/microfat/issues/525), [#526](https://github.com/nodewright/microfat/issues/526), [#531](https://github.com/nodewright/microfat/issues/531), [#532](https://github.com/nodewright/microfat/issues/532), [#533](https://github.com/nodewright/microfat/issues/533), [#534](https://github.com/nodewright/microfat/issues/534), [#535](https://github.com/nodewright/microfat/issues/535), [#536](https://github.com/nodewright/microfat/issues/536)
 - **Related Specs**: [SPEC Index](../specs/README.md) (`SPEC-0002`, `SPEC-0003`, `SPEC-0004`, `SPEC-0009`, `SPEC-0010`), [ADR-0001](../design/adr-0001-formal-verification-and-v3-lab.md), [Verification Ledger](../verification/README.md)
 - **Supersedes**: Legacy Go launcher stub (`cmd/microfat-stub` retired in `#535`)
 - **Superseded By**: None

@@ -11,7 +11,7 @@ import (
 	"path/filepath"
 	"regexp"
 
-	"github.com/EpicBlackWolfZ/microfat/internal/releaseworkflow"
+	"github.com/nodewright/microfat/internal/releaseworkflow"
 )
 
 type Manifest struct {

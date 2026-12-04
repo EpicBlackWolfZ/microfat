@@ -9,9 +9,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/EpicBlackWolfZ/microfat/benchmarks/schema"
-	"github.com/EpicBlackWolfZ/microfat/benchmarks/workloads"
-	"github.com/EpicBlackWolfZ/microfat/benchmarks/workloads/baseline"
+	"github.com/nodewright/microfat/benchmarks/schema"
+	"github.com/nodewright/microfat/benchmarks/workloads"
+	"github.com/nodewright/microfat/benchmarks/workloads/baseline"
 )
 
 const (

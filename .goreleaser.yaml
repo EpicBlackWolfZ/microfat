@@ -24,11 +24,11 @@ builds:
       - -trimpath
     ldflags:
       - -s -w
-      - -X github.com/EpicBlackWolfZ/microfat/internal/version.Version={{.Version}}
-      - -X github.com/EpicBlackWolfZ/microfat/internal/version.Commit={{.Commit}}
-      - -X github.com/EpicBlackWolfZ/microfat/internal/version.Date={{.CommitDate}}
-      - -X github.com/EpicBlackWolfZ/microfat/internal/version.BuiltBy=goreleaser
-      - -X github.com/EpicBlackWolfZ/microfat/internal/version.Vendor=EpicBlackWolfZ
+      - -X github.com/nodewright/microfat/internal/version.Version={{.Version}}
+      - -X github.com/nodewright/microfat/internal/version.Commit={{.Commit}}
+      - -X github.com/nodewright/microfat/internal/version.Date={{.CommitDate}}
+      - -X github.com/nodewright/microfat/internal/version.BuiltBy=goreleaser
+      - -X github.com/nodewright/microfat/internal/version.Vendor=nodewright
   - id: microfat-amd64
     main: ./cmd/microfat
     binary: microfat
@@ -48,11 +48,11 @@ builds:
       - -trimpath
     ldflags:
       - -s -w
-      - -X github.com/EpicBlackWolfZ/microfat/internal/version.Version={{.Version}}
-      - -X github.com/EpicBlackWolfZ/microfat/internal/version.Commit={{.Commit}}
-      - -X github.com/EpicBlackWolfZ/microfat/internal/version.Date={{.CommitDate}}
-      - -X github.com/EpicBlackWolfZ/microfat/internal/version.BuiltBy=goreleaser
-      - -X github.com/EpicBlackWolfZ/microfat/internal/version.Vendor=EpicBlackWolfZ
+      - -X github.com/nodewright/microfat/internal/version.Version={{.Version}}
+      - -X github.com/nodewright/microfat/internal/version.Commit={{.Commit}}
+      - -X github.com/nodewright/microfat/internal/version.Date={{.CommitDate}}
+      - -X github.com/nodewright/microfat/internal/version.BuiltBy=goreleaser
+      - -X github.com/nodewright/microfat/internal/version.Vendor=nodewright
 
   - id: microfat-arm64-v8.0
     main: ./cmd/microfat
@@ -70,11 +70,11 @@ builds:
       - -trimpath
     ldflags:
       - -s -w
-      - -X github.com/EpicBlackWolfZ/microfat/internal/version.Version={{.Version}}
-      - -X github.com/EpicBlackWolfZ/microfat/internal/version.Commit={{.Commit}}
-      - -X github.com/EpicBlackWolfZ/microfat/internal/version.Date={{.CommitDate}}
-      - -X github.com/EpicBlackWolfZ/microfat/internal/version.BuiltBy=goreleaser
-      - -X github.com/EpicBlackWolfZ/microfat/internal/version.Vendor=EpicBlackWolfZ
+      - -X github.com/nodewright/microfat/internal/version.Version={{.Version}}
+      - -X github.com/nodewright/microfat/internal/version.Commit={{.Commit}}
+      - -X github.com/nodewright/microfat/internal/version.Date={{.CommitDate}}
+      - -X github.com/nodewright/microfat/internal/version.BuiltBy=goreleaser
+      - -X github.com/nodewright/microfat/internal/version.Vendor=nodewright
 
   - id: microfat-arm64-v8.2
     main: ./cmd/microfat
@@ -92,11 +92,11 @@ builds:
       - -trimpath
     ldflags:
       - -s -w
-      - -X github.com/EpicBlackWolfZ/microfat/internal/version.Version={{.Version}}
-      - -X github.com/EpicBlackWolfZ/microfat/internal/version.Commit={{.Commit}}
-      - -X github.com/EpicBlackWolfZ/microfat/internal/version.Date={{.CommitDate}}
-      - -X github.com/EpicBlackWolfZ/microfat/internal/version.BuiltBy=goreleaser
-      - -X github.com/EpicBlackWolfZ/microfat/internal/version.Vendor=EpicBlackWolfZ
+      - -X github.com/nodewright/microfat/internal/version.Version={{.Version}}
+      - -X github.com/nodewright/microfat/internal/version.Commit={{.Commit}}
+      - -X github.com/nodewright/microfat/internal/version.Date={{.CommitDate}}
+      - -X github.com/nodewright/microfat/internal/version.BuiltBy=goreleaser
+      - -X github.com/nodewright/microfat/internal/version.Vendor=nodewright
 
   - id: microfat-arm64-v9.0
     main: ./cmd/microfat
@@ -114,11 +114,11 @@ builds:
       - -trimpath
     ldflags:
       - -s -w
-      - -X github.com/EpicBlackWolfZ/microfat/internal/version.Version={{.Version}}
-      - -X github.com/EpicBlackWolfZ/microfat/internal/version.Commit={{.Commit}}
-      - -X github.com/EpicBlackWolfZ/microfat/internal/version.Date={{.CommitDate}}
-      - -X github.com/EpicBlackWolfZ/microfat/internal/version.BuiltBy=goreleaser
-      - -X github.com/EpicBlackWolfZ/microfat/internal/version.Vendor=EpicBlackWolfZ
+      - -X github.com/nodewright/microfat/internal/version.Version={{.Version}}
+      - -X github.com/nodewright/microfat/internal/version.Commit={{.Commit}}
+      - -X github.com/nodewright/microfat/internal/version.Date={{.CommitDate}}
+      - -X github.com/nodewright/microfat/internal/version.BuiltBy=goreleaser
+      - -X github.com/nodewright/microfat/internal/version.Vendor=nodewright
     hooks:
       post:
         - cmd: ./scripts/bundle-fat.sh "{{ .FullCommit }}" "{{ .CommitTimestamp }}"
@@ -227,8 +227,8 @@ sboms:
       - "SOURCE_DATE_EPOCH={{ .CommitTimestamp }}"
     args:
       - run
-      - '-ldflags=-X github.com/EpicBlackWolfZ/microfat/internal/version.Version={{ .Version }} -X github.com/EpicBlackWolfZ/microfat/internal/version.Commit={{ .FullCommit }}'
-      - github.com/EpicBlackWolfZ/microfat/internal/cmd/release-sbom
+      - '-ldflags=-X github.com/nodewright/microfat/internal/version.Version={{ .Version }} -X github.com/nodewright/microfat/internal/version.Commit={{ .FullCommit }}'
+      - github.com/nodewright/microfat/internal/cmd/release-sbom
       - $artifact
       - --output
       - spdx-json=$document
@@ -243,8 +243,8 @@ sboms:
       - "SOURCE_DATE_EPOCH={{ .CommitTimestamp }}"
     args:
       - run
-      - '-ldflags=-X github.com/EpicBlackWolfZ/microfat/internal/version.Version={{ .Version }} -X github.com/EpicBlackWolfZ/microfat/internal/version.Commit={{ .FullCommit }}'
-      - github.com/EpicBlackWolfZ/microfat/internal/cmd/release-sbom
+      - '-ldflags=-X github.com/nodewright/microfat/internal/version.Version={{ .Version }} -X github.com/nodewright/microfat/internal/version.Commit={{ .FullCommit }}'
+      - github.com/nodewright/microfat/internal/cmd/release-sbom
       - $artifact
       - --output
       - cyclonedx-json=$document
@@ -259,8 +259,8 @@ sboms:
       - "SOURCE_DATE_EPOCH={{ .CommitTimestamp }}"
     args:
       - run
-      - '-ldflags=-X github.com/EpicBlackWolfZ/microfat/internal/version.Version={{ .Version }} -X github.com/EpicBlackWolfZ/microfat/internal/version.Commit={{ .FullCommit }}'
-      - github.com/EpicBlackWolfZ/microfat/internal/cmd/release-sbom
+      - '-ldflags=-X github.com/nodewright/microfat/internal/version.Version={{ .Version }} -X github.com/nodewright/microfat/internal/version.Commit={{ .FullCommit }}'
+      - github.com/nodewright/microfat/internal/cmd/release-sbom
       - $artifact
       - --output
       - spdx-json=$document
@@ -273,8 +273,8 @@ sboms:
       - "SOURCE_DATE_EPOCH={{ .CommitTimestamp }}"
     args:
       - run
-      - '-ldflags=-X github.com/EpicBlackWolfZ/microfat/internal/version.Version={{ .Version }} -X github.com/EpicBlackWolfZ/microfat/internal/version.Commit={{ .FullCommit }}'
-      - github.com/EpicBlackWolfZ/microfat/internal/cmd/release-sbom
+      - '-ldflags=-X github.com/nodewright/microfat/internal/version.Version={{ .Version }} -X github.com/nodewright/microfat/internal/version.Commit={{ .FullCommit }}'
+      - github.com/nodewright/microfat/internal/cmd/release-sbom
       - $artifact
       - --output
       - cyclonedx-json=$document
@@ -295,7 +295,7 @@ release:
   # Evidence is attached before publishing because published releases are immutable.
   draft: true
   github:
-    owner: EpicBlackWolfZ
+    owner: nodewright
     name: microfat
 
 checksum:

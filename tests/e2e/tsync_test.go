@@ -11,7 +11,7 @@ import (
 	"github.com/stretchr/testify/require"
 	"golang.org/x/sys/unix"
 
-	"github.com/EpicBlackWolfZ/microfat/internal/testutil/seccomp"
+	"github.com/nodewright/microfat/internal/testutil/seccomp"
 )
 
 const (

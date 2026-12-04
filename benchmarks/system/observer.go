@@ -11,7 +11,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/EpicBlackWolfZ/microfat/benchmarks/schema"
+	"github.com/nodewright/microfat/benchmarks/schema"
 )
 
 // MaxObserverIntervalMS bounds the separate observer's sampling interval.

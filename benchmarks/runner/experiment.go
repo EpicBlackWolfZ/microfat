@@ -12,12 +12,12 @@ import (
 	"strings"
 	"time"
 
-	"github.com/EpicBlackWolfZ/microfat/benchmarks/compare"
-	"github.com/EpicBlackWolfZ/microfat/benchmarks/env"
-	"github.com/EpicBlackWolfZ/microfat/benchmarks/load"
-	"github.com/EpicBlackWolfZ/microfat/benchmarks/report"
-	"github.com/EpicBlackWolfZ/microfat/benchmarks/schema"
-	"github.com/EpicBlackWolfZ/microfat/benchmarks/system"
+	"github.com/nodewright/microfat/benchmarks/compare"
+	"github.com/nodewright/microfat/benchmarks/env"
+	"github.com/nodewright/microfat/benchmarks/load"
+	"github.com/nodewright/microfat/benchmarks/report"
+	"github.com/nodewright/microfat/benchmarks/schema"
+	"github.com/nodewright/microfat/benchmarks/system"
 )
 
 type ExperimentResult struct {

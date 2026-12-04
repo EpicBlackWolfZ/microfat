@@ -4,7 +4,7 @@ import (
 	"fmt"
 	"io"
 
-	"github.com/EpicBlackWolfZ/microfat/internal/pack"
+	"github.com/nodewright/microfat/internal/pack"
 )
 
 func printInspectBuildInfo(out io.Writer, bi *pack.BinaryBuildInfo) {

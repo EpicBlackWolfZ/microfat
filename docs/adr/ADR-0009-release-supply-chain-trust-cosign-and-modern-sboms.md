@@ -2,8 +2,8 @@
 
 - **Status**: Accepted (Retroactive — v0.2.5–v0.4)
 - **Date**: 2026-11-27
-- **Deciders**: Project Maintainer (@EpicBlackWolfZ)
-- **Related Issues**: [#429](https://github.com/EpicBlackWolfZ/microfat/pull/429), [#441](https://github.com/EpicBlackWolfZ/microfat/issues/441), [#449](https://github.com/EpicBlackWolfZ/microfat/pull/449), [#451](https://github.com/EpicBlackWolfZ/microfat/pull/451), [#473](https://github.com/EpicBlackWolfZ/microfat/issues/473), [#522](https://github.com/EpicBlackWolfZ/microfat/issues/522), [#536](https://github.com/EpicBlackWolfZ/microfat/issues/536), [#542](https://github.com/EpicBlackWolfZ/microfat/issues/542), [#545](https://github.com/EpicBlackWolfZ/microfat/issues/545), [#546](https://github.com/EpicBlackWolfZ/microfat/issues/546), [#523](https://github.com/EpicBlackWolfZ/microfat/issues/523), [#526](https://github.com/EpicBlackWolfZ/microfat/issues/526)
+- **Deciders**: Project Maintainer (@nodewright)
+- **Related Issues**: [#429](https://github.com/nodewright/microfat/pull/429), [#441](https://github.com/nodewright/microfat/issues/441), [#449](https://github.com/nodewright/microfat/pull/449), [#451](https://github.com/nodewright/microfat/pull/451), [#473](https://github.com/nodewright/microfat/issues/473), [#522](https://github.com/nodewright/microfat/issues/522), [#536](https://github.com/nodewright/microfat/issues/536), [#542](https://github.com/nodewright/microfat/issues/542), [#545](https://github.com/nodewright/microfat/issues/545), [#546](https://github.com/nodewright/microfat/issues/546), [#523](https://github.com/nodewright/microfat/issues/523), [#526](https://github.com/nodewright/microfat/issues/526)
 - **Related Specs**: [SPEC Index](../specs/README.md) (`SPEC-0008`), [Release Verification](../release-verification.md), [Release Artifacts](../release-artifacts.md), [Security Standards Compliance Matrix](../security-standards-compliance.md)
 - **Supersedes**: None
 - **Superseded By**: None

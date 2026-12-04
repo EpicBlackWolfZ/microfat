@@ -7,7 +7,7 @@ import (
 	"os"
 	"time"
 
-	"github.com/EpicBlackWolfZ/microfat/internal/benchmarkcleanup"
+	"github.com/nodewright/microfat/internal/benchmarkcleanup"
 )
 
 func main() {

@@ -10,8 +10,8 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/EpicBlackWolfZ/microfat/benchmarks/process"
-	"github.com/EpicBlackWolfZ/microfat/internal/benchmarkmatrix"
+	"github.com/nodewright/microfat/benchmarks/process"
+	"github.com/nodewright/microfat/internal/benchmarkmatrix"
 	"github.com/stretchr/testify/require"
 )
 

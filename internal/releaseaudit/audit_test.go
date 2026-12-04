@@ -16,7 +16,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/EpicBlackWolfZ/microfat/benchmarks/process"
+	"github.com/nodewright/microfat/benchmarks/process"
 	"github.com/stretchr/testify/require"
 )
 
@@ -205,7 +205,9 @@ func TestAuthenticationPrecedesProducts(t *testing.T) {
 			runner := runnerFor(t, func(_ context.Context, spec process.Spec) (Result, error) {
 				calls++
 				require.Equal(t, "cosign", spec.Path)
-				require.Contains(t, spec.Args, "https://github.com/"+Repository+"/.github/workflows/release.yml@refs/tags/v0.2.4")
+				wantIdentity := "https://github.com/" + RepositoryForVersion(options.Version) +
+					"/.github/workflows/release.yml@refs/tags/v0.2.4"
+				require.Contains(t, spec.Args, wantIdentity)
 				require.Contains(t, spec.Args, options.Source)
 				require.Contains(t, spec.Args, "https://token.actions.githubusercontent.com")
 				if failure == "signature" {

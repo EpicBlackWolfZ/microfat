@@ -9,8 +9,8 @@ import (
 	"path/filepath"
 	"strings"
 
-	"github.com/EpicBlackWolfZ/microfat/internal/inputfile"
-	"github.com/EpicBlackWolfZ/microfat/internal/releasechecksums"
+	"github.com/nodewright/microfat/internal/inputfile"
+	"github.com/nodewright/microfat/internal/releasechecksums"
 )
 
 // ValidateChecksums parses and verifies distDir/checksums.txt against the ReleaseContract.

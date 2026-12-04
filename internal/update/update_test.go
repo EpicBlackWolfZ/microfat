@@ -14,8 +14,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/EpicBlackWolfZ/microfat/internal/install"
-	"github.com/EpicBlackWolfZ/microfat/internal/installrelease"
+	"github.com/nodewright/microfat/internal/install"
+	"github.com/nodewright/microfat/internal/installrelease"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )

@@ -1,0 +1,49 @@
+name: Accessibility Report
+description: Report a CLI, Task output, or documentation accessibility barrier
+title: "[a11y]: "
+labels: ["accessibility"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thank you for helping make `microfat` more accessible across terminal workflows, assistive technologies, and documentation.
+        For security vulnerabilities, please use [GitHub Security Advisories](https://github.com/nodewright/microfat/security/advisories/new) instead.
+
+  - type: dropdown
+    id: surface
+    attributes:
+      label: Affected Surface
+      description: Where did you encounter the accessibility barrier?
+      options:
+        - microfat CLI output or --help
+        - Launcher stub output (--microfat:info / errors)
+        - Task developer workflow / terminal colors
+        - Installer or Homebrew output
+        - Documentation / Markdown / GitHub templates
+        - Other
+    validations:
+      required: true
+
+  - type: textarea
+    id: barrier
+    attributes:
+      label: Accessibility Barrier Description
+      description: Describe the barrier, steps to reproduce, and what makes the current behavior inaccessible.
+    validations:
+      required: true
+
+  - type: textarea
+    id: expected
+    attributes:
+      label: Expected Accessible Behavior
+      description: Describe what accessible output, navigation, or structure you expected instead.
+    validations:
+      required: true
+
+  - type: textarea
+    id: environment
+    attributes:
+      label: Environment & Assistive Technology
+      description: Share your OS, terminal emulator or browser, screen reader (if any), and environment flags (`NO_COLOR=1`, `TERM`, etc.).
+    validations:
+      required: false

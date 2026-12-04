@@ -8,7 +8,7 @@ import (
 	"os"
 	"slices"
 
-	"github.com/EpicBlackWolfZ/microfat/benchmarks/schema"
+	"github.com/nodewright/microfat/benchmarks/schema"
 )
 
 // ReadLegacy accepts original v1 envelopes and raw v1 payloads without rewriting their digest bytes.

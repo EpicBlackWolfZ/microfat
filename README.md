@@ -1,12 +1,12 @@
 # Microfat
 
-[![Go Reference](https://pkg.go.dev/badge/github.com/EpicBlackWolfZ/microfat.svg)](https://pkg.go.dev/github.com/EpicBlackWolfZ/microfat)
-[![GitHub Release](https://img.shields.io/github/v/release/EpicBlackWolfZ/microfat?logo=github)](https://github.com/EpicBlackWolfZ/microfat/releases)
-[![CI Status](https://img.shields.io/github/actions/workflow/status/EpicBlackWolfZ/microfat/ci.yml?branch=main&logo=github&label=CI)](https://github.com/EpicBlackWolfZ/microfat/actions/workflows/ci.yml)
-[![CodeQL](https://img.shields.io/github/actions/workflow/status/EpicBlackWolfZ/microfat/codeql.yml?branch=main&logo=github&label=CodeQL)](https://github.com/EpicBlackWolfZ/microfat/actions/workflows/codeql.yml)
-[![OpenSSF Scorecard](https://api.scorecard.dev/projects/github.com/EpicBlackWolfZ/microfat/badge)](https://scorecard.dev/viewer/?uri=github.com/EpicBlackWolfZ/microfat)
-[![CodeFactor](https://www.codefactor.io/repository/github/epicblackwolfz/microfat/badge)](https://www.codefactor.io/repository/github/epicblackwolfz/microfat)
-[![codecov](https://codecov.io/gh/EpicBlackWolfZ/microfat/branch/main/graph/badge.svg)](https://codecov.io/gh/EpicBlackWolfZ/microfat)
+[![Go Reference](https://pkg.go.dev/badge/github.com/nodewright/microfat.svg)](https://pkg.go.dev/github.com/nodewright/microfat)
+[![GitHub Release](https://img.shields.io/github/v/release/nodewright/microfat?logo=github)](https://github.com/nodewright/microfat/releases)
+[![CI Status](https://img.shields.io/github/actions/workflow/status/nodewright/microfat/ci.yml?branch=main&logo=github&label=CI)](https://github.com/nodewright/microfat/actions/workflows/ci.yml)
+[![CodeQL](https://img.shields.io/github/actions/workflow/status/nodewright/microfat/codeql.yml?branch=main&logo=github&label=CodeQL)](https://github.com/nodewright/microfat/actions/workflows/codeql.yml)
+[![OpenSSF Scorecard](https://api.scorecard.dev/projects/github.com/nodewright/microfat/badge)](https://scorecard.dev/viewer/?uri=github.com/nodewright/microfat)
+[![CodeFactor](https://www.codefactor.io/repository/github/nodewright/microfat/badge)](https://www.codefactor.io/repository/github/nodewright/microfat)
+[![codecov](https://codecov.io/gh/nodewright/microfat/branch/main/graph/badge.svg)](https://codecov.io/gh/nodewright/microfat)
 [![License](https://img.shields.io/badge/License-Apache_2.0-blue.svg)](LICENSE)
 
 **Microfat** combines multiple CPU microarchitecture-specific ELF binaries (`v1`, `v2`, `v3`, `v4` or `v8.0`..`v9.5`) into a single, self-dispatching Linux executable with no persistent launcher process, automatic container resource tuning (`GOMEMLIMIT` & `GOMAXPROCS`), and payload integrity verification.
@@ -45,6 +45,7 @@ Explore the specialized deep-dive documentation in the [`docs/`](docs/) and [`ex
 | [**Security Standards Compliance**](docs/security-standards-compliance.md) | Evidence-backed standards matrix, `v0.5.0` conformance targets (TLS 1.3, SLSA, CRA, BSI TR-03183-2, FIPS 180-4), and explicit scope boundaries. |
 | [**NIST SSDF Self-Attestation**](docs/nist-ssdf-self-attestation.md) | Formal NIST SP 800-218 v1.1 practice mapping and technical self-attestation for `v0.5.0`. |
 | [**Vulnerability Response Playbook**](docs/vulnerability-response-playbook.md) | Best-effort vulnerability triage targets, 24h/72h/14d ENISA/CSIRT readiness workflow, OpenVEX v0.2.0 publishing, and [post-incident RCA template](docs/templates/security-rca-template.md). |
+| [**Accessibility Statement**](ACCESSIBILITY.md) | Terminal `NO_COLOR`/`--json` accessibility features, documentation standards, testing, and barrier reporting targets. |
 | [**Native Runtime Qualification**](docs/runtime-qualification.md) | Concurrent cache and kernel-policy testing, replay, and signed-candidate release gates. |
 | [**Production Roadmap**](docs/roadmap.md) | Release priorities, safety gates and experimental scope. |
 | 📊 [**Demo & Benchmark Suite**](examples/demo/README.md) | Multi-workload benchmark application testing SIMD vector math, JSON/Zstd processing, and concurrent workers. |
@@ -74,15 +75,18 @@ See [update options and recovery](docs/installation.md#explicit-release-checks-a
 
 #### Homebrew on Linux
 
-The official shared tap is [`EpicBlackWolfZ/homebrew-tap`](https://github.com/EpicBlackWolfZ/homebrew-tap).
+The official shared tap is [`nodewright/homebrew-tap`](https://github.com/nodewright/homebrew-tap).
 The authenticated v0.4.1 recipe is available and its public installation passed on native amd64 and arm64.
 The Linux cask installs the CLI and both launcher stubs together:
 
 ```bash
-brew install --cask EpicBlackWolfZ/tap/microfat
+brew install --cask nodewright/tap/microfat
 brew upgrade --cask microfat
 brew uninstall --cask microfat
 ```
+
+> [!NOTE]
+> **Namespace migration (`v0.4.1` -> `v0.5.0`)**: This repository moved from `EpicBlackWolfZ/microfat` to `nodewright/microfat`. Releases up to `v0.4.1` remain cryptographically signed under the legacy `EpicBlackWolfZ/microfat` identity; if you previously installed via Homebrew, switch taps once with `brew untap EpicBlackWolfZ/tap && brew install --cask nodewright/tap/microfat`, and standalone `<= v0.4.1` users should re-run the latest `scripts/install.sh` bootstrap once when moving to `v0.5.0+` because the older binary's embedded updater checks the prior owner identity.
 
 Supported platforms are Linux amd64 and arm64. Qualification follows `HOMEBREW_SOURCE` in
 [the shared tool definitions](.config/tool-versions.env).
@@ -108,7 +112,7 @@ The [v0.4.0 record](docs/releases/v0.4.0.md#release-acceptance),
 
 #### Via Go Toolchain
 ```bash
-go install github.com/EpicBlackWolfZ/microfat/cmd/microfat@latest
+go install github.com/nodewright/microfat/cmd/microfat@latest
 # Companion launcher stubs (`microfat-stub-minimal` default, `microfat-stub` full) are built in Rust;
 # install a release archive / Homebrew package or run `task build` from a source checkout so `microfat`
 # finds `microfat-stub-minimal` / `microfat-stub` beside it or on $PATH.
@@ -259,7 +263,7 @@ Add a blank import to auto-tune `debug.SetMemoryLimit` (90% container ceiling) a
 package main
 
 import (
-	_ "github.com/EpicBlackWolfZ/microfat/runtimeinit/autoload"
+	_ "github.com/nodewright/microfat/runtimeinit/autoload"
 )
 
 func main() {
@@ -274,7 +278,7 @@ For explicit control, custom profiles, or headroom overrides:
 package main
 
 import (
-	"github.com/EpicBlackWolfZ/microfat/runtimeinit"
+	"github.com/nodewright/microfat/runtimeinit"
 )
 
 func main() {

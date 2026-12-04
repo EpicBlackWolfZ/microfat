@@ -6,7 +6,7 @@ import (
 	"fmt"
 	"runtime"
 
-	"github.com/EpicBlackWolfZ/microfat/internal/memfd"
+	"github.com/nodewright/microfat/internal/memfd"
 )
 
 // MemfdSupportObservation records the outcome of host memfd prerequisite checks.

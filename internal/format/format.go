@@ -15,7 +15,7 @@ import (
 	"strings"
 	"syscall"
 
-	"github.com/EpicBlackWolfZ/microfat/internal/microarch"
+	"github.com/nodewright/microfat/internal/microarch"
 )
 
 // Constants for binary layout and verification.

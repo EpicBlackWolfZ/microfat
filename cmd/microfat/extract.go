@@ -7,10 +7,10 @@ import (
 	"path/filepath"
 	"strings"
 
-	"github.com/EpicBlackWolfZ/microfat/internal/format"
-	"github.com/EpicBlackWolfZ/microfat/internal/inputfile"
-	"github.com/EpicBlackWolfZ/microfat/internal/microarch"
-	"github.com/EpicBlackWolfZ/microfat/internal/pack"
+	"github.com/nodewright/microfat/internal/format"
+	"github.com/nodewright/microfat/internal/inputfile"
+	"github.com/nodewright/microfat/internal/microarch"
+	"github.com/nodewright/microfat/internal/pack"
 	"github.com/spf13/cobra"
 )
 

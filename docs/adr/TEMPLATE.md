@@ -2,8 +2,8 @@
 
 - **Status**: Proposed | Accepted | Accepted (Retroactive — v0.x) | Superseded by ADR-XXXX
 - **Date**: YYYY-MM-DD
-- **Deciders**: Project Maintainer (@EpicBlackWolfZ)
-- **Related Issues**: [#NNNN](https://github.com/EpicBlackWolfZ/microfat/issues/NNNN)
+- **Deciders**: Project Maintainer (@nodewright)
+- **Related Issues**: [#NNNN](https://github.com/nodewright/microfat/issues/NNNN)
 - **Related Specs**: `docs/specs/SPEC-NNNN-slug.md`
 - **Supersedes**: None
 - **Superseded By**: None

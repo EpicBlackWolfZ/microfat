@@ -5,7 +5,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/EpicBlackWolfZ/microfat/benchmarks/workloads"
+	"github.com/nodewright/microfat/benchmarks/workloads"
 
 	"github.com/stretchr/testify/require"
 )

@@ -14,7 +14,7 @@ import (
 	"slices"
 	"time"
 
-	"github.com/EpicBlackWolfZ/microfat/internal/pack"
+	"github.com/nodewright/microfat/internal/pack"
 )
 
 const (

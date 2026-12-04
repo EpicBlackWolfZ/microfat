@@ -14,8 +14,8 @@ import (
 	"strings"
 	"sync"
 
-	"github.com/EpicBlackWolfZ/microfat/internal/codec"
-	"github.com/EpicBlackWolfZ/microfat/internal/format"
+	"github.com/nodewright/microfat/internal/codec"
+	"github.com/nodewright/microfat/internal/format"
 )
 
 const (

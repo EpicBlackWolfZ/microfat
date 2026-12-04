@@ -17,8 +17,8 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/EpicBlackWolfZ/microfat/internal/format"
-	"github.com/EpicBlackWolfZ/microfat/internal/pack"
+	"github.com/nodewright/microfat/internal/format"
+	"github.com/nodewright/microfat/internal/pack"
 	"golang.org/x/sys/unix"
 )
 

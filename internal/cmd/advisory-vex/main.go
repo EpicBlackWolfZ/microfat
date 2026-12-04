@@ -16,7 +16,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/EpicBlackWolfZ/microfat/internal/vex"
+	"github.com/nodewright/microfat/internal/vex"
 )
 
 const (
@@ -28,7 +28,7 @@ const (
 	sha256Len      = sha256.Size * 2
 
 	defaultBaselinePath = ".config/vex-baseline.json"
-	releaseDownloadURL  = "https://github.com/EpicBlackWolfZ/microfat/releases/download/"
+	releaseDownloadURL  = "https://github.com/nodewright/microfat/releases/download/"
 )
 
 type generateConfig struct {

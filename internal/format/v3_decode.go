@@ -8,7 +8,7 @@ import (
 	"io"
 	"math"
 
-	"github.com/EpicBlackWolfZ/microfat/internal/codec"
+	"github.com/nodewright/microfat/internal/codec"
 )
 
 // ReadVerifiedV3Dictionary reads and verifies the optional Format v3 shared Zstd dictionary.

@@ -7,7 +7,7 @@ import (
 	"os"
 	"path/filepath"
 
-	"github.com/EpicBlackWolfZ/microfat/internal/inputfile"
+	"github.com/nodewright/microfat/internal/inputfile"
 )
 
 const distributionFile = "microfat-distribution.json"

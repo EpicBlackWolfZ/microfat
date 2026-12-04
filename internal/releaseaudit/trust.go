@@ -16,11 +16,24 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/EpicBlackWolfZ/microfat/internal/releasecheck"
-	"github.com/EpicBlackWolfZ/microfat/internal/sbom"
+	"github.com/nodewright/microfat/internal/releasecheck"
+	"github.com/nodewright/microfat/internal/sbom"
 )
 
-const Repository = "EpicBlackWolfZ/microfat"
+const (
+	Repository       = "nodewright/microfat"
+	LegacyRepository = "EpicBlackWolfZ/microfat"
+)
+
+// RepositoryForVersion returns the GitHub owner/repository that published and signed version.
+// Releases prior to v0.5.0 were published and signed under EpicBlackWolfZ/microfat.
+func RepositoryForVersion(version string) string {
+	if !releasecheck.UsesRustStubs(version) {
+		return LegacyRepository
+	}
+	return Repository
+}
+
 const cliName = "microfat"
 const fullStub = "microfat-stub"
 const minimalStub = "microfat-stub-minimal"
@@ -45,7 +58,7 @@ func (o Options) Validate(goos, goarch string) error {
 }
 
 func Authenticate(options Options, runner Runner) (map[string]string, error) {
-	identity := "https://github.com/" + Repository + "/.github/workflows/release.yml@refs/tags/v" + options.Version
+	identity := "https://github.com/" + RepositoryForVersion(options.Version) + "/.github/workflows/release.yml@refs/tags/v" + options.Version
 	_, err := runner.Run([]string{"cosign", "verify-blob", "--certificate-identity", identity, "--certificate-oidc-issuer",
 		"https://token.actions.githubusercontent.com", "--certificate-github-workflow-sha", options.Source,
 		"--bundle", filepath.Join(options.Dist, "checksums.txt.sig"), filepath.Join(options.Dist, "checksums.txt")}, nil, true)

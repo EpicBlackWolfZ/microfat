@@ -11,10 +11,10 @@ import (
 	"os/signal"
 	"syscall"
 
-	"github.com/EpicBlackWolfZ/microfat"
-	"github.com/EpicBlackWolfZ/microfat/internal/releaseaudit"
-	"github.com/EpicBlackWolfZ/microfat/internal/releasecheck"
-	"github.com/EpicBlackWolfZ/microfat/internal/runtimequalify"
+	"github.com/nodewright/microfat"
+	"github.com/nodewright/microfat/internal/releaseaudit"
+	"github.com/nodewright/microfat/internal/releasecheck"
+	"github.com/nodewright/microfat/internal/runtimequalify"
 )
 
 func run(ctx context.Context, args []string, out io.Writer, execute releaseaudit.Execute) error {

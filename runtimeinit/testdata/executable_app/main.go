@@ -4,7 +4,7 @@ import (
 	"fmt"
 	"os"
 
-	"github.com/EpicBlackWolfZ/microfat/runtimeinit"
+	"github.com/nodewright/microfat/runtimeinit"
 )
 
 func main() {

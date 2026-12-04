@@ -26,7 +26,7 @@ var (
 	Commit            = defaultCommit
 	Date              = defaultDate
 	BuiltBy           = defaultBuiltBy
-	Vendor            = "EpicBlackWolfZ"
+	Vendor            = "nodewright"
 	OS                = runtime.GOOS
 	Arch              = runtime.GOARCH
 	readBuildInfoFunc = debug.ReadBuildInfo

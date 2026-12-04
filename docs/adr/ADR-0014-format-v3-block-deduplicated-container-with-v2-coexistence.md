@@ -2,8 +2,8 @@
 
 - **Status**: Accepted
 - **Date**: 2026-11-27
-- **Deciders**: Project Maintainer (@EpicBlackWolfZ)
-- **Related Issues**: [#410](https://github.com/EpicBlackWolfZ/microfat/issues/410), [#500](https://github.com/EpicBlackWolfZ/microfat/issues/500), [#523](https://github.com/EpicBlackWolfZ/microfat/issues/523), [#526](https://github.com/EpicBlackWolfZ/microfat/issues/526), [#529](https://github.com/EpicBlackWolfZ/microfat/issues/529), [#530](https://github.com/EpicBlackWolfZ/microfat/issues/530), [#533](https://github.com/EpicBlackWolfZ/microfat/issues/533), [#537](https://github.com/EpicBlackWolfZ/microfat/issues/537)
+- **Deciders**: Project Maintainer (@nodewright)
+- **Related Issues**: [#410](https://github.com/nodewright/microfat/issues/410), [#500](https://github.com/nodewright/microfat/issues/500), [#523](https://github.com/nodewright/microfat/issues/523), [#526](https://github.com/nodewright/microfat/issues/526), [#529](https://github.com/nodewright/microfat/issues/529), [#530](https://github.com/nodewright/microfat/issues/530), [#533](https://github.com/nodewright/microfat/issues/533), [#537](https://github.com/nodewright/microfat/issues/537)
 - **Related Specs**: [SPEC Index](../specs/README.md) (`SPEC-0001`, `SPEC-0010`), [ADR-0001](../design/adr-0001-formal-verification-and-v3-lab.md), [ADR-0002](ADR-0002-format-v2-compact-binary-index-and-v1-removal.md)
 - **Supersedes**: None (extends Format v2 with Format v3 coexistence)
 - **Superseded By**: None

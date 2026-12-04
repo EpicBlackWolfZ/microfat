@@ -6,8 +6,8 @@ import (
 	"math/rand/v2"
 	"testing"
 
-	"github.com/EpicBlackWolfZ/microfat/internal/format"
-	"github.com/EpicBlackWolfZ/microfat/internal/testutil"
+	"github.com/nodewright/microfat/internal/format"
+	"github.com/nodewright/microfat/internal/testutil"
 )
 
 const (

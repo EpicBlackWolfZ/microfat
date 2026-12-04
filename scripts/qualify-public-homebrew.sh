@@ -123,7 +123,7 @@ actual_prefix=$("${brew_environment[@]}" "${brew_binary}" --prefix)
 payload_source="${qual_root}/published/dist/${helper_name}"
 expected_helper=$(jq -er --arg helper "${helper_name}" '.assets[$helper]' "${verification}")
 [[ -f ${payload_source} && ! -L ${payload_source} ]] || fail 'published payload helper is not a regular file'
-actual_helper=$(digest_file "${payload_source}")
+actual_helper=$(set -e; digest_file "${payload_source}")
 [[ ${actual_helper} == "${expected_helper}" ]] || fail 'published payload helper does not match authenticated evidence'
 payload="${evidence_root}/payload-helper"
 cp -- "${payload_source}" "${payload}"
@@ -150,7 +150,7 @@ verify_installation() {
         owner=$(stat -c '%u' -- "${resolved}")
         [[ ${owner} == "${EUID}" ]] || fail 'product is not owned by the fixture user'
         expected=$(jq -er --arg arch "${native_arch}" --arg product "${product}" '.products[$arch][$product]' "${verification}")
-        actual=$(digest_file "${resolved}")
+        actual=$(set -e; digest_file "${resolved}")
         [[ ${actual} == "${expected}" ]] || fail "Homebrew changed ${product} bytes"
         printf '%s  %s\n' "${actual}" "${product}" >> "${evidence_root}/product-hashes-${phase}.txt"
     done
@@ -216,20 +216,20 @@ verify_installation() {
 
 # Acquire the real public tap and verify its reviewed source before evaluating
 # installation actions. The subsequent install uses the exact documented command.
-run_recorded success tap.log "${brew_environment[@]}" "${brew_binary}" tap EpicBlackWolfZ/tap
-tap_root=$("${brew_environment[@]}" "${brew_binary}" --repository EpicBlackWolfZ/tap)
-[[ ${tap_root} == "${brew_prefix}/Homebrew/Library/Taps/epicblackwolfz/homebrew-tap" ]] || fail 'unexpected remote tap directory'
+run_recorded success tap.log "${brew_environment[@]}" "${brew_binary}" tap nodewright/tap
+tap_root=$("${brew_environment[@]}" "${brew_binary}" --repository nodewright/tap)
+[[ ${tap_root} == "${brew_prefix}/Homebrew/Library/Taps/nodewright/homebrew-tap" ]] || fail 'unexpected remote tap directory'
 actual_tap_source=$(git -C "${tap_root}" rev-parse HEAD)
 printf '%s\n' "${actual_tap_source}" > "${evidence_root}/tap-source.txt"
 [[ ${actual_tap_source} == "${tap_source}" ]] || fail 'public tap source differs from the reviewed recipe commit'
 tap_remote=$(git -C "${tap_root}" remote get-url origin)
-[[ ${tap_remote,,} == https://github.com/epicblackwolfz/homebrew-tap || \
-    ${tap_remote,,} == https://github.com/epicblackwolfz/homebrew-tap.git ]] || fail 'public tap has an unexpected origin'
-actual_recipe=$(digest_file "${tap_root}/Casks/microfat.rb")
+[[ ${tap_remote,,} == https://github.com/nodewright/homebrew-tap || \
+    ${tap_remote,,} == https://github.com/nodewright/homebrew-tap.git ]] || fail 'public tap has an unexpected origin'
+actual_recipe=$(set -e; digest_file "${tap_root}/Casks/microfat.rb")
 expected_recipe=$(jq -er '.recipe_sha256' "${verification}")
 printf '%s  Casks/microfat.rb\n' "${actual_recipe}" > "${evidence_root}/cask.sha256"
 [[ ${actual_recipe} == "${expected_recipe}" ]] || fail 'public recipe differs from authenticated generation'
-run_recorded success install.log "${brew_environment[@]}" "${brew_binary}" install --cask EpicBlackWolfZ/tap/microfat
+run_recorded success install.log "${brew_environment[@]}" "${brew_binary}" install --cask nodewright/tap/microfat
 verify_installation install
 run_recorded success reinstall.log "${brew_environment[@]}" "${brew_binary}" reinstall --cask microfat
 verify_installation reinstall
@@ -248,7 +248,7 @@ done
 [[ -d ${qual_root}/payload-cache ]] || fail 'uninstall removed workload cache'
 script_path=$(realpath -e -- "${BASH_SOURCE[0]}")
 qualification_source=$(git -C "${script_path%/*}/.." rev-parse HEAD)
-script_digest=$(digest_file "${script_path}")
+script_digest=$(set -e; digest_file "${script_path}")
 jq -n --slurpfile verified "${verification}" --arg tag "${release_tag}" --arg arch "${native_arch}" \
     --arg tap_source "${tap_source}" --arg qualification_source "${qualification_source}" --arg script_sha256 "${script_digest}" \
     --arg recipe_sha256 "${actual_recipe}" --arg brew_source "${brew_source}" \

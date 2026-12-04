@@ -5,7 +5,7 @@ package env
 import (
 	"runtime"
 
-	"github.com/EpicBlackWolfZ/microfat/benchmarks/schema"
+	"github.com/nodewright/microfat/benchmarks/schema"
 )
 
 // Detector gathers host hardware metrics and process execution context.

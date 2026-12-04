@@ -9,10 +9,10 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/EpicBlackWolfZ/microfat/benchmarks/ci"
-	"github.com/EpicBlackWolfZ/microfat/benchmarks/load"
-	"github.com/EpicBlackWolfZ/microfat/benchmarks/report"
-	"github.com/EpicBlackWolfZ/microfat/benchmarks/schema"
+	"github.com/nodewright/microfat/benchmarks/ci"
+	"github.com/nodewright/microfat/benchmarks/load"
+	"github.com/nodewright/microfat/benchmarks/report"
+	"github.com/nodewright/microfat/benchmarks/schema"
 )
 
 type Summary struct {

@@ -3,7 +3,7 @@
 package runtimeinit
 
 import (
-	"github.com/EpicBlackWolfZ/microfat/internal/cgroup"
+	"github.com/nodewright/microfat/internal/cgroup"
 )
 
 // Profile represents a workload-aware Go runtime garbage collection tuning profile.

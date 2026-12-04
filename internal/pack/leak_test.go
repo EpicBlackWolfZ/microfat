@@ -4,7 +4,7 @@ import (
 	"os"
 	"testing"
 
-	"github.com/EpicBlackWolfZ/microfat/internal/testutil"
+	"github.com/nodewright/microfat/internal/testutil"
 )
 
 func TestMain(m *testing.M) {

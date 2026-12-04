@@ -11,8 +11,8 @@ import (
 	"os/signal"
 	"syscall"
 
-	"github.com/EpicBlackWolfZ/microfat/benchmarks/process"
-	"github.com/EpicBlackWolfZ/microfat/internal/releaseworkflow"
+	"github.com/nodewright/microfat/benchmarks/process"
+	"github.com/nodewright/microfat/internal/releaseworkflow"
 )
 
 func run(args []string, env releaseworkflow.Environment, gh releaseworkflow.Command, out io.Writer) error {

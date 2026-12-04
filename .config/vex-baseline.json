@@ -1,14 +1,14 @@
 {
   "@context": "https://openvex.dev/ns/v0.2.0",
-  "@id": "https://github.com/EpicBlackWolfZ/microfat/security/vex/baseline",
-  "author": "EpicBlackWolfZ",
+  "@id": "https://github.com/nodewright/microfat/security/vex/baseline",
+  "author": "nodewright",
   "role": "Project Maintainer & Security Contact",
   "timestamp": "2026-12-03T00:00:00Z",
   "version": 1,
-  "tooling": "https://github.com/EpicBlackWolfZ/microfat",
+  "tooling": "https://github.com/nodewright/microfat",
   "statements": [
     {
-      "@id": "https://github.com/EpicBlackWolfZ/microfat/security/vex/baseline#GO-2026-6865",
+      "@id": "https://github.com/nodewright/microfat/security/vex/baseline#GO-2026-6865",
       "vulnerability": {
         "@id": "https://pkg.go.dev/vuln/GO-2026-6865",
         "name": "GO-2026-6865",
@@ -21,9 +21,9 @@
       "timestamp": "2026-12-03T00:00:00Z",
       "products": [
         {
-          "@id": "https://github.com/EpicBlackWolfZ/microfat",
+          "@id": "https://github.com/nodewright/microfat",
           "identifiers": {
-            "purl": "pkg:golang/github.com/EpicBlackWolfZ/microfat"
+            "purl": "pkg:golang/github.com/nodewright/microfat"
           },
           "subcomponents": [
             {
@@ -35,7 +35,7 @@
         }
       ],
       "status": "not_affected",
-      "supplier": "EpicBlackWolfZ",
+      "supplier": "nodewright",
       "justification": "vulnerable_code_not_present",
       "impact_statement": "Shipped releases build against github.com/klauspost/compress v1.20.5 (patched in v1.20.2); v1.20.0 exists only inside the frozen historical test fixture internal/sbom/testdata/archive.cdx.json.",
       "status_notes": "Baseline triage recorded for OpenSSF Scorecard and static fixture scanners; non-shipped test fixtures do not represent shipped runtime code."

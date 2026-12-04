@@ -12,7 +12,7 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/EpicBlackWolfZ/microfat/internal/releasecheck"
+	"github.com/nodewright/microfat/internal/releasecheck"
 )
 
 const (

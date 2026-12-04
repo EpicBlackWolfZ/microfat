@@ -1,8 +1,8 @@
 # Homebrew release maintenance
 
-Issue [#205](https://github.com/EpicBlackWolfZ/microfat/issues/205) implements the official Linux
-cask in the shared [EpicBlackWolfZ/homebrew-tap](https://github.com/EpicBlackWolfZ/homebrew-tap)
-repository. The Homebrew identifier is `EpicBlackWolfZ/tap`; future packages can coexist in the
+Issue [#205](https://github.com/nodewright/microfat/issues/205) implements the official Linux
+cask in the shared [nodewright/homebrew-tap](https://github.com/nodewright/homebrew-tap)
+repository. The Homebrew identifier is `nodewright/tap`; future packages can coexist in the
 same repository. Only `Casks/microfat.rb` belongs to microfat's automatic update path.
 
 The [v0.4.1 acceptance record](releases/v0.4.1.md#release-acceptance) tracks the current immutable
@@ -56,7 +56,7 @@ Approval-required runs and event suppression by GITHUB_TOKEN are separate condit
 For a missing run, the tap supports explicit full CI on the recipe branch, for example:
 
 ```bash
-gh workflow run ci.yml --repo EpicBlackWolfZ/homebrew-tap --ref chore/microfat-v0.4.1
+gh workflow run ci.yml --repo nodewright/homebrew-tap --ref chore/microfat-v0.4.1
 ```
 
 Require completed checks at the recipe's final head: **Scripts and update policy**, native Homebrew
@@ -74,7 +74,7 @@ product release. Dependency/action/tool updates require review. Qualification us
 release and source commit in `HOMEBREW_SOURCE` in [the shared tool definitions](../.config/tool-versions.env).
 
 The production generator accepts only exact stable public immutable releases from
-`EpicBlackWolfZ/microfat`, starting at v0.3.0. It freezes the release ID, tag and source commit,
+`nodewright/microfat` (and pre-`v0.5.0` signatures issued under `EpicBlackWolfZ/microfat`), starting at v0.3.0. It freezes the release ID, tag and source commit,
 downloads the complete expected inventory into new private staging, and authenticates an
 independently SHA-pinned Cosign from the shared tool definitions. Signature verification uses the exact official release
 workflow/tag identity, GitHub issuer and source SHA. See [release verification](release-verification.md).

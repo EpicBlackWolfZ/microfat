@@ -4,7 +4,7 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/EpicBlackWolfZ/microfat/benchmarks/schema"
+	"github.com/nodewright/microfat/benchmarks/schema"
 )
 
 // Duration precision may differ across the load generator and observer clocks.

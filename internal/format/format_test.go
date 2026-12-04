@@ -17,7 +17,7 @@ import (
 
 	"golang.org/x/sys/unix"
 
-	"github.com/EpicBlackWolfZ/microfat/internal/codec"
+	"github.com/nodewright/microfat/internal/codec"
 	"github.com/stretchr/testify/require"
 )
 

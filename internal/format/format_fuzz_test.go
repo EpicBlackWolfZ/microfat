@@ -6,7 +6,7 @@ import (
 	"encoding/binary"
 	"testing"
 
-	"github.com/EpicBlackWolfZ/microfat/internal/codec"
+	"github.com/nodewright/microfat/internal/codec"
 )
 
 func FuzzUnmarshalBinaryIndex(f *testing.F) {

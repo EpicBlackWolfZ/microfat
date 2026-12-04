@@ -6,7 +6,7 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/EpicBlackWolfZ/microfat/internal/memfd"
+	"github.com/nodewright/microfat/internal/memfd"
 	"golang.org/x/sys/unix"
 )
 

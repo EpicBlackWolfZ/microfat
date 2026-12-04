@@ -6,8 +6,8 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/EpicBlackWolfZ/microfat/internal/builder"
-	"github.com/EpicBlackWolfZ/microfat/internal/microarch"
+	"github.com/nodewright/microfat/internal/builder"
+	"github.com/nodewright/microfat/internal/microarch"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )

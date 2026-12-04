@@ -14,7 +14,7 @@ also retains the simpler selector; it remains a separate cohort.
 ## Frozen source and collection
 
 Measured source is `39a7fccc97061b588a9ef17bc104ebcbb328aa89` in
-[run 40111512777, attempt 1](https://github.com/EpicBlackWolfZ/microfat/actions/runs/40111512777).
+[run 40111512777, attempt 1](https://github.com/nodewright/microfat/actions/runs/40111512777).
 Each native runtime job collected exactly **304 selector rows** (19 fixtures ×
 two implementations × eight repetitions) and **32 current-only process rows**
 (four modes × eight). Both benchmark logs report `PASS`; all expected groups and
@@ -43,10 +43,10 @@ nor resource isolation. OS page cache and shared-host activity remain uncontroll
 Original runtime artifacts were downloaded as ZIPs, retained intact locally and verified
 against both the GitHub-reported SHA-256 and byte count before selective extraction:
 
-- [Native amd64 artifact 12567266928](https://github.com/EpicBlackWolfZ/microfat/actions/runs/40111512777/artifacts/12567266928),
+- [Native amd64 artifact 12567266928](https://github.com/nodewright/microfat/actions/runs/40111512777/artifacts/12567266928),
   `runtime-source-amd64-40111512777-1`, **68,828,942 bytes**;
   SHA-256 `8f4007d34c179abe86751dc31e224472a6861131eadeca6d1ce881e10e3122be`.
-- [Native arm64 artifact 12566724515](https://github.com/EpicBlackWolfZ/microfat/actions/runs/40111512777/artifacts/12566724515),
+- [Native arm64 artifact 12566724515](https://github.com/nodewright/microfat/actions/runs/40111512777/artifacts/12566724515),
   `runtime-source-arm64-40111512777-1`, **62,082,755 bytes**;
   SHA-256 `aa3cb2a3c1333de885750d3341402b5a6d130faeefce6cc993396ce76694c561`.
 
@@ -173,20 +173,20 @@ archive integrity. Numerical replay reads the raw files and collects no new
 measurements. The two architectures retain separate dispositions and neither can
 rescue the exploratory local promotion decision.
 
-Both [native amd64 runtime qualification](https://github.com/EpicBlackWolfZ/microfat/actions/runs/40111512777/job/120926830934)
-and [native arm64 runtime qualification](https://github.com/EpicBlackWolfZ/microfat/actions/runs/40111512777/job/120926830999)
+Both [native amd64 runtime qualification](https://github.com/nodewright/microfat/actions/runs/40111512777/job/120926830934)
+and [native arm64 runtime qualification](https://github.com/nodewright/microfat/actions/runs/40111512777/job/120926830999)
 passed at the measured source. The overall initial run failed in
-[Native Homebrew (arm64)](https://github.com/EpicBlackWolfZ/microfat/actions/runs/40111512777/job/120927804210)
+[Native Homebrew (arm64)](https://github.com/nodewright/microfat/actions/runs/40111512777/job/120927804210)
 and its dependent `CI Complete` gate: the previously installed v0.3.0 binary's
 `update --check --version 0.2.5` request received HTTP 403 while downloading a
 release. Updater code and that Homebrew test were unchanged in this PR. The
-[Homebrew failure artifact 12566924162](https://github.com/EpicBlackWolfZ/microfat/actions/runs/40111512777/artifacts/12566924162)
+[Homebrew failure artifact 12566924162](https://github.com/nodewright/microfat/actions/runs/40111512777/artifacts/12566924162)
 is preserved with SHA-256
 `1a3fc99a336aa1e43217a8013088ac1eb5bbf87fa63921e99dc20d8808a29928`.
 That separate failure does not erase the complete native timing cohorts or imply
 that the overall measured-source workflow passed.
 
-Final qualification belongs to [PR #400](https://github.com/EpicBlackWolfZ/microfat/pull/400)
+Final qualification belongs to [PR #400](https://github.com/nodewright/microfat/pull/400)
 after the temporary timing step is removed. Its exact source and hosted checks
 must be assessed separately; this report does not claim future CI is green or
 authorize merge or release.

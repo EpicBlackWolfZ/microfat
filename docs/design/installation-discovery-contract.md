@@ -1,6 +1,6 @@
 # Installation ownership and companion discovery
 
-Schema 1 is implemented for the v0.3.0 verified Linux installer ([#203](https://github.com/EpicBlackWolfZ/microfat/issues/203)).
+Schema 1 is implemented for the v0.3.0 verified Linux installer ([#203](https://github.com/nodewright/microfat/issues/203)).
 The updater (#204) consumes this contract; Linux Homebrew integration (#205) uses the separate
 external-distribution marker below.
 See [installation](../installation.md) for commands and [release verification](../release-verification.md) for publisher trust.

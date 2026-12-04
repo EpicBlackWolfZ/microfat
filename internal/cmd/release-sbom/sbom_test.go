@@ -9,7 +9,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/EpicBlackWolfZ/microfat/internal/releasesbom"
+	"github.com/nodewright/microfat/internal/releasesbom"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )

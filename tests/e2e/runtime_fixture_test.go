@@ -9,8 +9,8 @@ import (
 	"runtime"
 	"testing"
 
-	"github.com/EpicBlackWolfZ/microfat/internal/runtimequalify"
-	"github.com/EpicBlackWolfZ/microfat/tests/e2e/testdata/mountfixture"
+	"github.com/nodewright/microfat/internal/runtimequalify"
+	"github.com/nodewright/microfat/tests/e2e/testdata/mountfixture"
 	"github.com/stretchr/testify/require"
 )
 

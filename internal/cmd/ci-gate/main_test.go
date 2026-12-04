@@ -9,7 +9,7 @@ import (
 	"testing"
 	"testing/iotest"
 
-	"github.com/EpicBlackWolfZ/microfat/internal/cigate"
+	"github.com/nodewright/microfat/internal/cigate"
 	"github.com/stretchr/testify/require"
 )
 

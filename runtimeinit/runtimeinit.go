@@ -3,7 +3,7 @@
 //
 // For automatic zero-code startup tuning via package init(), import the autoload subpackage:
 //
-//	import _ "github.com/EpicBlackWolfZ/microfat/runtimeinit/autoload"
+//	import _ "github.com/nodewright/microfat/runtimeinit/autoload"
 package runtimeinit
 
 import (
@@ -18,8 +18,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/EpicBlackWolfZ/microfat/internal/cgroup"
-	"github.com/EpicBlackWolfZ/microfat/internal/format"
+	"github.com/nodewright/microfat/internal/cgroup"
+	"github.com/nodewright/microfat/internal/format"
 )
 
 const (

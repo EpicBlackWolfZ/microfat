@@ -12,11 +12,11 @@ import (
 
 const (
 	// DefaultSupplierName identifies the first-party project maintainer/publisher.
-	DefaultSupplierName = "EpicBlackWolfZ"
+	DefaultSupplierName = "nodewright"
 	// DefaultSupplierURL is the canonical upstream repository URL for microfat.
-	DefaultSupplierURL = "https://github.com/EpicBlackWolfZ/microfat"
+	DefaultSupplierURL = "https://github.com/nodewright/microfat"
 	// DefaultSecurityContactURL is the canonical security advisory contact URL.
-	DefaultSecurityContactURL = "https://github.com/EpicBlackWolfZ/microfat/security/advisories/new"
+	DefaultSecurityContactURL = "https://github.com/nodewright/microfat/security/advisories/new"
 	// CreatorContactProperty is the CycloneDX metadata property storing creator contact URI.
 	CreatorContactProperty = "microfat:creator:contact"
 )

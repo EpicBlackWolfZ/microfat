@@ -5,8 +5,8 @@ import (
 	"fmt"
 	"os"
 
-	"github.com/EpicBlackWolfZ/microfat/internal/format"
-	"github.com/EpicBlackWolfZ/microfat/runtimeinit"
+	"github.com/nodewright/microfat/internal/format"
+	"github.com/nodewright/microfat/runtimeinit"
 )
 
 type PayloadReport struct {

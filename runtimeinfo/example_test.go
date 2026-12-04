@@ -3,7 +3,7 @@ package runtimeinfo_test
 import (
 	"fmt"
 
-	"github.com/EpicBlackWolfZ/microfat/runtimeinfo"
+	"github.com/nodewright/microfat/runtimeinfo"
 )
 
 func ExampleRead() {

@@ -15,8 +15,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/EpicBlackWolfZ/microfat/benchmarks/process"
-	"github.com/EpicBlackWolfZ/microfat/internal/releasecheck"
+	"github.com/nodewright/microfat/benchmarks/process"
+	"github.com/nodewright/microfat/internal/releasecheck"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -298,6 +298,14 @@ func TestVerifySLSAProvenanceAndDist(t *testing.T) {
 
 	require.Error(t, VerifySLSAProvenance(Options{Dist: dist, Version: "invalid-ver", Source: source}, Runner{}, expected))
 	require.Error(t, VerifySLSAProvenance(Options{Dist: dist, Version: version, Source: source}, Runner{}, nil))
+}
+
+func TestRepositoryForVersion(t *testing.T) {
+	t.Parallel()
+	assert.Equal(t, LegacyRepository, RepositoryForVersion("0.2.4"))
+	assert.Equal(t, LegacyRepository, RepositoryForVersion("0.4.1"))
+	assert.Equal(t, Repository, RepositoryForVersion("0.5.0"))
+	assert.Equal(t, Repository, RepositoryForVersion("0.5.0-SNAPSHOT-123"))
 }
 
 func TestRunRequiresSLSAProvenanceForV050(t *testing.T) {

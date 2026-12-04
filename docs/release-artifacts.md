@@ -87,7 +87,7 @@ new releases and v0.2.5 snapshots reject the historical schemas.
 
 ---
 
-Maintainers can dispatch [Published Release Audit](https://github.com/EpicBlackWolfZ/microfat/actions/workflows/release-audit.yml)
+Maintainers can dispatch [Published Release Audit](https://github.com/nodewright/microfat/actions/workflows/release-audit.yml)
 with a published immutable tag. It verifies the checksum signature against the exact tag workflow
 and source commit before executing the downloaded products on native amd64 and arm64 runners.
 The v0.4.1 audit runs eight Format v2 cases per architecture. Each full or minimal launcher
@@ -96,7 +96,7 @@ memfd and cache dispatch, metadata operations and corrupt-payload rejection. Its
 evidence identifies the downloaded bytes. The archive audit uses Go, gofmt and Cosign.
 Clean bootstrap acceptance and benchmark publication qualification have their own gates.
 
-[Public installation acceptance](https://github.com/EpicBlackWolfZ/microfat/actions/workflows/release-public-acceptance.yml)
+[Public installation acceptance](https://github.com/nodewright/microfat/actions/workflows/release-public-acceptance.yml)
 checks the documented installation paths on native amd64 and arm64. The installer runs in fresh,
 nonroot Linux containers without Go or preinstalled Cosign, downloads the reviewed versioned
 bootstrap from its public URL, and verifies latest/pinned installation, matching product bytes,
@@ -150,7 +150,7 @@ Extracting `microfat_<version>_linux_<arch>.tar.gz` provides:
 
 ### Scenario A: Installing the `microfat` CLI
 
-The [official Homebrew tap](https://github.com/EpicBlackWolfZ/homebrew-tap) selects these same archives
+The [official Homebrew tap](https://github.com/nodewright/homebrew-tap) selects these same archives
 for Linux amd64 and arm64. The authenticated v0.4.1 recipe and official remote installation passed
 on both native architectures. See [Homebrew commands](installation.md#homebrew-linux-amd64-and-arm64)
 and the [release acceptance record](releases/v0.4.1.md#release-acceptance). The tap generator consumes

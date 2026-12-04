@@ -6,7 +6,7 @@ import (
 	"os"
 	"runtime"
 
-	"github.com/EpicBlackWolfZ/microfat/internal/testutil/seccomp"
+	"github.com/nodewright/microfat/internal/testutil/seccomp"
 )
 
 func init() {

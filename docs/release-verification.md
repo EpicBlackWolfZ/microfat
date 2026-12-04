@@ -39,7 +39,9 @@ signed-candidate qualification and public installer/tap evidence.
    not authentication. Draft/prerelease responses are rejected, and failures never select another tag.
 2. Authenticate the exact `checksums.txt` bytes using `checksums.txt.sig`, issuer
    `https://token.actions.githubusercontent.com`, and exact certificate identity
-   `https://github.com/EpicBlackWolfZ/microfat/.github/workflows/release.yml@refs/tags/v<VERSION>`.
+   `https://github.com/nodewright/microfat/.github/workflows/release.yml@refs/tags/v<VERSION>` for
+   `v0.5.0+` (or `https://github.com/EpicBlackWolfZ/microfat/.github/workflows/release.yml@refs/tags/v<VERSION>`
+   for historical `v0.2.3` through `v0.4.1` releases published prior to the repository namespace rename).
 3. Retain Cosign certificate-chain and transparency verification. No alternate issuer/workflow,
    identity regex, arbitrary public key or insecure transparency bypass is accepted.
 4. Strictly parse signed checksums, reject duplicates/unsafe names, require the selected exact
@@ -120,9 +122,9 @@ Online verification with `gh`:
 
 ```bash
 gh attestation verify microfat_<VERSION>_linux_<ARCH>.tar.gz \
-  --repo EpicBlackWolfZ/microfat \
+  --repo nodewright/microfat \
   --predicate-type https://slsa.dev/provenance/v1 \
-  --signer-workflow EpicBlackWolfZ/microfat/.github/workflows/release.yml \
+  --signer-workflow nodewright/microfat/.github/workflows/release.yml \
   --source-ref refs/tags/v<VERSION> \
   --source-digest <COMMIT_SHA> \
   --deny-self-hosted-runners
@@ -133,9 +135,9 @@ Offline / downloaded bundle verification (add `--custom-trusted-root trusted_roo
 ```bash
 gh attestation verify microfat_<VERSION>_linux_<ARCH>.tar.gz \
   --bundle slsa-provenance.sigstore.json \
-  --repo EpicBlackWolfZ/microfat \
+  --repo nodewright/microfat \
   --predicate-type https://slsa.dev/provenance/v1 \
-  --signer-workflow EpicBlackWolfZ/microfat/.github/workflows/release.yml \
+  --signer-workflow nodewright/microfat/.github/workflows/release.yml \
   --source-ref refs/tags/v<VERSION> \
   --source-digest <COMMIT_SHA> \
   --deny-self-hosted-runners
