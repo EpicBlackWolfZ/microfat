@@ -543,4 +543,47 @@ func TestCorruptBundleFormatV3(t *testing.T) {
 	corruptedDictBytes, err := os.ReadFile(dictCopy)
 	require.NoError(t, err)
 	require.NotEqual(t, origBytes, corruptedDictBytes)
+
+	sharedPath := filepath.Join(dir, "shared-v3.fat")
+	var sharedBuf bytes.Buffer
+	sharedBuf.WriteString("stub")
+	blkData := bytes.Repeat([]byte("B"), 64)
+	blkOff := uint64(sharedBuf.Len())
+	sharedBuf.Write(blkData)
+	blkSum := sha256.Sum256(blkData)
+	sharedV3 := format.V3Index{
+		Version: format.FormatVersion3, AppName: "shared", TargetOS: "linux", TargetArch: amd64,
+		Machine: format.V3MachineX86_64,
+		Blocks: []format.V3BlockMeta{{
+			Offset: blkOff, CompressedSize: uint32(len(blkData)), RawSize: uint32(len(blkData)),
+			Codec: format.V3CodecNone, SHA256: blkSum,
+		}},
+		Variants: []format.V3VariantMeta{
+			{Level: "v1", UncompressedSize: uint64(len(blkData)), OrigSHA256: blkSum,
+				Extents: []format.V3Extent{{BlockIdx: 0, Length: uint32(len(blkData))}}},
+			{Level: "v2", UncompressedSize: uint64(len(blkData)), OrigSHA256: blkSum,
+				Extents: []format.V3Extent{{BlockIdx: 0, Length: uint32(len(blkData))}}},
+		},
+	}
+	_, err = format.WriteV3IndexAndTrailer(&sharedBuf, &sharedV3, int64(sharedBuf.Len()))
+	require.NoError(t, err)
+	require.NoError(t, os.WriteFile(sharedPath, sharedBuf.Bytes(), privateMode))
+	require.NoError(t, corruptBundle(sharedPath, false))
+	require.ErrorContains(t, corruptBundle(sharedPath, true), "missing dictionary fixture")
+
+	emptyV2Path := filepath.Join(dir, "empty-v2.fat")
+	var emptyBuf bytes.Buffer
+	emptyBuf.WriteString("stub")
+	emptySum := sha256.Sum256(nil)
+	emptyV2 := format.Index{
+		TargetOS: "linux", TargetArch: amd64, AppName: "empty",
+		Variants: []format.VariantEntry{{
+			Level: "v1", Offset: int64(emptyBuf.Len()), CompressedSize: 0, UncompressedSize: 0,
+			SHA256: hex.EncodeToString(emptySum[:]), Compression: "none",
+		}},
+	}
+	_, err = format.WriteIndexAndTrailerWithVersion(&emptyBuf, &emptyV2, int64(emptyBuf.Len()), format.FormatVersion2)
+	require.NoError(t, err)
+	require.NoError(t, os.WriteFile(emptyV2Path, emptyBuf.Bytes(), privateMode))
+	require.Error(t, corruptBundle(emptyV2Path, false))
 }

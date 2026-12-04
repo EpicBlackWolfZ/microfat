@@ -439,13 +439,7 @@ func TestLinuxPlatformDepsUnitSmoke(t *testing.T) {
 	}
 	require.NoError(t, os.WriteFile(filepath.Join(headRepo, "rust", "Cargo.toml"), []byte("[workspace]\n"), testFileMode))
 	for _, repo := range []string{headRepo, baseRepo} {
-		for _, gitArgs := range [][]string{
-			{"init", "--quiet"},
-			{"-c", "user.name=t", "-c", "user.email=t@invalid", "commit", "--allow-empty", "--quiet", "-m", "init"},
-		} {
-			_, stderr, err := process.Run(context.Background(), process.Spec{Path: "git", Args: gitArgs, Dir: repo})
-			require.NoError(t, err, "%s", stderr)
-		}
+		initEmptyGitRepo(t, repo, "init")
 	}
 
 	fakeGo := filepath.Join(tmp, "go")
@@ -693,12 +687,7 @@ func TestMeasureInSandboxAndErrorPaths(t *testing.T) {
 
 	headOnlyGit := filepath.Join(t.TempDir(), "git-head")
 	require.NoError(t, os.MkdirAll(headOnlyGit, dirPerm))
-	_, _, _ = process.Run(context.Background(), process.Spec{Path: "git", Args: []string{"init", "--quiet"}, Dir: headOnlyGit})
-	_, _, _ = process.Run(context.Background(), process.Spec{
-		Path: "git",
-		Args: []string{"-c", "user.name=t", "-c", "user.email=t@i", "commit", "--allow-empty", "--quiet", "-m", "x"},
-		Dir:  headOnlyGit,
-	})
+	initEmptyGitRepo(t, headOnlyGit, "x")
 	_, _, baseGitErr := linuxPlatformDeps{}.prepareEnvironment(context.Background(), Config{
 		RepoRoot: headOnlyGit, BaseRepo: badGitBase, OutputDir: t.TempDir(), Arch: runtime.GOARCH,
 		GoBinary: failScript, StartupBlocks: testOneBlock, PackBlocks: testOneBlock,
@@ -741,6 +730,159 @@ func TestMeasureInSandboxAndErrorPaths(t *testing.T) {
 	_, envMkdirErr := collectMemoryEnvelopes(context.Background(), partialCfg, fakeRunDeps{}, buildProductSet{},
 		fileAsDir, []Arm{{ID: ArmIDNative, NativeOnly: true}}, map[string]string{})
 	require.Error(t, envMkdirErr)
+
+	var zeroCfg Config
+	zeroCfg.ApplyDefaults()
+	assert.NotNil(t, zeroCfg.LogWriter)
+
+	var eqComps []PairedComparison
+	eqArts := map[string]ArtifactMeta{
+		ArmID(RevisionCurrent, format.FormatVersion2, ProfileMinimal, CodecZstd, false): {Bytes: testBaseSizeBytes},
+		ArmID(RevisionCurrent, format.FormatVersion3, ProfileMinimal, CodecZstd, false): {Bytes: testBaseSizeBytes},
+	}
+	var eqStartups []StartupObservation
+	for block := range testBlockPairsSix {
+		eqStartups = append(eqStartups,
+			StartupObservation{ArmID: ArmID(RevisionCurrent, format.FormatVersion2, ProfileMinimal, CodecZstd, false),
+				Mode: ModeColdMemfd, Block: block, WallNS: testFakeBaseWall},
+			StartupObservation{ArmID: ArmID(RevisionCurrent, format.FormatVersion3, ProfileMinimal, CodecZstd, false),
+				Mode: ModeColdMemfd, Block: block, WallNS: testFakeBaseWall},
+		)
+	}
+	eqComps, err = ComputeComparisons(Config{Revision: RevisionCurrent, Seed: 1, Formats: []int{format.FormatVersion2, format.FormatVersion3},
+		Profiles: []string{ProfileMinimal}, Codecs: []string{CodecZstd}},
+		BuildArms(Config{Revision: RevisionCurrent, Formats: []int{format.FormatVersion2, format.FormatVersion3},
+			Profiles: []string{ProfileMinimal}, Codecs: []string{CodecZstd}}),
+		eqArts, nil, eqStartups)
+	require.NoError(t, err)
+	eqDec := SummarizeADR0014(eqComps, nil)
+	assert.Equal(t, DecisionOptIn, eqDec.Recommendation)
+
+	f2Cand := Arm{ID: "c-f2", Revision: RevisionCurrent, Format: format.FormatVersion2, Profile: ProfileFull, Codec: CodecNone}
+	f3Cand := Arm{ID: "c-f3", Revision: RevisionCurrent, Format: format.FormatVersion3, Profile: ProfileFull, Codec: CodecNone}
+	bF2 := Arm{ID: "b-f2", Revision: RevisionBaseline, Format: format.FormatVersion2, Profile: ProfileFull, Codec: CodecNone}
+	_, v3PairErr := ComputeComparisons(Config{Revision: RevisionCurrent, Seed: 1}, []Arm{f2Cand, f3Cand}, nil, nil,
+		[]StartupObservation{
+			{ArmID: f2Cand.ID, Mode: ModeColdMemfd, Block: -1, WallNS: 1},
+			{ArmID: f3Cand.ID, Mode: ModeColdMemfd, Block: -1, WallNS: 1},
+		})
+	require.Error(t, v3PairErr)
+	_, basePairErr := ComputeComparisons(Config{Revision: RevisionCurrent, BaseRevision: RevisionBaseline, Seed: 1},
+		[]Arm{f2Cand, bF2}, nil, nil,
+		[]StartupObservation{
+			{ArmID: bF2.ID, Mode: ModeColdMemfd, Block: -1, WallNS: 1},
+			{ArmID: f2Cand.ID, Mode: ModeColdMemfd, Block: -1, WallNS: 1},
+		})
+	require.Error(t, basePairErr)
+	noBaseComps, err := ComputeComparisons(Config{Revision: RevisionCurrent, BaseRevision: RevisionBaseline, Seed: 1},
+		[]Arm{f2Cand}, nil, nil, nil)
+	require.NoError(t, err)
+	assert.Empty(t, noBaseComps)
+
+	require.Error(t, WriteArtifacts(t.TempDir(), Report{Arms: []ArmSummary{{SizeRatio: math.NaN()}}}))
+	blockedDir := t.TempDir()
+	require.NoError(t, os.Mkdir(filepath.Join(blockedDir, "comparisons.tsv"), dirPerm))
+	require.Error(t, WriteArtifacts(blockedDir, Report{}))
+
+	_, badNativeErr := runWithDeps(context.Background(), partialCfgWithOut(t.TempDir()), badNativeDeps{})
+	require.Error(t, badNativeErr)
+	_, missPackerErr := runWithDeps(context.Background(), partialCfgWithOut(t.TempDir()), emptyPackerDeps{})
+	require.Error(t, missPackerErr)
+	_, badPackOutErr := runWithDeps(context.Background(), partialCfgWithOut(t.TempDir()), invalidFatOutDeps{})
+	require.Error(t, badPackOutErr)
+
+	noopScript := filepath.Join(t.TempDir(), "noop")
+	require.NoError(t, os.WriteFile(noopScript, []byte("#!/bin/sh\nexit 0\n"), testExecMode))
+	require.Error(t, buildRustStub(context.Background(), noopScript, t.TempDir(), tmpOut, archAMD64, ProfileFull, t.TempDir()))
+
+	const (
+		goHeadPackerCount = 4
+		goBasePackerCount = 5
+	)
+	for _, limit := range []int{goHeadPackerCount, goBasePackerCount} {
+		cntScript := filepath.Join(t.TempDir(), "pass-n-"+strconv.Itoa(limit))
+		body := "#!/bin/sh\nset -eu\ncnt=\"$0.cnt\"\nn=0\nif [ -f \"$cnt\" ]; then n=$(cat \"$cnt\"); fi\n" +
+			"n=$((n+1)); printf '%s' \"$n\" > \"$cnt\"\nif [ \"$n\" -gt " + strconv.Itoa(limit) + " ]; then exit 1; fi\nout=''\n" +
+			"while [ $# -gt 0 ]; do if [ \"$1\" = -o ]; then shift; out=$1; fi; shift; done\n" +
+			"printf '#!/bin/sh\\nexit 0\\n' > \"$out\"\nchmod +x \"$out\"\n"
+		require.NoError(t, os.WriteFile(cntScript, []byte(body), testExecMode))
+		_, _, baseFailErr := linuxPlatformDeps{}.prepareEnvironment(context.Background(), Config{
+			RepoRoot: headOnlyGit, BaseRepo: baseRepoWithStub(t), OutputDir: t.TempDir(), Arch: runtime.GOARCH,
+			GoBinary: cntScript, CargoBinary: failScript, StartupBlocks: testOneBlock, PackBlocks: testOneBlock,
+			Formats: []int{format.FormatVersion2}, Profiles: []string{ProfileFull}, Codecs: []string{CodecNone},
+		}, t.TempDir())
+		require.Error(t, baseFailErr)
+	}
+
+	sigOut := execIsolated(context.Background(), trampPath, execRequest{Binary: testShell, Args: []string{"-c", "kill -9 $$"}})
+	assert.NotEmpty(t, sigOut.ErrText)
+
+	relCgOut := execInCgroup(context.Background(), Config{CgroupRoot: "relative/cgroup"}, execRequest{Binary: testShell})
+	assert.Equal(t, -1, relCgOut.ExitCode)
+	assert.NotEmpty(t, relCgOut.ErrText)
+
+	canceledCtx, cancelFn := context.WithCancel(context.Background())
+	cancelFn()
+	missingStart := measureInSandbox(canceledCtx, mockSandbox{}, Config{HelperBinary: "/nonexistent/helper"},
+		execRequest{Binary: testShell})
+	assert.Equal(t, -1, missingStart.ExitCode)
+	assert.NotEmpty(t, missingStart.ErrText)
+
+	quietFail := measureInSandbox(context.Background(), mockSandbox{}, Config{HelperBinary: "/bin/true"},
+		execRequest{Binary: testShell, Args: []string{"-c", "exit 2"}})
+	assert.Equal(t, testTwoBlocks, quietFail.ExitCode)
+	assert.NotEmpty(t, quietFail.ErrText)
+}
+
+func initEmptyGitRepo(t *testing.T, repo, msg string) {
+	t.Helper()
+	for _, gitArgs := range [][]string{
+		{"init", "--quiet"},
+		{"-c", "user.name=t", "-c", "user.email=t@invalid", "commit", "--allow-empty", "--quiet", "-m", msg},
+	} {
+		_, stderr, err := process.Run(context.Background(), process.Spec{Path: "git", Args: gitArgs, Dir: repo})
+		require.NoError(t, err, "%s", stderr)
+	}
+}
+
+func baseRepoWithStub(t *testing.T) string {
+	t.Helper()
+	repo := filepath.Join(t.TempDir(), "base")
+	require.NoError(t, os.MkdirAll(filepath.Join(repo, "cmd", "microfat-stub"), dirPerm))
+	initEmptyGitRepo(t, repo, "b")
+	return repo
+}
+
+type badNativeDeps struct{ fakeRunDeps }
+
+func (badNativeDeps) prepareEnvironment(ctx context.Context, cfg Config, workDir string) (EnvironmentInfo, buildProductSet, error) {
+	info, p, err := fakeRunDeps{}.prepareEnvironment(ctx, cfg, workDir)
+	p.NativePath = filepath.Join(workDir, "missing-native")
+	return info, p, err
+}
+
+type emptyPackerDeps struct{ fakeRunDeps }
+
+func (emptyPackerDeps) prepareEnvironment(ctx context.Context, cfg Config, workDir string) (EnvironmentInfo, buildProductSet, error) {
+	info, p, err := fakeRunDeps{}.prepareEnvironment(ctx, cfg, workDir)
+	p.Packers = nil
+	return info, p, err
+}
+
+type invalidFatOutDeps struct{}
+
+func (invalidFatOutDeps) execMeasured(_ context.Context, _ Config, _ buildProductSet, req execRequest) execOutcome {
+	for i, arg := range req.Args {
+		if arg == "-o" && i+1 < len(req.Args) {
+			_ = os.WriteFile(req.Args[i+1], []byte("plain-not-fat"), testFileMode)
+			return execOutcome{WallNS: 1}
+		}
+	}
+	return execOutcome{WallNS: 1}
+}
+
+func (invalidFatOutDeps) prepareEnvironment(ctx context.Context, cfg Config, workDir string) (EnvironmentInfo, buildProductSet, error) {
+	return fakeRunDeps{}.prepareEnvironment(ctx, cfg, workDir)
 }
 
 type errPrepDeps struct{ fakeRunDeps }

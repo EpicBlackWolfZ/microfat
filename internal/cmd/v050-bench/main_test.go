@@ -4,6 +4,8 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"os"
+	"os/exec"
 	"testing"
 
 	"github.com/nodewright/microfat/internal/v050bench"
@@ -103,5 +105,18 @@ func TestRunMainDispatchAndFlags(t *testing.T) {
 		})
 		assert.Zero(t, okCode)
 		assert.Contains(t, okOut.String(), "ADR-0014 recommendation: opt-in")
+	})
+
+	t.Run("main_entrypoint", func(t *testing.T) {
+		if os.Getenv("V050_BENCH_MAIN_HELPER") == "1" {
+			os.Args = []string{"v050-bench", "-unknown-flag"}
+			main()
+			return
+		}
+		t.Parallel()
+		cmd := exec.CommandContext(context.Background(), os.Args[0], "-test.run=^TestRunMainDispatchAndFlags/main_entrypoint$")
+		cmd.Env = append(os.Environ(), "V050_BENCH_MAIN_HELPER=1")
+		err := cmd.Run()
+		require.Error(t, err)
 	})
 }
