@@ -1,0 +1,161 @@
+baseURL = "https://nodewright.github.io/microfat/"
+locale = "en-us"
+title = "Microfat"
+themesDir = "../.work/hugo-themes"
+theme = "hextra"
+enableGitInfo = false
+enableRobotsTXT = true
+
+[markup]
+  [markup.highlight]
+    noClasses = false
+
+  [markup.goldmark]
+    [markup.goldmark.parser]
+      autoHeadingID = true
+      autoHeadingIDType = "github"
+
+    [markup.goldmark.extensions]
+      strikethrough = true
+      table = true
+      taskList = true
+
+    [markup.goldmark.renderer]
+      unsafe = false
+
+[module]
+  [[module.mounts]]
+    source = "content"
+    target = "content"
+
+  [[module.mounts]]
+    source = "layouts"
+    target = "layouts"
+
+  [[module.mounts]]
+    source = "../docs"
+    target = "content/docs"
+    files = [
+      "! adr/README.md",
+      "! specs/README.md",
+      "! verification/README.md",
+      "! benchmarks/README.md",
+      "! adr/TEMPLATE.md",
+      "! specs/TEMPLATE.md",
+      "/*.md",
+      "**/*.md",
+    ]
+
+  [[module.mounts]]
+    source = "../docs/adr/README.md"
+    target = "content/docs/adr/_index.md"
+
+  [[module.mounts]]
+    source = "../docs/specs/README.md"
+    target = "content/docs/specs/_index.md"
+
+  [[module.mounts]]
+    source = "../docs/verification/README.md"
+    target = "content/docs/verification/_index.md"
+
+  [[module.mounts]]
+    source = "../docs/benchmarks/README.md"
+    target = "content/docs/benchmarks/_index.md"
+
+  [[module.mounts]]
+    source = "../README.md"
+    target = "content/overview.md"
+
+  [[module.mounts]]
+    source = "../SECURITY.md"
+    target = "content/security.md"
+
+  [[module.mounts]]
+    source = "../ACCESSIBILITY.md"
+    target = "content/accessibility.md"
+
+  [[module.mounts]]
+    source = "../CONTRIBUTING.md"
+    target = "content/contributing.md"
+
+  [[module.mounts]]
+    source = "../examples/demo/README.md"
+    target = "content/examples/demo.md"
+
+  [[module.mounts]]
+    source = "../docs/benchmarks/v050-paired-47335809560"
+    target = "static/data/benchmarks/v050-paired-47335809560"
+
+  [[module.mounts]]
+    source = "../.work/site-vendor"
+    target = "static/vendor"
+    files = ["! *.stamp", "**"]
+
+  [[module.mounts]]
+    source = "static"
+    target = "static"
+
+[params]
+  description = "Microfat combines CPU microarchitecture-specialized Linux ELF binaries into a single self-dispatching executable with cgroup auto-tuning and SHA-256 verification."
+
+  [params.navbar]
+    displayTitle = true
+    displayLogo = false
+
+  [params.theme]
+    default = "system"
+    displayToggle = true
+
+  [params.page]
+    width = "normal"
+
+  [params.search]
+    enable = true
+    type = "flexsearch"
+
+    [params.search.flexsearch]
+      index = "content"
+      tokenize = "forward"
+
+  [params.editURL]
+    enable = true
+    base = "https://github.com/nodewright/microfat/edit/main"
+
+[menu]
+  [[menu.main]]
+    name = "Overview"
+    pageRef = "/overview"
+    weight = 1
+
+  [[menu.main]]
+    name = "Architecture"
+    pageRef = "/docs/architecture"
+    weight = 2
+
+  [[menu.main]]
+    name = "Benchmarks"
+    pageRef = "/explorer"
+    weight = 3
+
+  [[menu.main]]
+    name = "Security"
+    pageRef = "/security"
+    weight = 4
+
+  [[menu.main]]
+    name = "ADRs"
+    pageRef = "/docs/adr"
+    weight = 5
+
+  [[menu.main]]
+    name = "Search"
+    weight = 6
+    [menu.main.params]
+      type = "search"
+
+  [[menu.main]]
+    name = "GitHub"
+    url = "https://github.com/nodewright/microfat"
+    weight = 7
+    [menu.main.params]
+      icon = "github"

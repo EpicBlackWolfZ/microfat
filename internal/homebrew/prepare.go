@@ -97,8 +97,9 @@ func (c client) prepare(ctx context.Context, tag, output string, auth authentica
 	if err != nil {
 		return evidence, err
 	}
+	repo := releaseaudit.RepositoryForVersion(version)
 	var r release
-	if err := c.json(ctx, apiBase+"/releases/tags/"+tag, &r); err != nil {
+	if err := c.json(ctx, apiBaseForRepo(repo)+"/releases/tags/"+tag, &r); err != nil {
 		return evidence, err
 	}
 	if err := r.validate(tag); err != nil {
@@ -107,7 +108,7 @@ func (c client) prepare(ctx context.Context, tag, output string, auth authentica
 	var commit struct {
 		SHA string `json:"sha"`
 	}
-	if err := c.json(ctx, apiBase+"/commits/"+tag, &commit); err != nil {
+	if err := c.json(ctx, apiBaseForRepo(repo)+"/commits/"+tag, &commit); err != nil {
 		return evidence, err
 	}
 	if !sourcePattern.MatchString(commit.SHA) {
@@ -129,7 +130,7 @@ func (c client) prepare(ctx context.Context, tag, output string, auth authentica
 		if name == "checksums.txt" || name == "checksums.txt.sig" {
 			limit = metadataLimit
 		}
-		if err := c.download(ctx, assetBase+tag+"/"+name, filepath.Join(dist, name), limit); err != nil {
+		if err := c.download(ctx, assetBaseForRepo(repo)+tag+"/"+name, filepath.Join(dist, name), limit); err != nil {
 			return evidence, err
 		}
 	}
@@ -141,7 +142,8 @@ func (c client) prepare(ctx context.Context, tag, output string, auth authentica
 	if err != nil {
 		return evidence, err
 	}
-	cask, err := Render(Recipe{Version: version, AMD64: hashes[archiveName(version, "amd64")], ARM64: hashes[archiveName(version, "arm64")]})
+	cask, err := Render(Recipe{Repository: repo, Version: version,
+		AMD64: hashes[archiveName(version, "amd64")], ARM64: hashes[archiveName(version, "arm64")]})
 	if err != nil {
 		return evidence, err
 	}

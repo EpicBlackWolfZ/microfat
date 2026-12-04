@@ -17,16 +17,25 @@ use microfat_stub_core::policy::encode_hex_sha256;
 use microfat_stub_runtime::io::{
     copy_range_to_fd, getenv_bytes, last_errno, write_all_fd, ByteCow, MappedFile,
 };
-use microfat_stub_runtime::launcher::{as_extraction_source, prepare_extraction, SelectedIndex};
+use microfat_stub_runtime::launcher::{
+    as_extraction_source, try_prepare_extraction, SelectedIndex,
+};
 use microfat_stub_runtime::sha256_hw::FastSha256;
 use microfat_stub_runtime::v3_extract::extract_source_to_fd;
 
-fn resolve_trim_created_unix(default_created_unix: i64) -> Result<i64, String> {
-    match getenv_bytes(b"SOURCE_DATE_EPOCH\0") {
-        None | Some(b"") => Ok(default_created_unix),
+pub(crate) fn resolve_trim_created_unix_from(
+    raw_env: Option<&[u8]>,
+    default_created_unix: i64,
+) -> Result<i64, String> {
+    match raw_env {
+        None => Ok(default_created_unix),
         Some(raw) => parse_source_date_epoch(raw)
             .ok_or_else(|| crate::join_strs(&["invalid SOURCE_DATE_EPOCH=", &crate::lossy(raw)])),
     }
+}
+
+fn resolve_trim_created_unix(default_created_unix: i64) -> Result<i64, String> {
+    resolve_trim_created_unix_from(getenv_bytes(b"SOURCE_DATE_EPOCH\0"), default_created_unix)
 }
 
 fn write_u16_le(out: &mut Vec<u8>, v: u16) {
@@ -388,7 +397,8 @@ pub fn extract_v2_to_fd(
         selected: *variant,
         variant_count: header.variant_count,
     });
-    let (budget, dict_cow) = prepare_extraction(&selected, None, src_fd, mapped, false);
+    let (budget, dict_cow) =
+        try_prepare_extraction(&selected, None, src_fd, mapped, false).map_err(String::from)?;
     let source = as_extraction_source(&selected, &budget, dict_cow.as_ref().map(ByteCow::as_slice));
     extract_source_to_fd(src_fd, mapped, source, out_fd).map_err(String::from)
 }
@@ -402,7 +412,8 @@ pub fn extract_v3_to_fd(
 ) -> Result<(), String> {
     ensure_output_size(out_fd, variant.uncompressed_size)?;
     let selected = SelectedIndex::V3(parsed.into_validated(*variant));
-    let (budget, dict_cow) = prepare_extraction(&selected, None, src_fd, mapped, false);
+    let (budget, dict_cow) =
+        try_prepare_extraction(&selected, None, src_fd, mapped, false).map_err(String::from)?;
     let source = as_extraction_source(&selected, &budget, dict_cow.as_ref().map(ByteCow::as_slice));
     extract_source_to_fd(src_fd, mapped, source, out_fd).map_err(String::from)
 }
@@ -534,5 +545,155 @@ mod tests {
             .expect("valid ext");
         assert_eq!(ext0.block_idx, 0);
         assert!(ext0.filtered);
+    }
+
+    #[test]
+    fn extract_transaction_cleans_staging_file_on_dict_checksum_error() {
+        use core::sync::atomic::{AtomicU64, Ordering};
+        use microfat_stub_core::lifecycle::PublicationIntent;
+        use microfat_stub_runtime::io::{bytes_to_cstr, open_nul_readonly};
+        use std::os::unix::ffi::OsStrExt;
+        use std::os::unix::fs::PermissionsExt;
+
+        static COUNTER: AtomicU64 = AtomicU64::new(0);
+        let dir = std::env::temp_dir().join(format!(
+            "microfat-trim-tx-{}-{}",
+            std::process::id(),
+            COUNTER.fetch_add(1, Ordering::Relaxed)
+        ));
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o700)).unwrap();
+
+        let src_path = dir.join("source.fat");
+        let mut src_bytes = vec![0u8; 64];
+        src_bytes[..16].copy_from_slice(b"corrupt-dict-raw");
+        std::fs::write(&src_path, &src_bytes).unwrap();
+        let src_c = bytes_to_cstr(src_path.as_os_str().as_bytes()).unwrap();
+        let src_fd = open_nul_readonly(&src_c).unwrap();
+        let src_path_bytes = src_path.as_os_str().as_bytes();
+
+        // Format v2 transaction with corrupted dictionary SHA-256.
+        let v2_dest = dir.join("out-v2.bin");
+        let v2_dict = DictMeta {
+            offset: 0,
+            size: 16,
+            id: 1,
+            sha256: [0xEE; 32],
+        };
+        let v2_var = SelectedVariant {
+            level: b"v1",
+            offset: 16,
+            compressed_size: 16,
+            uncompressed_size: 16,
+            sha256: [0x11; 32],
+            compression: Compression::None,
+            rank: 1,
+        };
+        let v2_header = V2Header {
+            version: 2,
+            app_name: b"app",
+            target_os: b"linux",
+            target_arch: b"amd64",
+            created_unix: 1_700_000_000,
+            dict: Some(v2_dict),
+            variant_count: 1,
+        };
+        let v2_res = crate::lifecycle::execute_transaction(
+            src_path_bytes,
+            src_fd.as_raw_fd(),
+            v2_dest.as_os_str().as_bytes(),
+            PublicationIntent::CreateOnly,
+            crate::lifecycle::LifecycleOptions::default(),
+            |staged| extract_v2_to_fd(src_fd.as_raw_fd(), None, &v2_header, &v2_var, staged),
+        );
+        assert!(
+            v2_res.is_err(),
+            "v2 extract must return Err instead of exiting"
+        );
+        assert!(!v2_dest.exists(), "v2 target must not exist on failure");
+
+        // Format v3 transaction with corrupted dictionary SHA-256.
+        let mut raw_v3 = Vec::new();
+        raw_v3.extend_from_slice(INDEX_MAGIC_V3);
+        raw_v3.extend_from_slice(&FORMAT_VERSION_3.to_le_bytes());
+        raw_v3.extend_from_slice(&3u16.to_le_bytes());
+        raw_v3.extend_from_slice(b"app");
+        raw_v3.push(5);
+        raw_v3.extend_from_slice(b"linux");
+        raw_v3.push(5);
+        raw_v3.extend_from_slice(b"amd64");
+        raw_v3.extend_from_slice(&1_700_000_000i64.to_le_bytes());
+        raw_v3.extend_from_slice(&V3_MACHINE_X86_64.to_le_bytes());
+        raw_v3.push(V3_FLAG_HAS_DICT);
+        raw_v3.extend_from_slice(&0u64.to_le_bytes());
+        raw_v3.extend_from_slice(&16u32.to_le_bytes());
+        raw_v3.extend_from_slice(&1u32.to_le_bytes());
+        raw_v3.extend_from_slice(&[0xDD; 32]); // mismatched dict sha256
+        raw_v3.extend_from_slice(&1u32.to_le_bytes()); // 1 block
+        raw_v3.extend_from_slice(&16u64.to_le_bytes());
+        raw_v3.extend_from_slice(&16u32.to_le_bytes());
+        raw_v3.extend_from_slice(&16u32.to_le_bytes());
+        raw_v3.push(V3BlockCodec::None as u8);
+        raw_v3.extend_from_slice(&[0x22; 32]);
+        raw_v3.extend_from_slice(&1u32.to_le_bytes()); // 1 variant
+        raw_v3.push(2);
+        raw_v3.extend_from_slice(b"v1");
+        raw_v3.push(0);
+        raw_v3.extend_from_slice(&16u64.to_le_bytes());
+        raw_v3.extend_from_slice(&[0x33; 32]);
+        raw_v3.extend_from_slice(&0u32.to_le_bytes());
+        raw_v3.extend_from_slice(&1u32.to_le_bytes()); // 1 extent
+        raw_v3.extend_from_slice(&0u32.to_le_bytes());
+        raw_v3.extend_from_slice(&0u64.to_le_bytes());
+        raw_v3.extend_from_slice(&16u32.to_le_bytes());
+        raw_v3.push(0);
+
+        let mut vars_v3 = Vec::new();
+        let parsed_v3 =
+            parse_v3_index_all(&raw_v3, 64, |v| vars_v3.push(v)).expect("valid synthetic v3");
+        let v3_dest = dir.join("out-v3.bin");
+        let v3_res = crate::lifecycle::execute_transaction(
+            src_path_bytes,
+            src_fd.as_raw_fd(),
+            v3_dest.as_os_str().as_bytes(),
+            PublicationIntent::CreateOnly,
+            crate::lifecycle::LifecycleOptions::default(),
+            |staged| extract_v3_to_fd(src_fd.as_raw_fd(), None, &parsed_v3, &vars_v3[0], staged),
+        );
+        assert!(
+            v3_res.is_err(),
+            "v3 extract must return Err instead of exiting"
+        );
+        assert!(!v3_dest.exists(), "v3 target must not exist on failure");
+
+        let leftovers: Vec<_> = std::fs::read_dir(&dir)
+            .unwrap()
+            .filter_map(Result::ok)
+            .filter(|e| {
+                let name = e.file_name();
+                let s = name.to_string_lossy();
+                s.starts_with(".microfat-tx-") && s.ends_with(".tmp")
+            })
+            .collect();
+        assert!(
+            leftovers.is_empty(),
+            "staging temp files leaked: {leftovers:?}"
+        );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn resolve_trim_created_unix_fails_closed_on_empty_epoch() {
+        assert_eq!(resolve_trim_created_unix_from(None, 42), Ok(42));
+        assert_eq!(
+            resolve_trim_created_unix_from(Some(b"1700000000"), 42),
+            Ok(1_700_000_000)
+        );
+        let empty_err = resolve_trim_created_unix_from(Some(b""), 42)
+            .expect_err("empty SOURCE_DATE_EPOCH must fail");
+        assert!(empty_err.starts_with("invalid SOURCE_DATE_EPOCH="));
+        let bad_err = resolve_trim_created_unix_from(Some(b"bad"), 42)
+            .expect_err("invalid SOURCE_DATE_EPOCH must fail");
+        assert_eq!(bad_err, "invalid SOURCE_DATE_EPOCH=bad");
     }
 }

@@ -33,6 +33,8 @@ vars:
   FUZZTIME: '{{.FUZZTIME | default "5s"}}'
   PORT: '{{.PORT | default "6060"}}'
   HTTP_PORT: '{{.HTTP_PORT | default "8080"}}'
+  DOCS_PORT: '{{.DOCS_PORT | default "1313"}}'
+  SITE_DEST: '{{.SITE_DEST | default ".work/site/public"}}'
   PROFILE: '{{.PROFILE | default "heap"}}'
   DURATION: '{{.DURATION | default "2s"}}'
   TRIALS: '{{.TRIALS | default "3"}}'
@@ -788,6 +790,47 @@ tasks:
     - |-
       {{.TASK_ENV}}
       bash scripts/pprof-ui.sh
+  docs-build:
+    desc: Build and validate the local Hugo documentation portal into SITE_DEST
+    cmds:
+    - |-
+      {{.TASK_ENV}}
+      bash scripts/install-hugo.sh
+      site_dest={{.SITE_DEST | shellQuote}}
+      site_dest_abs="$(realpath -m -- "$site_dest")"
+      repo_root="$(pwd -P)"
+      if [[ "${repo_root}/" == "${site_dest_abs}/"* ]] || [ "$site_dest_abs" = / ]; then
+        echo "Unsafe SITE_DEST: ${site_dest}" >&2
+        exit 1
+      fi
+      rm -rf -- "$site_dest_abs"
+      mkdir -p -- "$(dirname -- "$site_dest_abs")"
+      .work/hugo/hugo --source site --destination "$site_dest_abs" --minify --gc --noBuildLock
+      "$GO" run ./internal/cmd/site-check --dir "$site_dest_abs" --base-path /microfat
+  docs-serve:
+    desc: Serve the local Hugo documentation portal on 127.0.0.1:DOCS_PORT
+    cmds:
+    - |-
+      {{.TASK_ENV}}
+      bash scripts/install-hugo.sh
+      docs_port={{.DOCS_PORT | shellQuote}}
+      if ! state="$("$GO" run ./internal/cmd/dx-net probe-port "$docs_port")"; then
+        printf '%s\n' "Unable to determine port availability: ${docs_port}" >&2
+        exit 1
+      fi
+      case "$state" in
+        occupied)
+          printf '%s\n' "Documentation port ${docs_port} is already in use. Choose another port with DOCS_PORT=<port>." >&2
+          exit 1
+          ;;
+        free)
+          ;;
+        *)
+          printf '%s\n' "Invalid port probe result" >&2
+          exit 1
+          ;;
+      esac
+      .work/hugo/hugo server --source site --bind 127.0.0.1 --port "$docs_port" --buildDrafts=false --noBuildLock
   clean:
     desc: Remove generated build and coverage outputs
     cmds:

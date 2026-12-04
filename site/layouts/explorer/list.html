@@ -1,0 +1,915 @@
+{{ define "main" }}
+  <div class="hx:mx-auto hx:flex hextra-max-page-width">
+    {{ partial "sidebar.html" (dict "context" .) }}
+    <article class="hx:w-full hx:break-words hx:flex hx:min-h-[calc(100vh-var(--hextra-navbar-height))] hx:min-w-0 hx:justify-center hx:pb-8 hx:pr-[calc(env(safe-area-inset-right)-1.5rem)]">
+      <main id="content" class="hx:w-full hx:min-w-0 hx:max-w-6xl hx:px-6 hx:pt-4 hx:md:px-10">
+        {{ partial "custom/page-begin.html" . }}
+        {{ partial "breadcrumb.html" (dict "page" . "enable" false) }}
+        <div class="content">
+          {{ if .Title }}<h1>{{ .Title }}</h1>{{ end }}
+          {{ partial "custom/content-begin.html" . }}
+          {{ .Content }}
+        </div>
+
+        <noscript>
+          <div class="mf-error-banner" role="alert">
+            JavaScript is disabled. Charts require JavaScript, while all verified benchmark TSV records remain directly accessible:
+            <a href="{{ "data/benchmarks/v050-paired-47335809560/shards.tsv" | relURL }}">shards.tsv</a>,
+            <a href="{{ "data/benchmarks/v050-paired-47335809560/amd64/sizes.tsv" | relURL }}">amd64/sizes.tsv</a>,
+            <a href="{{ "data/benchmarks/v050-paired-47335809560/arm64/sizes.tsv" | relURL }}">arm64/sizes.tsv</a>, and the
+            <a href="{{ "docs/benchmarks/v050-paired-results/" | relURL }}">narrative report</a>.
+          </div>
+        </noscript>
+
+        <div id="mf-explorer-root" class="mf-explorer" data-base="{{ "data/benchmarks/v050-paired-47335809560/" | relURL }}">
+          <section class="mf-panel" aria-labelledby="mf-filters-heading">
+            <h2 id="mf-filters-heading" class="hx:text-lg hx:font-bold hx:mb-3">Benchmark Filters</h2>
+            <div class="mf-controls-grid">
+              <div class="mf-field">
+                <label for="mf-arch">Architecture</label>
+                <select id="mf-arch" class="mf-select">
+                  <option value="amd64" selected>amd64 (ubuntu-24.04)</option>
+                  <option value="arm64">arm64 (ubuntu-24.04-arm)</option>
+                </select>
+              </div>
+              <div class="mf-field">
+                <label for="mf-revision">Revision</label>
+                <select id="mf-revision" class="mf-select">
+                  <option value="all" selected>All (v0.5.0 &amp; v0.4.1)</option>
+                  <option value="v0.5.0">v0.5.0</option>
+                  <option value="v0.4.1">v0.4.1</option>
+                </select>
+              </div>
+              <div class="mf-field">
+                <label for="mf-format">Format</label>
+                <select id="mf-format" class="mf-select">
+                  <option value="all" selected>All Formats</option>
+                  <option value="2">Format v2 (default)</option>
+                  <option value="3">Format v3 (opt-in)</option>
+                </select>
+              </div>
+              <div class="mf-field">
+                <label for="mf-profile">Stub Profile</label>
+                <select id="mf-profile" class="mf-select">
+                  <option value="all" selected>All Profiles</option>
+                  <option value="minimal">minimal</option>
+                  <option value="full">full</option>
+                </select>
+              </div>
+              <div class="mf-field">
+                <label for="mf-codec">Codec</label>
+                <select id="mf-codec" class="mf-select">
+                  <option value="all" selected>All Codecs</option>
+                  <option value="none">none</option>
+                  <option value="lz4">lz4</option>
+                  <option value="zstd">zstd</option>
+                  <option value="zstd-dict">zstd-dict</option>
+                </select>
+              </div>
+              <div class="mf-field">
+                <label for="mf-mode">Startup Mode</label>
+                <select id="mf-mode" class="mf-select">
+                  <option value="cold_memfd" selected>cold_memfd</option>
+                  <option value="cold_cache">cold_cache</option>
+                  <option value="warm_auto">warm_auto</option>
+                </select>
+              </div>
+              <div class="mf-checkbox-row">
+                <input id="mf-pin-native" type="checkbox" checked>
+                <label for="mf-pin-native">Pin native baseline</label>
+              </div>
+              <div class="mf-field">
+                <button id="mf-reset" type="button" class="mf-button">Reset Filters</button>
+              </div>
+            </div>
+            <div id="mf-live-status" class="mf-status-bar" aria-live="polite" role="status">
+              Loading benchmark TSV datasets...
+            </div>
+          </section>
+
+          <div id="mf-error-banner" class="mf-error-banner" role="alert" hidden></div>
+
+          <section class="mf-section" aria-labelledby="mf-sizes-heading">
+            <h2 id="mf-sizes-heading">1. Bundle Size &amp; Ratio vs Native (<code>sizes.tsv</code>)</h2>
+            <figure class="mf-chart-card">
+              <figcaption id="mf-sizes-chart-caption">Bundle size in MiB across selected arms</figcaption>
+              <div class="mf-canvas-box">
+                <canvas id="mf-sizes-chart" role="img" aria-labelledby="mf-sizes-chart-caption"></canvas>
+              </div>
+            </figure>
+            <div class="mf-table-wrap" tabindex="0" role="region" aria-labelledby="mf-sizes-table-caption">
+              <table class="mf-table" id="mf-sizes-table">
+                <caption id="mf-sizes-table-caption">Filtered artifact sizes, stub overhead, dictionary size, and ratio relative to native ELF</caption>
+                <thead>
+                  <tr>
+                    <th scope="col">Arm</th>
+                    <th scope="col">Revision</th>
+                    <th scope="col">Format</th>
+                    <th scope="col">Profile</th>
+                    <th scope="col">Codec</th>
+                    <th scope="col" class="mf-num">Total (MiB)</th>
+                    <th scope="col" class="mf-num">Stub (KiB)</th>
+                    <th scope="col" class="mf-num">Dict (KiB)</th>
+                    <th scope="col" class="mf-num">Ratio vs Native</th>
+                  </tr>
+                </thead>
+                <tbody></tbody>
+              </table>
+            </div>
+          </section>
+
+          <section class="mf-section" aria-labelledby="mf-startup-heading">
+            <h2 id="mf-startup-heading">2. Startup Latency p50/p99 &amp; RSS (<code>startup.tsv</code>)</h2>
+            <div class="mf-charts-grid">
+              <figure class="mf-chart-card">
+                <figcaption id="mf-startup-lat-caption">Startup p50 and p99 latency (ms)</figcaption>
+                <div class="mf-canvas-box">
+                  <canvas id="mf-startup-lat-chart" role="img" aria-labelledby="mf-startup-lat-caption"></canvas>
+                </div>
+              </figure>
+              <figure class="mf-chart-card">
+                <figcaption id="mf-startup-rss-caption">Startup p50 and max RSS (MiB)</figcaption>
+                <div class="mf-canvas-box">
+                  <canvas id="mf-startup-rss-chart" role="img" aria-labelledby="mf-startup-rss-caption"></canvas>
+                </div>
+              </figure>
+            </div>
+            <div class="mf-table-wrap" tabindex="0" role="region" aria-labelledby="mf-startup-table-caption">
+              <table class="mf-table" id="mf-startup-table">
+                <caption id="mf-startup-table-caption">Startup timing quantiles (ms) and memory footprint (MiB) for the selected execution mode</caption>
+                <thead>
+                  <tr>
+                    <th scope="col">Arm</th>
+                    <th scope="col">Mode</th>
+                    <th scope="col" class="mf-num">N</th>
+                    <th scope="col" class="mf-num">Min (ms)</th>
+                    <th scope="col" class="mf-num">p50 (ms)</th>
+                    <th scope="col" class="mf-num">p95 (ms)</th>
+                    <th scope="col" class="mf-num">p99 (ms)</th>
+                    <th scope="col" class="mf-num">Max (ms)</th>
+                    <th scope="col" class="mf-num">p50 RSS (MiB)</th>
+                    <th scope="col" class="mf-num">Max RSS (MiB)</th>
+                  </tr>
+                </thead>
+                <tbody></tbody>
+              </table>
+            </div>
+          </section>
+
+          <section class="mf-section" aria-labelledby="mf-pack-heading">
+            <h2 id="mf-pack-heading">3. Pack Wall Time &amp; Peak RSS (<code>pack.tsv</code>)</h2>
+            <figure class="mf-chart-card">
+              <figcaption id="mf-pack-chart-caption">Pack wall time p50 and p95 (ms)</figcaption>
+              <div class="mf-canvas-box">
+                <canvas id="mf-pack-chart" role="img" aria-labelledby="mf-pack-chart-caption"></canvas>
+              </div>
+            </figure>
+            <div class="mf-table-wrap" tabindex="0" role="region" aria-labelledby="mf-pack-table-caption">
+              <table class="mf-table" id="mf-pack-table">
+                <caption id="mf-pack-table-caption">Pack command wall-clock duration and peak RSS across arms</caption>
+                <thead>
+                  <tr>
+                    <th scope="col">Arm</th>
+                    <th scope="col">Revision</th>
+                    <th scope="col">Format</th>
+                    <th scope="col">Codec</th>
+                    <th scope="col" class="mf-num">N</th>
+                    <th scope="col" class="mf-num">Min (ms)</th>
+                    <th scope="col" class="mf-num">p50 (ms)</th>
+                    <th scope="col" class="mf-num">p95 (ms)</th>
+                    <th scope="col" class="mf-num">Max (ms)</th>
+                    <th scope="col" class="mf-num">p50 RSS (MiB)</th>
+                    <th scope="col" class="mf-num">Max RSS (MiB)</th>
+                  </tr>
+                </thead>
+                <tbody></tbody>
+              </table>
+            </div>
+          </section>
+
+          <section class="mf-section" aria-labelledby="mf-envelopes-heading">
+            <h2 id="mf-envelopes-heading">4. Cgroup Memory Envelopes: 128 / 256 / 512 MiB (<code>envelopes.tsv</code>)</h2>
+            <div class="mf-controls-grid">
+              <div class="mf-field">
+                <label for="mf-budget">Cgroup Budget Filter</label>
+                <select id="mf-budget" class="mf-select">
+                  <option value="128" selected>128 MiB (strictest constrained)</option>
+                  <option value="256">256 MiB</option>
+                  <option value="512">512 MiB</option>
+                  <option value="0">0 MiB (unlimited control)</option>
+                  <option value="all">All Budgets</option>
+                </select>
+              </div>
+            </div>
+            <div id="mf-envelope-kpis" class="mf-summary-strip"></div>
+            <figure class="mf-chart-card">
+              <figcaption id="mf-envelopes-chart-caption">Cgroup memory envelope peak RSS (MiB) for selected budget</figcaption>
+              <div class="mf-canvas-box">
+                <canvas id="mf-envelopes-chart" role="img" aria-labelledby="mf-envelopes-chart-caption"></canvas>
+              </div>
+            </figure>
+            <div class="mf-table-wrap" tabindex="0" role="region" aria-labelledby="mf-envelopes-table-caption">
+              <table class="mf-table" id="mf-envelopes-table">
+                <caption id="mf-envelopes-table-caption">Cgroup v2 memory envelope execution status, peak RSS, OOM kills, and failure diagnostics</caption>
+                <thead>
+                  <tr>
+                    <th scope="col">Arm</th>
+                    <th scope="col" class="mf-num">Budget (MiB)</th>
+                    <th scope="col">Mode</th>
+                    <th scope="col">Status</th>
+                    <th scope="col" class="mf-num">Peak RSS (MiB)</th>
+                    <th scope="col" class="mf-num">Wall (ms)</th>
+                    <th scope="col" class="mf-num">Exit</th>
+                    <th scope="col" class="mf-num">OOM Kills</th>
+                    <th scope="col">Diagnostics</th>
+                  </tr>
+                </thead>
+                <tbody></tbody>
+              </table>
+            </div>
+          </section>
+
+          <section class="mf-section" aria-labelledby="mf-comparisons-heading">
+            <h2 id="mf-comparisons-heading">5. Paired Hodges-Lehmann Comparisons (<code>comparisons.tsv</code>)</h2>
+            <div class="mf-controls-grid">
+              <div class="mf-field">
+                <label for="mf-comp-family">Comparison Family</label>
+                <select id="mf-comp-family" class="mf-select">
+                  <option value="v050-vs-v041" selected>v050-vs-v041</option>
+                  <option value="v3-vs-v2">v3-vs-v2</option>
+                  <option value="vs-native">vs-native</option>
+                  <option value="all">All Families</option>
+                </select>
+              </div>
+              <div class="mf-field">
+                <label for="mf-comp-metric">Metric</label>
+                <select id="mf-comp-metric" class="mf-select">
+                  <option value="all" selected>All Metrics</option>
+                  <option value="bundle_bytes">bundle_bytes</option>
+                  <option value="cold_memfd_ns">cold_memfd_ns</option>
+                  <option value="cold_cache_ns">cold_cache_ns</option>
+                  <option value="warm_auto_ns">warm_auto_ns</option>
+                  <option value="cold_memfd_rss_bytes">cold_memfd_rss_bytes</option>
+                  <option value="cold_cache_rss_bytes">cold_cache_rss_bytes</option>
+                  <option value="pack_wall_ns">pack_wall_ns</option>
+                  <option value="pack_rss_bytes">pack_rss_bytes</option>
+                </select>
+              </div>
+            </div>
+            <div class="mf-table-wrap" tabindex="0" role="region" aria-labelledby="mf-comparisons-table-caption">
+              <table class="mf-table" id="mf-comparisons-table">
+                <caption id="mf-comparisons-table-caption">Paired Hodges-Lehmann median differences, relative percent change, and 95% confidence intervals</caption>
+                <thead>
+                  <tr>
+                    <th scope="col">Family</th>
+                    <th scope="col">Baseline</th>
+                    <th scope="col">Candidate</th>
+                    <th scope="col">Metric</th>
+                    <th scope="col" class="mf-num">Pairs</th>
+                    <th scope="col" class="mf-num">Median Diff</th>
+                    <th scope="col" class="mf-num">Relative %</th>
+                    <th scope="col" class="mf-num">95% CI</th>
+                    <th scope="col">Significance</th>
+                    <th scope="col">Status</th>
+                  </tr>
+                </thead>
+                <tbody></tbody>
+              </table>
+            </div>
+          </section>
+
+          <footer class="mf-section" aria-labelledby="mf-provenance-heading">
+            <h2 id="mf-provenance-heading">6. Campaign Provenance &amp; Raw TSVs (<code>shards.tsv</code>)</h2>
+            <div class="mf-table-wrap" tabindex="0" role="region" aria-labelledby="mf-shards-table-caption">
+              <table class="mf-table" id="mf-shards-table">
+                <caption id="mf-shards-table-caption">Archived GitHub Actions workflow runs, commit SHAs, artifact SHA-256 digests, and verdicts</caption>
+                <thead>
+                  <tr>
+                    <th scope="col">Suite</th>
+                    <th scope="col">Arch</th>
+                    <th scope="col">Runner</th>
+                    <th scope="col">Run</th>
+                    <th scope="col">Head Commit</th>
+                    <th scope="col" class="mf-num">Archive (MiB)</th>
+                    <th scope="col">Archive SHA-256</th>
+                    <th scope="col">Verdict</th>
+                    <th scope="col" class="mf-num">OOM Kills</th>
+                    <th scope="col">Notes</th>
+                  </tr>
+                </thead>
+                <tbody></tbody>
+              </table>
+            </div>
+            <nav class="mf-downloads" aria-label="Raw benchmark TSV downloads">
+              <span>Raw TSV sources:</span>
+              <a href="{{ "data/benchmarks/v050-paired-47335809560/shards.tsv" | relURL }}">shards.tsv</a>
+              <a href="{{ "data/benchmarks/v050-paired-47335809560/amd64/sizes.tsv" | relURL }}">amd64/sizes.tsv</a>
+              <a href="{{ "data/benchmarks/v050-paired-47335809560/amd64/startup.tsv" | relURL }}">amd64/startup.tsv</a>
+              <a href="{{ "data/benchmarks/v050-paired-47335809560/amd64/pack.tsv" | relURL }}">amd64/pack.tsv</a>
+              <a href="{{ "data/benchmarks/v050-paired-47335809560/amd64/envelopes.tsv" | relURL }}">amd64/envelopes.tsv</a>
+              <a href="{{ "data/benchmarks/v050-paired-47335809560/amd64/comparisons.tsv" | relURL }}">amd64/comparisons.tsv</a>
+              <a href="{{ "data/benchmarks/v050-paired-47335809560/arm64/sizes.tsv" | relURL }}">arm64/sizes.tsv</a>
+              <a href="{{ "data/benchmarks/v050-paired-47335809560/arm64/startup.tsv" | relURL }}">arm64/startup.tsv</a>
+              <a href="{{ "data/benchmarks/v050-paired-47335809560/arm64/pack.tsv" | relURL }}">arm64/pack.tsv</a>
+              <a href="{{ "data/benchmarks/v050-paired-47335809560/arm64/envelopes.tsv" | relURL }}">arm64/envelopes.tsv</a>
+              <a href="{{ "data/benchmarks/v050-paired-47335809560/arm64/comparisons.tsv" | relURL }}">arm64/comparisons.tsv</a>
+            </nav>
+          </footer>
+        </div>
+
+        <script src="{{ "vendor/chart.umd.min.js" | relURL }}" defer></script>
+        <script>
+          document.addEventListener("DOMContentLoaded", () => {
+            const root = document.getElementById("mf-explorer-root");
+            if (!root) {
+              return;
+            }
+            const base = root.dataset.base;
+            const statusEl = document.getElementById("mf-live-status");
+            const errorEl = document.getElementById("mf-error-banner");
+
+            const controls = {
+              arch: document.getElementById("mf-arch"),
+              revision: document.getElementById("mf-revision"),
+              format: document.getElementById("mf-format"),
+              profile: document.getElementById("mf-profile"),
+              codec: document.getElementById("mf-codec"),
+              mode: document.getElementById("mf-mode"),
+              pinNative: document.getElementById("mf-pin-native"),
+              budget: document.getElementById("mf-budget"),
+              compFamily: document.getElementById("mf-comp-family"),
+              compMetric: document.getElementById("mf-comp-metric"),
+              reset: document.getElementById("mf-reset"),
+            };
+
+            const cache = new Map();
+            const charts = {};
+            const reduceMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+            function parseTSV(text) {
+              const lines = text.trim().split(/\r?\n/);
+              if (lines.length < 2) {
+                return [];
+              }
+              const headers = lines[0].split("\t");
+              return lines.slice(1).filter((l) => l.length > 0).map((line) => {
+                const cols = line.split("\t");
+                const obj = {};
+                headers.forEach((h, i) => {
+                  obj[h] = cols[i] !== undefined ? cols[i] : "";
+                });
+                return obj;
+              });
+            }
+
+            async function fetchTSV(relPath) {
+              if (cache.has(relPath)) {
+                return cache.get(relPath);
+              }
+              const resp = await fetch(base + relPath, { cache: "no-cache" });
+              if (!resp.ok) {
+                throw new Error("HTTP " + resp.status + " loading " + relPath);
+              }
+              const rows = parseTSV(await resp.text());
+              cache.set(relPath, rows);
+              return rows;
+            }
+
+            function effectiveCodec(row) {
+              if (row.codec === "zstd" && row.dict === "true") {
+                return "zstd-dict";
+              }
+              return row.codec;
+            }
+
+            function parseArmMeta(arm) {
+              if (arm === "native-selected") {
+                return { revision: "v0.5.0", format: "0", profile: "native", codec: "none", isNative: true };
+              }
+              const m = arm.match(/^(v\d+\.\d+\.\d+)-f(\d+)-(full|minimal)-(none|lz4|zstd(?:-dict)?)$/);
+              if (!m) {
+                return { revision: "", format: "", profile: "", codec: "", isNative: false };
+              }
+              return { revision: m[1], format: m[2], profile: m[3], codec: m[4], isNative: false };
+            }
+
+            function matchesArmFilters(meta) {
+              if (meta.isNative) {
+                return controls.pinNative.checked;
+              }
+              if (controls.revision.value !== "all" && meta.revision !== controls.revision.value) {
+                return false;
+              }
+              if (controls.format.value !== "all" && meta.format !== controls.format.value) {
+                return false;
+              }
+              if (controls.profile.value !== "all" && meta.profile !== controls.profile.value) {
+                return false;
+              }
+              if (controls.codec.value !== "all" && meta.codec !== controls.codec.value) {
+                return false;
+              }
+              return true;
+            }
+
+            function matchesRowFilters(row) {
+              if (row.arm === "native-selected") {
+                return controls.pinNative.checked;
+              }
+              const codec = effectiveCodec(row);
+              if (controls.revision.value !== "all" && row.revision !== controls.revision.value) {
+                return false;
+              }
+              if (controls.format.value !== "all" && row.format !== controls.format.value) {
+                return false;
+              }
+              if (controls.profile.value !== "all" && row.profile !== controls.profile.value) {
+                return false;
+              }
+              if (controls.codec.value !== "all" && codec !== controls.codec.value) {
+                return false;
+              }
+              return true;
+            }
+
+            function themePalette() {
+              const dark = document.documentElement.classList.contains("dark");
+              return {
+                text: dark ? "#f8fafc" : "#0f172a",
+                grid: dark ? "rgba(148, 163, 184, 0.25)" : "rgba(100, 116, 139, 0.25)",
+                primary: dark ? "#60a5fa" : "#1d4ed8",
+                secondary: dark ? "#34d399" : "#047857",
+                accent: dark ? "#fbbf24" : "#b45309",
+                danger: dark ? "#f87171" : "#b91c1c",
+                neutral: dark ? "#94a3b8" : "#475569",
+              };
+            }
+
+            function upsertChart(id, config) {
+              if (typeof window.Chart === "undefined") {
+                return;
+              }
+              const canvas = document.getElementById(id);
+              if (!canvas) {
+                return;
+              }
+              if (charts[id]) {
+                charts[id].destroy();
+              }
+              const pal = themePalette();
+              config.options = config.options || {};
+              config.options.responsive = true;
+              config.options.maintainAspectRatio = false;
+              if (reduceMotion) {
+                config.options.animation = false;
+              }
+              config.options.plugins = config.options.plugins || {};
+              config.options.plugins.legend = {
+                labels: { color: pal.text },
+              };
+              config.options.scales = config.options.scales || {};
+              Object.values(config.options.scales).forEach((axis) => {
+                axis.ticks = Object.assign({ color: pal.text }, axis.ticks || {});
+                axis.grid = Object.assign({ color: pal.grid }, axis.grid || {});
+                if (axis.title) {
+                  axis.title.color = pal.text;
+                }
+              });
+              charts[id] = new window.Chart(canvas.getContext("2d"), config);
+            }
+
+            function clearTbody(tableId) {
+              const tbody = document.querySelector("#" + tableId + " tbody");
+              if (tbody) {
+                tbody.replaceChildren();
+              }
+              return tbody;
+            }
+
+            function appendCell(tr, text, opts) {
+              const el = document.createElement(opts && opts.header ? "th" : "td");
+              if (opts && opts.header) {
+                el.setAttribute("scope", "row");
+              }
+              if (opts && opts.num) {
+                el.className = "mf-num";
+              }
+              el.textContent = text;
+              tr.appendChild(el);
+              return el;
+            }
+
+            function makeBadge(text, variant) {
+              const span = document.createElement("span");
+              span.className = "mf-badge" + (variant ? " mf-badge-" + variant : "");
+              span.textContent = text;
+              return span;
+            }
+
+            function fmtMiB(bytes) {
+              return (Number(bytes) / (1024 * 1024)).toFixed(2);
+            }
+
+            function fmtKiB(bytes) {
+              return (Number(bytes) / 1024).toFixed(1);
+            }
+
+            function fmtMetricDiff(valStr, unit) {
+              const v = Number(valStr);
+              if (unit === "ns") {
+                return (v / 1e6).toFixed(2) + " ms";
+              }
+              if (unit === "bytes") {
+                return (v / (1024 * 1024)).toFixed(2) + " MiB";
+              }
+              return v.toFixed(2) + " " + unit;
+            }
+
+            function renderSizes(rows) {
+              const filtered = rows.filter(matchesRowFilters);
+              const tbody = clearTbody("mf-sizes-table");
+              filtered.forEach((r) => {
+                const tr = document.createElement("tr");
+                appendCell(tr, r.arm, { header: true });
+                appendCell(tr, r.revision);
+                appendCell(tr, r.format === "0" ? "native" : "v" + r.format);
+                appendCell(tr, r.profile);
+                appendCell(tr, effectiveCodec(r));
+                appendCell(tr, fmtMiB(r.bytes), { num: true });
+                appendCell(tr, fmtKiB(r.stub_bytes), { num: true });
+                appendCell(tr, fmtKiB(r.dict_bytes), { num: true });
+                appendCell(tr, Number(r.size_ratio).toFixed(2) + "x", { num: true });
+                tbody.appendChild(tr);
+              });
+
+              const pal = themePalette();
+              upsertChart("mf-sizes-chart", {
+                type: "bar",
+                data: {
+                  labels: filtered.map((r) => r.arm),
+                  datasets: [
+                    {
+                      label: "Total Bundle (MiB)",
+                      data: filtered.map((r) => Number(fmtMiB(r.bytes))),
+                      backgroundColor: filtered.map((r) =>
+                        r.arm === "native-selected" ? pal.neutral : (r.format === "3" ? pal.secondary : pal.primary)
+                      ),
+                    },
+                  ],
+                },
+                options: {
+                  scales: {
+                    y: { beginAtZero: true, title: { display: true, text: "MiB" } },
+                  },
+                },
+              });
+              return filtered.length;
+            }
+
+            function renderStartup(rows) {
+              const selectedMode = controls.mode.value;
+              const filtered = rows.filter((r) => {
+                if (r.arm === "native-selected") {
+                  return controls.pinNative.checked && r.mode === "native";
+                }
+                return r.mode === selectedMode && matchesRowFilters(r);
+              });
+
+              const tbody = clearTbody("mf-startup-table");
+              filtered.forEach((r) => {
+                const tr = document.createElement("tr");
+                appendCell(tr, r.arm, { header: true });
+                appendCell(tr, r.mode);
+                appendCell(tr, r.count, { num: true });
+                appendCell(tr, Number(r.min_ms).toFixed(2), { num: true });
+                appendCell(tr, Number(r.p50_ms).toFixed(2), { num: true });
+                appendCell(tr, Number(r.p95_ms).toFixed(2), { num: true });
+                appendCell(tr, Number(r.p99_ms).toFixed(2), { num: true });
+                appendCell(tr, Number(r.max_ms).toFixed(2), { num: true });
+                appendCell(tr, Number(r.p50_rss_mib).toFixed(2), { num: true });
+                appendCell(tr, Number(r.max_rss_mib).toFixed(2), { num: true });
+                tbody.appendChild(tr);
+              });
+
+              const pal = themePalette();
+              upsertChart("mf-startup-lat-chart", {
+                type: "bar",
+                data: {
+                  labels: filtered.map((r) => r.arm),
+                  datasets: [
+                    { label: "p50 (ms)", data: filtered.map((r) => Number(r.p50_ms)), backgroundColor: pal.primary },
+                    { label: "p99 (ms)", data: filtered.map((r) => Number(r.p99_ms)), backgroundColor: pal.accent },
+                  ],
+                },
+                options: {
+                  scales: {
+                    y: { beginAtZero: true, title: { display: true, text: "Milliseconds" } },
+                  },
+                },
+              });
+
+              upsertChart("mf-startup-rss-chart", {
+                type: "bar",
+                data: {
+                  labels: filtered.map((r) => r.arm),
+                  datasets: [
+                    { label: "p50 RSS (MiB)", data: filtered.map((r) => Number(r.p50_rss_mib)), backgroundColor: pal.secondary },
+                    { label: "Max RSS (MiB)", data: filtered.map((r) => Number(r.max_rss_mib)), backgroundColor: pal.neutral },
+                  ],
+                },
+                options: {
+                  scales: {
+                    y: { beginAtZero: true, title: { display: true, text: "MiB" } },
+                  },
+                },
+              });
+            }
+
+            function renderPack(rows) {
+              const filtered = rows.filter(matchesRowFilters);
+              const tbody = clearTbody("mf-pack-table");
+              filtered.forEach((r) => {
+                const tr = document.createElement("tr");
+                appendCell(tr, r.arm, { header: true });
+                appendCell(tr, r.revision);
+                appendCell(tr, "v" + r.format);
+                appendCell(tr, effectiveCodec(r));
+                appendCell(tr, r.count, { num: true });
+                appendCell(tr, Number(r.min_ms).toFixed(1), { num: true });
+                appendCell(tr, Number(r.p50_ms).toFixed(1), { num: true });
+                appendCell(tr, Number(r.p95_ms).toFixed(1), { num: true });
+                appendCell(tr, Number(r.max_ms).toFixed(1), { num: true });
+                appendCell(tr, Number(r.p50_rss_mib).toFixed(1), { num: true });
+                appendCell(tr, Number(r.max_rss_mib).toFixed(1), { num: true });
+                tbody.appendChild(tr);
+              });
+
+              const pal = themePalette();
+              upsertChart("mf-pack-chart", {
+                type: "bar",
+                data: {
+                  labels: filtered.map((r) => r.arm),
+                  datasets: [
+                    { label: "Pack p50 (ms)", data: filtered.map((r) => Number(r.p50_ms)), backgroundColor: pal.primary },
+                    { label: "Pack p95 (ms)", data: filtered.map((r) => Number(r.p95_ms)), backgroundColor: pal.accent },
+                  ],
+                },
+                options: {
+                  scales: {
+                    y: { beginAtZero: true, title: { display: true, text: "Milliseconds" } },
+                  },
+                },
+              });
+            }
+
+            function renderEnvelopes(rows) {
+              const budgetVal = controls.budget.value;
+              const modeSel = controls.mode.value;
+              const envModeFilter = modeSel === "cold_memfd" ? "memfd" : (modeSel === "cold_cache" ? "cache" : "all");
+
+              const filtered = rows.filter((r) => {
+                if (budgetVal !== "all" && r.budget_mib !== budgetVal) {
+                  return false;
+                }
+                const meta = parseArmMeta(r.arm);
+                if (!matchesArmFilters(meta)) {
+                  return false;
+                }
+                if (r.arm !== "native-selected" && envModeFilter !== "all" && r.mode !== envModeFilter) {
+                  return false;
+                }
+                return true;
+              });
+
+              const totalTrials = filtered.length;
+              const passedTrials = filtered.filter((r) => r.exit_code === "0").length;
+              const failedTrials = totalTrials - passedTrials;
+              const oomKills = filtered.reduce((acc, r) => acc + Number(r.oom_kills || 0), 0);
+
+              const kpiBox = document.getElementById("mf-envelope-kpis");
+              kpiBox.replaceChildren();
+              [
+                ["Filtered Trials", String(totalTrials)],
+                ["Passed (exit 0)", String(passedTrials)],
+                ["Failed (budget guard)", String(failedTrials)],
+                ["Kernel OOM Kills", String(oomKills)],
+              ].forEach(([lbl, val]) => {
+                const card = document.createElement("div");
+                card.className = "mf-kpi";
+                const l = document.createElement("span");
+                l.className = "mf-kpi-label";
+                l.textContent = lbl;
+                const v = document.createElement("span");
+                v.className = "mf-kpi-val";
+                v.textContent = val;
+                card.appendChild(l);
+                card.appendChild(v);
+                kpiBox.appendChild(card);
+              });
+
+              const tbody = clearTbody("mf-envelopes-table");
+              filtered.forEach((r) => {
+                const tr = document.createElement("tr");
+                const passed = r.exit_code === "0";
+                appendCell(tr, r.arm, { header: true });
+                appendCell(tr, r.budget_mib === "0" ? "unlimited" : r.budget_mib, { num: true });
+                appendCell(tr, r.mode);
+                const statusTd = document.createElement("td");
+                statusTd.appendChild(makeBadge(passed ? "PASS" : "FAIL", passed ? "pass" : "fail"));
+                tr.appendChild(statusTd);
+                appendCell(tr, Number(r.peak_rss_mib).toFixed(2), { num: true });
+                appendCell(tr, Number(r.wall_ms).toFixed(2), { num: true });
+                appendCell(tr, r.exit_code, { num: true });
+                appendCell(tr, r.oom_kills, { num: true });
+                appendCell(tr, r.error ? r.error : r.source);
+                tbody.appendChild(tr);
+              });
+
+              const pal = themePalette();
+              const chartRows = filtered.filter((r) => budgetVal !== "all" || r.budget_mib === "128");
+              upsertChart("mf-envelopes-chart", {
+                type: "bar",
+                data: {
+                  labels: chartRows.map((r) => r.arm + " (" + r.mode + ")"),
+                  datasets: [
+                    {
+                      label: "Peak RSS (MiB)",
+                      data: chartRows.map((r) => Number(r.peak_rss_mib)),
+                      backgroundColor: chartRows.map((r) => (r.exit_code === "0" ? pal.secondary : pal.danger)),
+                    },
+                  ],
+                },
+                options: {
+                  scales: {
+                    y: { beginAtZero: true, title: { display: true, text: "Peak RSS (MiB)" } },
+                  },
+                },
+              });
+            }
+
+            function renderComparisons(rows) {
+              const fam = controls.compFamily.value;
+              const metric = controls.compMetric.value;
+              const filtered = rows.filter((r) => {
+                if (fam !== "all" && r.family !== fam) {
+                  return false;
+                }
+                if (metric !== "all" && r.metric !== metric) {
+                  return false;
+                }
+                const candMeta = parseArmMeta(r.candidate);
+                if (controls.format.value !== "all" && candMeta.format !== controls.format.value) {
+                  return false;
+                }
+                if (controls.profile.value !== "all" && candMeta.profile !== controls.profile.value) {
+                  return false;
+                }
+                if (controls.codec.value !== "all" && candMeta.codec !== controls.codec.value) {
+                  return false;
+                }
+                return true;
+              });
+
+              const tbody = clearTbody("mf-comparisons-table");
+              filtered.forEach((r) => {
+                const tr = document.createElement("tr");
+                appendCell(tr, r.family, { header: true });
+                appendCell(tr, r.baseline);
+                appendCell(tr, r.candidate);
+                appendCell(tr, r.metric);
+                appendCell(tr, r.pairs, { num: true });
+                appendCell(tr, fmtMetricDiff(r.median_diff, r.unit), { num: true });
+                appendCell(tr, Number(r.relative_percent).toFixed(2) + "%", { num: true });
+                const ciText = r.status === "descriptive"
+                  ? "n/a"
+                  : "[" + fmtMetricDiff(r.ci_low, r.unit) + ", " + fmtMetricDiff(r.ci_high, r.unit) + "]";
+                appendCell(tr, ciText, { num: true });
+                const sigTd = document.createElement("td");
+                if (r.status === "descriptive") {
+                  sigTd.appendChild(makeBadge("Descriptive", ""));
+                } else if (r.significant === "true") {
+                  sigTd.appendChild(makeBadge("Significant", Number(r.relative_percent) <= 0 ? "pass" : "fail"));
+                } else {
+                  sigTd.appendChild(makeBadge("Not significant", ""));
+                }
+                tr.appendChild(sigTd);
+                appendCell(tr, r.status);
+                tbody.appendChild(tr);
+              });
+            }
+
+            function renderShards(rows) {
+              const tbody = clearTbody("mf-shards-table");
+              rows.forEach((r) => {
+                const tr = document.createElement("tr");
+                appendCell(tr, r.suite, { header: true });
+                appendCell(tr, r.arch);
+                appendCell(tr, r.runner);
+
+                const runTd = document.createElement("td");
+                const runLink = document.createElement("a");
+                runLink.href = "https://github.com/nodewright/microfat/actions/runs/" + encodeURIComponent(r.run_id) + "/attempts/" + encodeURIComponent(r.attempt);
+                runLink.target = "_blank";
+                runLink.rel = "noopener";
+                runLink.textContent = r.run_id;
+                runTd.appendChild(runLink);
+                tr.appendChild(runTd);
+
+                const commitTd = document.createElement("td");
+                const commitLink = document.createElement("a");
+                commitLink.href = "https://github.com/nodewright/microfat/commit/" + encodeURIComponent(r.head_commit);
+                commitLink.target = "_blank";
+                commitLink.rel = "noopener";
+                commitLink.textContent = r.head_commit.slice(0, 8);
+                commitTd.appendChild(commitLink);
+                tr.appendChild(commitTd);
+
+                appendCell(tr, fmtMiB(r.archive_bytes), { num: true });
+                const shaTd = document.createElement("td");
+                const code = document.createElement("code");
+                code.textContent = r.archive_sha256.slice(0, 16) + "...";
+                code.title = r.archive_sha256;
+                shaTd.appendChild(code);
+                tr.appendChild(shaTd);
+
+                const verdictTd = document.createElement("td");
+                verdictTd.appendChild(makeBadge(r.verdict, r.verdict === "pass" || r.verdict === "opt-in" ? "pass" : ""));
+                tr.appendChild(verdictTd);
+
+                appendCell(tr, r.oom_kills, { num: true });
+                appendCell(tr, r.notes);
+                tbody.appendChild(tr);
+              });
+            }
+
+            async function updateAll() {
+              const arch = controls.arch.value;
+              try {
+                errorEl.hidden = true;
+                const [shards, sizes, startup, pack, envelopes, comparisons] = await Promise.all([
+                  fetchTSV("shards.tsv"),
+                  fetchTSV(arch + "/sizes.tsv"),
+                  fetchTSV(arch + "/startup.tsv"),
+                  fetchTSV(arch + "/pack.tsv"),
+                  fetchTSV(arch + "/envelopes.tsv"),
+                  fetchTSV(arch + "/comparisons.tsv"),
+                ]);
+
+                const armCount = renderSizes(sizes);
+                renderStartup(startup);
+                renderPack(pack);
+                renderEnvelopes(envelopes);
+                renderComparisons(comparisons);
+                renderShards(shards);
+
+                statusEl.textContent =
+                  "Showing " + armCount + " " + arch + " arm(s) for revision=" + controls.revision.value +
+                  ", format=" + controls.format.value + ", profile=" + controls.profile.value +
+                  ", codec=" + controls.codec.value + ", mode=" + controls.mode.value + ".";
+              } catch (err) {
+                errorEl.textContent = "Unable to load benchmark TSV data: " + (err && err.message ? err.message : String(err));
+                errorEl.hidden = false;
+                statusEl.textContent = "Benchmark data load failed.";
+              }
+            }
+
+            Object.values(controls).forEach((el) => {
+              if (!el || el === controls.reset) {
+                return;
+              }
+              el.addEventListener("change", updateAll);
+            });
+
+            controls.reset.addEventListener("click", () => {
+              controls.arch.value = "amd64";
+              controls.revision.value = "all";
+              controls.format.value = "all";
+              controls.profile.value = "all";
+              controls.codec.value = "all";
+              controls.mode.value = "cold_memfd";
+              controls.pinNative.checked = true;
+              controls.budget.value = "128";
+              controls.compFamily.value = "v050-vs-v041";
+              controls.compMetric.value = "all";
+              updateAll();
+            });
+
+            let themeTimer;
+            new MutationObserver(() => {
+              clearTimeout(themeTimer);
+              themeTimer = setTimeout(updateAll, 100);
+            }).observe(document.documentElement, {
+              attributes: true,
+              attributeFilter: ["class"],
+            });
+
+            updateAll();
+          });
+        </script>
+
+        <div class="hx:mt-12"></div>
+        {{ partial "custom/page-end.html" . }}
+      </main>
+    </article>
+  </div>
+{{ end }}

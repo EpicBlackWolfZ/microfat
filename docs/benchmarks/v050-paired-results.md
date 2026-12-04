@@ -119,6 +119,70 @@ Selected native baseline: **12.19 MiB** (`12,779,680` bytes), `7.63 / 7.99 ms` (
 | `v0.4.1-f2-minimal-zstd` | 16.66 (1.37x) | 27.73 / 30.00 | 62.98 / 65.49 | 16.65 / 16.93 | 18.15 | 365.2 |
 | `v0.4.1-f2-minimal-zstd-dict` | 16.69 (1.37x) | 29.00 / 30.16 | 63.68 / 64.94 | 16.61 / 16.86 | 18.78 | 436.2 |
 
+## Visual Comparisons
+
+### Bundle Size (`minimal` stub, MiB)
+
+*Series key (left-to-right bars per codec):* **1.** `v0.4.1-f2` (Go stub) · **2.** `v0.5.0-f2` (Rust minimal) · **3.** `v0.5.0-f3` (Rust minimal). Native single-variant baselines: `13.27 MiB` (`amd64`), `12.19 MiB` (`arm64`).
+
+```mermaid
+xychart-beta
+    title "amd64 3-Variant Bundle Size (MiB, minimal stub; native 13.27 MiB)"
+    x-axis ["none", "lz4", "zstd", "zstd+dict"]
+    y-axis "Bundle Size (MiB)" 0 --> 45
+    bar [42.59, 24.42, 18.41, 18.45]
+    bar [40.04, 21.87, 15.86, 15.90]
+    bar [36.54, 19.65, 14.65, 14.57]
+```
+
+```mermaid
+xychart-beta
+    title "arm64 3-Variant Bundle Size (MiB, minimal stub; native 12.19 MiB)"
+    x-axis ["none", "lz4", "zstd", "zstd+dict"]
+    y-axis "Bundle Size (MiB)" 0 --> 45
+    bar [39.19, 22.15, 16.66, 16.69]
+    bar [36.77, 19.73, 14.24, 14.27]
+    bar [23.41, 12.47, 9.25, 9.23]
+```
+
+### Startup Latency (`minimal` `zstd`, p50 ms)
+
+*Series key (left-to-right bars per mode):* **1.** `v0.4.1-f2` (Go stub) · **2.** `v0.5.0-f2` (Rust minimal) · **3.** `v0.5.0-f3` (Rust minimal, parallel decode). Native baselines: `6.09 ms` (`amd64`), `7.63 ms` (`arm64`).
+
+```mermaid
+xychart-beta
+    title "amd64 Startup p50 Latency (ms, minimal zstd; native 6.09 ms)"
+    x-axis ["cold_memfd", "cold_cache", "warm_auto"]
+    y-axis "p50 Latency (ms)" 0 --> 80
+    bar [25.92, 37.31, 15.29]
+    bar [45.03, 56.85, 16.27]
+    bar [34.87, 49.68, 16.87]
+```
+
+```mermaid
+xychart-beta
+    title "arm64 Startup p50 Latency (ms, minimal zstd; native 7.63 ms)"
+    x-axis ["cold_memfd", "cold_cache", "warm_auto"]
+    y-axis "p50 Latency (ms)" 0 --> 80
+    bar [27.73, 62.98, 16.65]
+    bar [45.12, 75.85, 15.71]
+    bar [29.43, 62.23, 16.03]
+```
+
+### Cold `zstd` Peak RSS (`minimal` stub, MiB)
+
+*Series key (left-to-right bars per arm):* **1.** `v0.4.1-f2` (`19.32 / 20.32 / 18.15 / 18.78 MiB`) · **2.** `v0.5.0-f2` (`32.21 / 32.44 / 29.34 / 29.68 MiB`) · **3.** `v0.5.0-f3` (`18.94 / 19.06 / 17.39 / 17.43 MiB`, `-40.7%` to `-41.3%` vs `v0.5.0-f2`). Native baselines: `12.87 MiB` (`amd64`), `12.13 MiB` (`arm64`).
+
+```mermaid
+xychart-beta
+    title "Cold Memfd zstd Peak RSS (MiB, minimal stub; lower is better)"
+    x-axis ["amd64 zstd", "amd64 zstd+dict", "arm64 zstd", "arm64 zstd+dict"]
+    y-axis "Peak RSS (MiB)" 0 --> 35
+    bar [19.32, 20.32, 18.15, 18.78]
+    bar [32.21, 32.44, 29.34, 29.68]
+    bar [18.94, 19.06, 17.39, 17.43]
+```
+
 ## Detailed Comparisons Required by Issue #537
 
 ### 1. Cold `zstd` Format v2 Delta (`v0.5.0` Rust Stub vs `v0.4.1` Go Stub)

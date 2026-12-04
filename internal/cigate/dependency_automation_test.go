@@ -87,6 +87,7 @@ func TestRenovateAndToolchainPinsContract(t *testing.T) {
 		`'/^examples\\/runtimeinfo\\/(prometheus|opentelemetry)\\/go\\.mod$/'`,
 		`'/^benchmarks\\/testdata\\/go\\.mod$/'`,
 		`'/^docs\\/benchmarks\\/go\\.mod$/'`,
+		`'/^site\\/go\\.mod$/'`,
 		`minimumGroupSize: 5`,
 		`depNameTemplate: 'Z3Prover/z3'`,
 		`depNameTemplate: 'model-checking/kani'`,
@@ -95,10 +96,15 @@ func TestRenovateAndToolchainPinsContract(t *testing.T) {
 		`depNameTemplate: 'rustsec/rustsec'`,
 		`depNameTemplate: 'leanprover/lean4'`,
 		`depNameTemplate: 'libfuzzer-sys'`,
+		`depNameTemplate: 'imfing/hextra'`,
 		`dependencyDashboardApproval: true`,
 	} {
 		assert.Contains(t, renovate, requiredFragment)
 	}
+	assert.Regexp(t,
+		regexp.MustCompile(`(?s)matchPackageNames:\s*\[[^\]]*'imfing/hextra'[^\]]*\][^}]*dependencyDashboardApproval:\s*true`),
+		renovate,
+	)
 
 	pinsRaw, err := os.ReadFile(filepath.Join("..", "..", ".config", "tool-versions.env"))
 	require.NoError(t, err)
@@ -109,9 +115,17 @@ func TestRenovateAndToolchainPinsContract(t *testing.T) {
 	assert.Regexp(t, regexp.MustCompile(`^kani-\d+\.\d+\.\d+@[0-9a-f]{64}$`), pins["KANI_LINUX_AMD64"])
 	assert.Regexp(t, regexp.MustCompile(`^\d+\.\d+\.\d+@[0-9a-f]{64}$`), pins["CARGO_DENY_LINUX_AMD64"])
 	assert.Regexp(t, regexp.MustCompile(`^\d+\.\d+\.\d+@[0-9a-f]{64}$`), pins["CARGO_DENY_LINUX_ARM64"])
+	assert.Regexp(t, regexp.MustCompile(`^v\d+\.\d+\.\d+@[0-9a-f]{64}$`), pins["HUGO_LINUX_AMD64"])
+	assert.Regexp(t, regexp.MustCompile(`^v\d+\.\d+\.\d+@[0-9a-f]{64}$`), pins["HUGO_LINUX_ARM64"])
+	assert.Regexp(t, regexp.MustCompile(`^v\d+\.\d+\.\d+@[0-9a-f]{40}$`), pins["HEXTRA_SOURCE"])
+	assert.Regexp(t, regexp.MustCompile(`^[0-9a-f]{64}$`), pins["HEXTRA_TARBALL_SHA256"])
+	assert.Regexp(t, regexp.MustCompile(`^\d+\.\d+\.\d+@[0-9a-f]{64}$`), pins["MERMAID_JS"])
+	assert.Regexp(t, regexp.MustCompile(`^\d+\.\d+\.\d+@[0-9a-f]{64}$`), pins["CHARTJS_JS"])
 	assert.Contains(t, string(pinsRaw), "# renovate: datasource=docker depName=ghcr.io/viperproject/gobra")
 	assert.Contains(t, string(pinsRaw), "# renovate: datasource=github-releases depName=verus-lang/verus release=verus")
 	assert.Contains(t, string(pinsRaw), "# renovate: datasource=github-releases depName=rustsec/rustsec release=cargo-audit")
+	assert.Contains(t, string(pinsRaw), "# renovate: datasource=github-release-attachments depName=gohugoio/hugo")
+	assert.Contains(t, string(pinsRaw), "# renovate: datasource=github-tags depName=imfing/hextra")
 }
 
 func parseEnvLines(content string) map[string]string {

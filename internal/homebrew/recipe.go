@@ -13,6 +13,7 @@ import (
 
 	"github.com/nodewright/microfat"
 	"github.com/nodewright/microfat/internal/installrelease"
+	"github.com/nodewright/microfat/internal/releaseaudit"
 )
 
 const Repository = "nodewright/microfat"
@@ -40,9 +41,10 @@ var sourcePattern = regexp.MustCompile(`^[0-9a-f]{40}$`)
 var recipeVersion = regexp.MustCompile(`(?m)^  version "([0-9]+\.[0-9]+\.[0-9]+)"$`)
 
 type Recipe struct {
-	Version string
-	AMD64   string
-	ARM64   string
+	Repository string
+	Version    string
+	AMD64      string
+	ARM64      string
 }
 
 func Version(tag string) (string, error) {
@@ -58,14 +60,22 @@ func Version(tag string) (string, error) {
 
 // Render contains no acquisition or execution. Only Prepare authenticates its inputs.
 func Render(recipe Recipe) ([]byte, error) {
-	if _, err := Version("v" + recipe.Version); err != nil {
+	version, err := Version("v" + recipe.Version)
+	if err != nil {
 		return nil, err
+	}
+	switch recipe.Repository {
+	case "":
+		recipe.Repository = releaseaudit.RepositoryForVersion(version)
+	case releaseaudit.Repository, releaseaudit.LegacyRepository:
+	default:
+		return nil, errors.New("unsupported homebrew repository")
 	}
 	if !digestPattern.MatchString(recipe.AMD64) || !digestPattern.MatchString(recipe.ARM64) {
 		return nil, errors.New("both Linux archive SHA-256 values are required")
 	}
 	var out bytes.Buffer
-	err := template.Must(template.New("cask").Parse(caskTemplate)).Execute(&out, recipe)
+	err = template.Must(template.New("cask").Parse(caskTemplate)).Execute(&out, recipe)
 	return out.Bytes(), err
 }
 

@@ -105,12 +105,25 @@
     },
     {
       customType: 'regex',
+      description: 'Hextra theme source: keep the release tag and exact source commit together',
+      managerFilePatterns: ['/^\\.config/tool-versions\\.env$/'],
+      matchStrings: [
+        '# renovate: datasource=github-tags depName=imfing/hextra\\r?\\nHEXTRA_SOURCE=v?(?<currentValue>\\d+\\.\\d+\\.\\d+)@(?<currentDigest>[a-f0-9]{40})(?:\\r?\\n|$)',
+      ],
+      depNameTemplate: 'imfing/hextra',
+      datasourceTemplate: 'github-tags',
+      versioningTemplate: 'semver-coerced',
+      extractVersionTemplate: '^v?(?<version>.*)$',
+    },
+    {
+      customType: 'regex',
       description: 'Keep the root, runtimeinfo, and nested archive Go toolchain directives in sync',
       managerFilePatterns: [
         '/^go\\.mod$/',
         '/^examples\\/runtimeinfo\\/(prometheus|opentelemetry)\\/go\\.mod$/',
         '/^benchmarks\\/testdata\\/go\\.mod$/',
         '/^docs\\/benchmarks\\/go\\.mod$/',
+        '/^site\\/go\\.mod$/',
       ],
       matchStrings: ['(?:^|\\n)go (?<currentValue>\\d+\\.\\d+\\.\\d+)(?:\\r?\\n|$)'],
       depNameTemplate: 'go',
@@ -163,12 +176,12 @@
       pinDigests: true,
     },
     {
-      matchPackageNames: ['Homebrew/brew'],
+      matchPackageNames: ['Homebrew/brew', 'imfing/hextra'],
       pinDigests: true,
     },
     {
-      description: 'Slash-prefixed release tags cannot auto-resolve asset digests; gate on dashboard for paired SHA-256 refresh',
-      matchPackageNames: ['verus-lang/verus', 'rustsec/rustsec'],
+      description: 'Slash-prefixed release tags and paired tarball/commit pins cannot auto-resolve secondary digests; gate on dashboard for paired SHA-256 refresh',
+      matchPackageNames: ['verus-lang/verus', 'rustsec/rustsec', 'imfing/hextra'],
       dependencyDashboardApproval: true,
     },
     {

@@ -514,7 +514,10 @@ pub unsafe fn argv_bytes(
     argv: *const *const libc::c_char,
     idx: usize,
 ) -> Option<&'static [u8]> {
-    if argv.is_null() || argc <= 0 || (idx as libc::c_int) >= argc {
+    let Ok(argc_usize) = usize::try_from(argc) else {
+        return None;
+    };
+    if argv.is_null() || argc_usize == 0 || idx >= argc_usize {
         return None;
     }
     // SAFETY: `idx < argc` and caller guarantees `argv` has at least `argc` pointers.
@@ -556,5 +559,19 @@ mod tests {
             .errno(),
             libc::EMFILE
         );
+    }
+
+    #[test]
+    fn argv_bytes_rejects_out_of_bounds_and_wrapping_indices() {
+        let argv = [c"prog".as_ptr(), c"--flag".as_ptr(), core::ptr::null()];
+        // SAFETY: `argv` has 2 valid non-null C-string entries followed by NULL.
+        unsafe {
+            assert_eq!(argv_bytes(2, argv.as_ptr(), 0), Some(b"prog".as_slice()));
+            assert_eq!(argv_bytes(2, argv.as_ptr(), 1), Some(b"--flag".as_slice()));
+            assert_eq!(argv_bytes(2, argv.as_ptr(), 2), None);
+            assert_eq!(argv_bytes(-1, argv.as_ptr(), 0), None);
+            assert_eq!(argv_bytes(2, argv.as_ptr(), (i32::MAX as usize) + 2), None);
+            assert_eq!(argv_bytes(2, core::ptr::null(), 0), None);
+        }
     }
 }
