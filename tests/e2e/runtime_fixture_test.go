@@ -4,11 +4,13 @@ package e2e_test
 
 import (
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 	"runtime"
 	"testing"
 
+	"github.com/nodewright/microfat/internal/format"
 	"github.com/nodewright/microfat/internal/runtimequalify"
 	"github.com/nodewright/microfat/tests/e2e/testdata/mountfixture"
 	"github.com/stretchr/testify/require"
@@ -55,32 +57,34 @@ func TestRuntimeFixtureFatCLI(t *testing.T) {
 	require.NoError(t, os.Truncate(p.cli, payloadBytes))
 	p.reporter = p.cli
 	hash := mountDigest(t, p.cli)
-	for _, profile := range []string{launcherFullProfile, launcherMinimalProfile} {
-		t.Run(profile, func(t *testing.T) {
-			binary := packMountProduct(t, p, output, mountConfiguration{Version: 2, Profile: profile, Codec: mountCodecZstd})
-			for _, item := range runtimequalify.Cases() {
-				if item.Scenario != "distributed-cli" {
-					continue
+	for _, version := range []int{format.FormatVersion2, format.FormatVersion3} {
+		for _, profile := range []string{launcherFullProfile, launcherMinimalProfile} {
+			t.Run(fmt.Sprintf("v%d/%s", version, profile), func(t *testing.T) {
+				binary := packMountProduct(t, p, output, mountConfiguration{Version: version, Profile: profile, Codec: mountCodecZstd})
+				for _, item := range runtimequalify.Cases() {
+					if item.Scenario != "distributed-cli" {
+						continue
+					}
+					t.Run(item.Mode, func(t *testing.T) {
+						req := prepareMountRequest(t, p, binary, "directory", item.Mode)
+						req.Runs, req.Args = item.Runs, []string{"detect", "--json"}
+						req.Env = append(req.Env, "MICROFAT_LOG=json", "GOMAXPROCS=2")
+						req.Runtime = &mountfixture.Runtime{Workers: item.Workers, Policy: item.Policy}
+						request := filepath.Join(req.Root, "request.json")
+						writeMountJSON(t, request, req)
+						command, result, stderr, err := invokeMountRunner(backend, p.controller, request)
+						require.NoError(t, err, "stage=%s error=%s stderr=%s", result.Stage, result.Error, stderr)
+						bundleHash := mountDigest(t, binary)
+						evidence := runtimequalify.Evidence{Case: item, Request: req, Result: result, Stderr: stderr, Command: command,
+							ExecutedSHA256: bundleHash, Lineage: runtimequalify.Lineage{BundleSHA256: bundleHash,
+								PayloadSHA256: hash, PayloadSize: payloadBytes, SelectedTier: mountLevel()}}
+						require.NoError(t, runtimequalify.ValidateEvidence(evidence))
+						var detected struct{ Arch string }
+						require.NoError(t, json.Unmarshal([]byte(result.Executions[0].Stdout), &detected))
+						require.Equal(t, runtime.GOARCH, detected.Arch)
+					})
 				}
-				t.Run(item.Mode, func(t *testing.T) {
-					req := prepareMountRequest(t, p, binary, "directory", item.Mode)
-					req.Runs, req.Args = item.Runs, []string{"detect", "--json"}
-					req.Env = append(req.Env, "MICROFAT_LOG=json", "GOMAXPROCS=2")
-					req.Runtime = &mountfixture.Runtime{Workers: item.Workers, Policy: item.Policy}
-					request := filepath.Join(req.Root, "request.json")
-					writeMountJSON(t, request, req)
-					command, result, stderr, err := invokeMountRunner(backend, p.controller, request)
-					require.NoError(t, err, "stage=%s error=%s stderr=%s", result.Stage, result.Error, stderr)
-					bundleHash := mountDigest(t, binary)
-					evidence := runtimequalify.Evidence{Case: item, Request: req, Result: result, Stderr: stderr, Command: command,
-						ExecutedSHA256: bundleHash, Lineage: runtimequalify.Lineage{BundleSHA256: bundleHash,
-							PayloadSHA256: hash, PayloadSize: payloadBytes, SelectedTier: mountLevel()}}
-					require.NoError(t, runtimequalify.ValidateEvidence(evidence))
-					var detected struct{ Arch string }
-					require.NoError(t, json.Unmarshal([]byte(result.Executions[0].Stdout), &detected))
-					require.Equal(t, runtime.GOARCH, detected.Arch)
-				})
-			}
-		})
+			})
+		}
 	}
 }

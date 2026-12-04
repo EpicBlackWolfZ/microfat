@@ -17,13 +17,14 @@ import (
 
 func TestCommand(t *testing.T) {
 	t.Parallel()
+	const compatCaseCount = 16
 	for _, tier := range []string{"compatibility", benchmarkmatrix.Nightly, "release"} {
 		var out bytes.Buffer
 		require.NoError(t, run(context.Background(), []string{tier, "--list"}, &out, nil))
 		var cases []any
 		require.NoError(t, json.Unmarshal(out.Bytes(), &cases))
 		if tier == "compatibility" {
-			require.Len(t, cases, 8)
+			require.Len(t, cases, compatCaseCount)
 		} else {
 			require.Len(t, cases, 2)
 		}

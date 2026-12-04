@@ -19,10 +19,12 @@ for storage in disk memfd; do
     done
     expected+=("controls/native/${storage}/cloexec")
 done
-for profile in full minimal; do
-    for codec in none-dictfalse lz4-dictfalse zstd-dictfalse zstd-dicttrue; do
-        for mode in memfd cache-cold cache-warm auto lifecycle; do
-            expected+=("v2-${profile}-${codec}/${mode}")
+for version in v2 v3; do
+    for profile in full minimal; do
+        for codec in none-dictfalse lz4-dictfalse zstd-dictfalse zstd-dicttrue; do
+            for mode in memfd cache-cold cache-warm auto lifecycle; do
+                expected+=("${version}-${profile}-${codec}/${mode}")
+            done
         done
     done
 done

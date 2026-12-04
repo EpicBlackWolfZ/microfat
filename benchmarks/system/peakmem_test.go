@@ -16,6 +16,8 @@ const (
 	testCgroupPeakV1Bytes = 8388608
 	testExitCodeFailure   = 7
 	testSignalKilled      = 9
+	testAMD64EnvpOffset   = 0x18
+	testARM64EnvpOffset   = 0x1c
 )
 
 func TestReadCgroupPeakBytesAndSandboxLifecycle(t *testing.T) {
@@ -83,11 +85,23 @@ func TestBuildAndWriteTrampolineELF(t *testing.T) {
 	require.Error(t, err)
 
 	cases := []struct {
-		arch    string
-		machine elf.Machine
+		arch       string
+		machine    elf.Machine
+		envpOffset int
+		envpCode   []byte
 	}{
-		{arch: trampolineArchAMD64, machine: elf.EM_X86_64},
-		{arch: trampolineArchARM64, machine: elf.EM_AARCH64},
+		{
+			arch:       trampolineArchAMD64,
+			machine:    elf.EM_X86_64,
+			envpOffset: trampolineCodeOffset + testAMD64EnvpOffset,
+			envpCode:   []byte{0x4e, 0x8d, 0x7c, 0xe4, 0x10},
+		},
+		{
+			arch:       trampolineArchARM64,
+			machine:    elf.EM_AARCH64,
+			envpOffset: trampolineCodeOffset + testARM64EnvpOffset,
+			envpCode:   []byte{0xd6, 0x42, 0x00, 0x91},
+		},
 	}
 	for _, tc := range cases {
 		t.Run(tc.arch, func(t *testing.T) {
@@ -96,6 +110,8 @@ func TestBuildAndWriteTrampolineELF(t *testing.T) {
 			require.NoError(t, writeErr)
 			data, readErr := os.ReadFile(outPath)
 			require.NoError(t, readErr)
+			require.GreaterOrEqual(t, len(data), tc.envpOffset+len(tc.envpCode))
+			assert.Equal(t, tc.envpCode, data[tc.envpOffset:tc.envpOffset+len(tc.envpCode)])
 
 			parsed, parseErr := elf.NewFile(bytes.NewReader(data))
 			require.NoError(t, parseErr)

@@ -6,6 +6,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"fmt"
 	"math"
 	"os"
 	"path/filepath"
@@ -16,6 +17,7 @@ import (
 
 	"github.com/nodewright/microfat/benchmarks/process"
 	"github.com/nodewright/microfat/benchmarks/system"
+	"github.com/nodewright/microfat/internal/format"
 	"github.com/nodewright/microfat/runtimeinit"
 	"github.com/stretchr/testify/require"
 )
@@ -67,9 +69,13 @@ func cpuQuotaProducts(t *testing.T) (string, string, map[string]string) {
 	require.NoError(t, buildStubForArch(currentHostArch, launcherFullProfile, full))
 	require.NoError(t, buildStubForArch(currentHostArch, launcherMinimalProfile, minimal))
 	fat := make(map[string]string)
-	for profile, stub := range map[string]string{launcherFullProfile: full, launcherMinimalProfile: minimal} {
-		fat[profile] = filepath.Join(dir, "quota-"+profile+".fat")
-		require.NoError(t, packBinary(cliPath, stub, "cpu-quota", fat[profile], map[string]string{baselineHostLevel(): reporter}))
+	for _, version := range []int{format.FormatVersion2, format.FormatVersion3} {
+		for profile, stub := range map[string]string{launcherFullProfile: full, launcherMinimalProfile: minimal} {
+			key := fmt.Sprintf("v%d/%s", version, profile)
+			fat[key] = filepath.Join(dir, fmt.Sprintf("quota-v%d-%s.fat", version, profile))
+			require.NoError(t, packBinaryWithFormat(cliPath, stub, "cpu-quota", fat[key], version,
+				map[string]string{baselineHostLevel(): reporter}))
+		}
 	}
 	return reporter, autoload, fat
 }
@@ -97,22 +103,25 @@ func cpuQuotaCases(reporter, autoload string, fat map[string]string) []cpuQuotaC
 		{name: "runtimeinit-autoload", path: autoload, mode: "autoload",
 			initial: 2, raised: 3, lowered: 2, memory: true},
 	}
-	for _, profile := range []string{launcherFullProfile, launcherMinimalProfile} {
-		for _, mode := range []string{execModeMemfd, execModeCache} {
-			prefix := profile + "/" + mode
-			cases = append(cases,
-				cpuQuotaCase{name: prefix + "/default", path: fat[profile], mode: cpuQuotaObserve, execMode: mode,
-					initial: 2, raised: 3, lowered: 2, memory: true},
-				cpuQuotaCase{name: prefix + "/native", path: fat[profile], mode: cpuQuotaObserve, execMode: mode, policy: cpuQuotaNative,
-					initial: 2, raised: 3, lowered: 2, memory: true},
-				cpuQuotaCase{name: prefix + "/native-runtimeinit", path: fat[profile], mode: "repeated", execMode: mode,
-					initial: 2, raised: 3, lowered: 2, memory: true},
-				cpuQuotaCase{name: prefix + "/static", path: fat[profile], mode: cpuQuotaObserve, execMode: mode, policy: cpuQuotaStatic,
-					initial: 1, raised: 1, lowered: 1, memory: true},
-				cpuQuotaCase{name: prefix + "/explicit", path: fat[profile], mode: cpuQuotaObserve, execMode: mode,
-					maxProcs: "4", initial: 4, raised: 4, lowered: 4, memory: true},
-				cpuQuotaCase{name: prefix + "/dry-run", path: fat[profile], mode: cpuQuotaObserve, execMode: mode,
-					initial: 2, raised: 3, lowered: 2, dryRun: true})
+	for _, version := range []int{format.FormatVersion2, format.FormatVersion3} {
+		for _, profile := range []string{launcherFullProfile, launcherMinimalProfile} {
+			key := fmt.Sprintf("v%d/%s", version, profile)
+			for _, mode := range []string{execModeMemfd, execModeCache} {
+				prefix := key + "/" + mode
+				cases = append(cases,
+					cpuQuotaCase{name: prefix + "/default", path: fat[key], mode: cpuQuotaObserve, execMode: mode,
+						initial: 2, raised: 3, lowered: 2, memory: true},
+					cpuQuotaCase{name: prefix + "/native", path: fat[key], mode: cpuQuotaObserve, execMode: mode, policy: cpuQuotaNative,
+						initial: 2, raised: 3, lowered: 2, memory: true},
+					cpuQuotaCase{name: prefix + "/native-runtimeinit", path: fat[key], mode: "repeated", execMode: mode,
+						initial: 2, raised: 3, lowered: 2, memory: true},
+					cpuQuotaCase{name: prefix + "/static", path: fat[key], mode: cpuQuotaObserve, execMode: mode, policy: cpuQuotaStatic,
+						initial: 1, raised: 1, lowered: 1, memory: true},
+					cpuQuotaCase{name: prefix + "/explicit", path: fat[key], mode: cpuQuotaObserve, execMode: mode,
+						maxProcs: "4", initial: 4, raised: 4, lowered: 4, memory: true},
+					cpuQuotaCase{name: prefix + "/dry-run", path: fat[key], mode: cpuQuotaObserve, execMode: mode,
+						initial: 2, raised: 3, lowered: 2, dryRun: true})
+			}
 		}
 	}
 	return cases

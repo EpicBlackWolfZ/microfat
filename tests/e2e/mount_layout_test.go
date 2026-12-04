@@ -19,35 +19,39 @@ import (
 	"testing"
 	"time"
 
+	"github.com/nodewright/microfat/internal/format"
 	"github.com/nodewright/microfat/tests/e2e/testdata/mountfixture"
 	"github.com/stretchr/testify/require"
 )
 
 const (
-	mountProcMissing       = "proc-missing"
-	mountProcInaccessible  = "proc-inaccessible"
-	mountUnlink            = "unlink"
-	mountArchFlag          = "--arch"
-	mountCodecZstd         = "zstd"
-	mountRemovedGeneration = "generation-removed"
-	mountBrokenLink        = "broken-link"
-	mountSudo              = "sudo"
-	mountUnshare           = "unshare"
-	mountReplace           = "replace"
-	mountTimeout           = 30 * time.Second
-	mountModeEnv           = "MICROFAT_MOUNT_TESTS"
-	mountBackendEnv        = "MICROFAT_MOUNT_BACKEND"
-	mountOutputEnv         = "MICROFAT_MOUNT_OUTPUT"
-	mountPayloadPath       = "/deployment space/app "
-	mountPayloadArgs       = "argument with spaces"
-	mountStdin             = "mount qualification stdin\n"
-	mountAsset             = "original neighboring asset"
-	mountExplicitAsset     = "explicit stable asset"
-	mountStartup           = "payload-started\n"
-	mountPass              = "pass"
-	mountFail              = "fail"
-	mountSkip              = "skip"
-	mountRequired          = "required"
+	mountProcMissing         = "proc-missing"
+	mountProcInaccessible    = "proc-inaccessible"
+	mountUnlink              = "unlink"
+	mountArchFlag            = "--arch"
+	mountCodecZstd           = "zstd"
+	mountRemovedGeneration   = "generation-removed"
+	mountBrokenLink          = "broken-link"
+	mountSudo                = "sudo"
+	mountUnshare             = "unshare"
+	mountReplace             = "replace"
+	mountTimeout             = 30 * time.Second
+	mountModeEnv             = "MICROFAT_MOUNT_TESTS"
+	mountBackendEnv          = "MICROFAT_MOUNT_BACKEND"
+	mountOutputEnv           = "MICROFAT_MOUNT_OUTPUT"
+	mountPayloadPath         = "/deployment space/app "
+	mountPayloadArgs         = "argument with spaces"
+	mountStdin               = "mount qualification stdin\n"
+	mountAsset               = "original neighboring asset"
+	mountExplicitAsset       = "explicit stable asset"
+	mountStartup             = "payload-started\n"
+	mountPass                = "pass"
+	mountFail                = "fail"
+	mountSkip                = "skip"
+	mountRequired            = "required"
+	mountNoExecCacheFallback = "noexec-cache-fallback"
+	mountDoctorNoExec        = "doctor/noexec-cache"
+	mountDoctorFallback      = "doctor/noexec-cache-fallback"
 )
 
 type mountConfiguration struct {
@@ -100,12 +104,13 @@ type mountProducts struct {
 
 var mountScenarios = []string{
 	"directory", "symlink", "path", "file-bind", "readonly-deployment", "readonly-root", "readonly-no-cache",
-	"proc-noexec", mountProcMissing, mountProcInaccessible, "mount-missing", mountBrokenLink, mountUnlink, mountReplace, "file-replace",
+	mountNoExecCacheFallback, "proc-noexec", mountProcMissing, mountProcInaccessible, "mount-missing",
+	mountBrokenLink, mountUnlink, mountReplace, "file-replace",
 }
 
 func mountConfigurations() []mountConfiguration {
 	var configurations []mountConfiguration
-	for _, version := range []int{2} {
+	for _, version := range []int{format.FormatVersion2, format.FormatVersion3} {
 		for _, profile := range []string{launcherFullProfile, launcherMinimalProfile} {
 			for _, codec := range []string{"none", "lz4", mountCodecZstd} {
 				c := mountConfiguration{Version: version, Profile: profile, Codec: codec}
@@ -141,6 +146,7 @@ func mountExpected() []string {
 			}
 		}
 	}
+	ids = append(ids, mountDoctorNoExec, mountDoctorFallback)
 	return ids
 }
 
@@ -255,6 +261,7 @@ func TestMountQualification(t *testing.T) {
 		})
 	}
 	runMountedCompanions(t, backend, output, products, &summary)
+	runMountedDoctorChecks(t, backend, output, products, &summary)
 	require.NoError(t, validateMountSummary(summary))
 }
 
@@ -445,6 +452,9 @@ func prepareMountRequest(t *testing.T, p mountProducts, binary, scenario, mode s
 		req.Pause, req.Runs = true, 1
 		req.Renames = []mountfixture.Rename{{From: "source/app.next", To: "source/app "},
 			{From: "source/config.next", To: "source/config.txt"}}
+	case mountNoExecCacheFallback:
+		req.Mounts[2].NoExec = true
+		clearExplicitCacheEnv(req.Env)
 	}
 	return req
 }
@@ -571,6 +581,9 @@ func assertMountFlags(t *testing.T, req mountfixture.Request, mountInfo string) 
 		if mount.ReadOnly {
 			require.Contains(t, actual, ",ro,")
 		}
+		if mount.NoExec {
+			require.Contains(t, actual, ",noexec,")
+		}
 	}
 	if req.Proc == "noexec" {
 		require.Contains(t, flags[filepath.Join(jail, "proc")], ",noexec,")
@@ -629,9 +642,12 @@ func assertMountExecution(t *testing.T, p mountProducts, scenario string, req mo
 		require.Equal(t, mode, report.Mode)
 		require.Equal(t, mountPayloadPath, report.Original)
 		require.Equal(t, mountPayloadPath, report.RuntimeExecutable)
-		if mode == execModeMemfd {
+		switch {
+		case mode == execModeMemfd:
 			require.Contains(t, report.Executable, "memfd:")
-		} else {
+		case scenario == mountNoExecCacheFallback:
+			require.True(t, strings.HasPrefix(report.Executable, "/tmp/.microfat-"), report.Executable)
+		default:
 			require.True(t, strings.HasPrefix(report.Executable, "/cache/"), report.Executable)
 		}
 		asset := mountAsset
@@ -639,6 +655,91 @@ func assertMountExecution(t *testing.T, p mountProducts, scenario string, req mo
 			asset = "replacement neighboring asset"
 		}
 		require.Equal(t, asset, report.Asset)
+	}
+	if scenario == mountNoExecCacheFallback {
+		cacheRoot := filepath.Join(req.Root, execModeCache)
+		require.NoError(t, filepath.WalkDir(cacheRoot, func(path string, entry os.DirEntry, walkErr error) error {
+			if walkErr != nil {
+				return walkErr
+			}
+			require.True(t, entry.IsDir(), "unexpected non-directory entry left under noexec cache %s: %s", cacheRoot, path)
+			return nil
+		}))
+	}
+}
+
+func clearExplicitCacheEnv(env []string) {
+	for i, entry := range env {
+		if entry == "MICROFAT_CACHE_DIR=/cache" {
+			env[i] = "MICROFAT_CACHE_DIR="
+		}
+	}
+}
+
+type mountedDoctorReport struct {
+	Ready bool `json:"ready"`
+	Cache struct {
+		Ready     bool   `json:"ready"`
+		Passed    bool   `json:"passed"`
+		Phase     string `json:"phase"`
+		Path      string `json:"path"`
+		NoExec    bool   `json:"noexec"`
+		MountExec string `json:"mount_exec"`
+	} `json:"cache"`
+}
+
+func runMountedDoctorChecks(t *testing.T, backend, output string, p mountProducts, summary *mountSummary) {
+	t.Helper()
+	for _, tc := range []struct {
+		id         string
+		clearEnv   bool
+		wantZero   bool
+		wantReady  bool
+		wantNoExec bool
+		wantExec   string
+		wantPrefix string
+		wantPhase  string
+	}{
+		{
+			id: mountDoctorNoExec, clearEnv: false, wantZero: false, wantReady: false,
+			wantNoExec: true, wantExec: "noexec", wantPrefix: "/cache", wantPhase: "mount_check",
+		},
+		{
+			id: mountDoctorFallback, clearEnv: true, wantZero: true, wantReady: true,
+			wantNoExec: false, wantExec: "exec", wantPrefix: "/tmp/.microfat-",
+		},
+	} {
+		t.Run(tc.id, func(t *testing.T) {
+			req := prepareMountRequest(t, p, p.cli, "directory", execModeNative)
+			req.Runs = 1
+			req.Mounts[2].NoExec = true
+			req.Args = []string{"doctor", "--strict", "--json"}
+			if tc.clearEnv {
+				clearExplicitCacheEnv(req.Env)
+			}
+			entry := mountEvidence{Schema: 1, Case: tc.id, Status: mountFail, Request: req,
+				Expected:      "microfat doctor detects ST_NOEXEC and honors cache fallback",
+				PayloadSHA256: mountDigest(t, p.cli)}
+			runMountCase(t, backend, output, p.controller, summary, &entry, func(result mountfixture.Result) {
+				run := result.Executions[0]
+				if tc.wantZero {
+					require.Zero(t, run.ExitCode, run.Stderr)
+				} else {
+					require.NotZero(t, run.ExitCode, run.Stdout)
+				}
+				var report mountedDoctorReport
+				require.NoError(t, json.Unmarshal([]byte(run.Stdout), &report), run.Stdout)
+				require.Equal(t, tc.wantReady, report.Ready)
+				require.Equal(t, tc.wantReady, report.Cache.Ready)
+				require.Equal(t, tc.wantReady, report.Cache.Passed)
+				require.Equal(t, tc.wantNoExec, report.Cache.NoExec)
+				require.Equal(t, tc.wantExec, report.Cache.MountExec)
+				require.True(t, strings.HasPrefix(report.Cache.Path, tc.wantPrefix), report.Cache.Path)
+				if tc.wantPhase != "" {
+					require.Equal(t, tc.wantPhase, report.Cache.Phase)
+				}
+			})
+		})
 	}
 }
 

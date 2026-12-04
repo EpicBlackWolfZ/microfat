@@ -19,17 +19,29 @@ func TestCases(t *testing.T) {
 	t.Parallel()
 	cases, err := Cases(Options{Tier: Compatibility, Workload: MixedWorkload})
 	require.NoError(t, err)
-	require.Len(t, cases, 8)
+	const (
+		formatV2         = 2
+		formatV3         = 3
+		casesPerFormat   = 8
+		totalCompatCases = 16
+	)
+	require.Len(t, cases, totalCompatCases)
 	names := map[string]bool{}
+	versions := map[int]int{}
 	for _, scenario := range cases {
 		name := scenario["name"].(string)
 		require.False(t, names[name])
 		names[name] = true
-		require.Equal(t, 2, scenario["format"])
+		version, ok := scenario["format"].(int)
+		require.True(t, ok)
+		require.Contains(t, []int{formatV2, formatV3}, version)
+		versions[version]++
 		if scenario["dictionary"].(bool) {
 			require.Equal(t, "zstd", scenario["codec"])
 		}
 	}
+	require.Equal(t, casesPerFormat, versions[formatV2])
+	require.Equal(t, casesPerFormat, versions[formatV3])
 	for _, tier := range []string{Nightly, Release} {
 		for _, workload := range []string{MixedWorkload, "cpu", "memory"} {
 			all, err := Cases(Options{Tier: tier, Workload: workload})

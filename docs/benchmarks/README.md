@@ -62,7 +62,8 @@ JSON suite files override validated defaults. Unknown fields and out-of-range se
 | `resolution_seconds` | Fortio histogram resolution; recorded with latency results |
 | `sample_ms` | Separate observer process sampling interval, 10–1000 ms when enabled and no longer than `duration_ms` |
 | `disable_observer` | Disable telemetry only for observer overhead calibration; prevents release eligibility |
-| `format`, `profile`, `codec`, `dictionary` | Executable format 1/2, full/minimal, zstd/lz4/none, optional zstd dictionary |
+| `format`, `profile`, `codec`, `dictionary` | Executable format 2/3, full/minimal, zstd/lz4/none, optional zstd dictionary |
+| `base_format`, `base_profile` | Optional historical `--base-repository` format (2/3) and stub profile (`full`/`minimal`) overrides when pairing cross-version baselines |
 | `specialized_level` | Host-compatible ISA level; defaults to the detected level |
 | `cache_states` | `cold` and/or `warm` microfat materialization state |
 | `tuning` | `matched` explicit runtime settings, or a separate `on-off` memfd experiment |

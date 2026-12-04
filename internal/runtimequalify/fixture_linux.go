@@ -133,19 +133,44 @@ func corruptBundle(path string, dictionary bool) error {
 		return err
 	}
 	var offsets []int64
-	if dictionary {
+	appendSpan := func(base, size int64) {
+		if size <= 0 {
+			return
+		}
+		mid := size / corruptMidpointDivisor
+		spanLen := max(int64(1), min(corruptPayloadSpan, size-mid))
+		for i := range spanLen {
+			offsets = append(offsets, base+mid+i)
+		}
+	}
+	switch {
+	case dictionary:
 		if index.DictionarySize == 0 {
 			return errors.New("missing dictionary fixture")
 		}
 		offsets = append(offsets, index.DictionaryOffset)
-	} else {
-		for _, variant := range index.Variants {
-			mid := variant.CompressedSize / corruptMidpointDivisor
-			spanLen := max(int64(1), min(corruptPayloadSpan, variant.CompressedSize-mid))
-			for i := range spanLen {
-				offsets = append(offsets, variant.Offset+mid+i)
+	case index.V3 != nil:
+		seen := make(map[uint32]bool)
+		for _, variant := range index.V3.Variants {
+			if len(variant.Extents) == 0 {
+				continue
 			}
+			blockIdx := variant.Extents[len(variant.Extents)/int(corruptMidpointDivisor)].BlockIdx
+			if seen[blockIdx] || int(blockIdx) >= len(index.V3.Blocks) {
+				continue
+			}
+			seen[blockIdx] = true
+			blk := index.V3.Blocks[blockIdx]
+			// #nosec G115 -- validated block offset fits in int64
+			appendSpan(int64(blk.Offset), int64(blk.CompressedSize))
 		}
+	default:
+		for _, variant := range index.Variants {
+			appendSpan(variant.Offset, variant.CompressedSize)
+		}
+	}
+	if len(offsets) == 0 {
+		return errors.New("no payload bytes to corrupt")
 	}
 	for _, offset := range offsets {
 		var value [1]byte
