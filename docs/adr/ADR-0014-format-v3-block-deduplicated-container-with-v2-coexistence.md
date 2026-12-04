@@ -3,7 +3,7 @@
 - **Status**: Accepted
 - **Date**: 2026-11-27
 - **Deciders**: Project Maintainer (@nodewright)
-- **Related Issues**: [#410](https://github.com/nodewright/microfat/issues/410), [#500](https://github.com/nodewright/microfat/issues/500), [#523](https://github.com/nodewright/microfat/issues/523), [#526](https://github.com/nodewright/microfat/issues/526), [#529](https://github.com/nodewright/microfat/issues/529), [#530](https://github.com/nodewright/microfat/issues/530), [#533](https://github.com/nodewright/microfat/issues/533), [#537](https://github.com/nodewright/microfat/issues/537)
+- **Related Issues**: [#410](https://github.com/nodewright/microfat/issues/410), [#500](https://github.com/nodewright/microfat/issues/500), [#523](https://github.com/nodewright/microfat/issues/523), [#526](https://github.com/nodewright/microfat/issues/526), [#529](https://github.com/nodewright/microfat/issues/529), [#530](https://github.com/nodewright/microfat/issues/530), [#533](https://github.com/nodewright/microfat/issues/533), [#537](https://github.com/nodewright/microfat/issues/537), [#643](https://github.com/nodewright/microfat/pull/643)
 - **Related Specs**: [SPEC Index](../specs/README.md) (`SPEC-0001`, `SPEC-0010`), [ADR-0001](../design/adr-0001-formal-verification-and-v3-lab.md), [ADR-0002](ADR-0002-format-v2-compact-binary-index-and-v1-removal.md)
 - **Supersedes**: None (extends Format v2 with Format v3 coexistence)
 - **Superseded By**: None
@@ -20,9 +20,9 @@ For `v0.5.0`, `microfat` promotes Format v3 (`IndexMagicV3 = "\x00\xFAM3"`, `For
    - Retains the exact 56-byte EOF trailer (`\x00\xFA\x7FMICRO`) so Format v2 and Format v3 share unified trailer framing and outer integrity checking.
    - Splits each variant ELF into instruction-aligned FastCDC chunks backed by a deduplicated block pool compressed independently (permitting exact O(variant_size) memory limits without materializing unused variants) and fused L1-cache reversible ISA filters (`x86-64 BCJ+RIP` and `ARM64 BL/B/ADRP`) proven bijective in Lean 4 and Kani (`LAW-LEAN-04`, `LAW-KANI-04`).
    - Supports parallel `pwrite` block decompression directly into preallocated sealed `memfd` descriptors (with automatic single-threaded fallback under restrictive seccomp profiles, `#533`) and full `trim` compaction over shared block reference counts (`#529`, `#530`).
-2. **Coexistence & Evidence-Gated Default (`#537`):**
+2. **Coexistence & Finalized Opt-In Default (`#537`, `#643`):**
    - `microfat` launchers (`minimal` and `full`), verifiers, and lifecycle commands support **both** Format v2 and Format v3 transparently via `--format-version 2|3`.
-   - Whether `--format-version 3` or `2` is the default packer selection in the final `v0.5.0` release tag is strictly governed by native `amd64` and `arm64` paired benchmark and qualification gates (`#537`): Format v3 becomes default only when complete-cost size, cold `memfd`/`cache` startup latency, peak RSS, and pack cost win cleanly over `v0.4.1` Format v2 baselines without regressions; otherwise Format v2 remains default and Format v3 ships opt-in (`--format-version 3`).
+   - Native hosted paired evidence in [v0.5.0 paired native qualification results](../benchmarks/v050-paired-results.md) (canonical run `47335809560` at `c8e0b1f73eea7028672e956dd0fabef18998273d`, post-`#643`) establishes **`opt-in`** on both `amd64` and `arm64`: Format v3 delivers strong `zstd` size (`-35.82%` median on `arm64`, `-8.53%` on `amd64`), cold `zstd` extraction RSS (`~41%` lower than Format v2), and `arm64` cold `zstd` latency (`-34.75%` `cold_memfd`) gains, alongside `0` envelope OOM kills at `128/256/512 MiB`, but triggers significant `>5%` regressions in `pack_wall_ns` (`+165.17%` median on `amd64`, `+17.93%` on `arm64`) and `none`/`lz4` cold latency (`amd64` `5` regressed families, `arm64` `2`). Accordingly, **`--format-version 2` (`FormatVersionCurrent = FormatVersion2`) remains the `v0.5.0` default**, and **Format v3 ships opt-in via `--format-version 3`**.
 
 ### Alternatives Rejected
 

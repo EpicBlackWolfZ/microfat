@@ -1,0 +1,197 @@
+arm	budget_mib	mode	enforced	wall_ms	peak_rss_mib	exit_code	oom_events	oom_kills	source	error
+native-selected	128	native	true	13.746	4.238	0	0	0	cgroup/memory.peak	
+v0.5.0-f2-full-none	128	memfd	true	39.095	17.211	0	0	0	cgroup/memory.peak	
+v0.5.0-f2-full-none	128	cache	true	66.739	17.203	0	0	0	cgroup/memory.peak	
+v0.5.0-f2-full-lz4	128	memfd	true	34.803	16.699	0	0	0	cgroup/memory.peak	
+v0.5.0-f2-full-lz4	128	cache	true	62.092	17.195	0	0	0	cgroup/memory.peak	
+v0.5.0-f2-full-zstd	128	memfd	true	52.934	24.930	0	0	0	cgroup/memory.peak	
+v0.5.0-f2-full-zstd	128	cache	true	83.793	25.129	0	0	0	cgroup/memory.peak	
+v0.5.0-f2-full-zstd-dict	128	memfd	true	54.082	25.078	0	0	0	cgroup/memory.peak	
+v0.5.0-f2-full-zstd-dict	128	cache	true	82.659	25.355	0	0	0	cgroup/memory.peak	
+v0.5.0-f2-minimal-none	128	memfd	true	29.262	16.945	0	0	0	cgroup/memory.peak	
+v0.5.0-f2-minimal-none	128	cache	true	57.489	16.949	0	0	0	cgroup/memory.peak	
+v0.5.0-f2-minimal-lz4	128	memfd	true	37.585	16.586	0	0	0	cgroup/memory.peak	
+v0.5.0-f2-minimal-lz4	128	cache	true	69.374	17.570	0	0	0	cgroup/memory.peak	
+v0.5.0-f2-minimal-zstd	128	memfd	true	54.574	24.922	0	0	0	cgroup/memory.peak	
+v0.5.0-f2-minimal-zstd	128	cache	true	82.322	25.441	0	0	0	cgroup/memory.peak	
+v0.5.0-f2-minimal-zstd-dict	128	memfd	true	54.970	25.082	0	0	0	cgroup/memory.peak	
+v0.5.0-f2-minimal-zstd-dict	128	cache	true	81.948	25.336	0	0	0	cgroup/memory.peak	
+v0.5.0-f3-full-none	128	memfd	true	32.495	16.879	0	0	0	cgroup/memory.peak	
+v0.5.0-f3-full-none	128	cache	true	74.991	17.129	0	0	0	cgroup/memory.peak	
+v0.5.0-f3-full-lz4	128	memfd	true	36.543	16.879	0	0	0	cgroup/memory.peak	
+v0.5.0-f3-full-lz4	128	cache	true	70.189	17.246	0	0	0	cgroup/memory.peak	
+v0.5.0-f3-full-zstd	128	memfd	true	41.451	16.848	0	0	0	cgroup/memory.peak	
+v0.5.0-f3-full-zstd	128	cache	true	64.951	17.090	0	0	0	cgroup/memory.peak	
+v0.5.0-f3-full-zstd-dict	128	memfd	true	38.773	16.898	0	0	0	cgroup/memory.peak	
+v0.5.0-f3-full-zstd-dict	128	cache	true	66.720	17.492	0	0	0	cgroup/memory.peak	
+v0.5.0-f3-minimal-none	128	memfd	true	31.952	16.875	0	0	0	cgroup/memory.peak	
+v0.5.0-f3-minimal-none	128	cache	true	65.023	17.168	0	0	0	cgroup/memory.peak	
+v0.5.0-f3-minimal-lz4	128	memfd	true	40.332	16.645	0	0	0	cgroup/memory.peak	
+v0.5.0-f3-minimal-lz4	128	cache	true	66.266	17.148	0	0	0	cgroup/memory.peak	
+v0.5.0-f3-minimal-zstd	128	memfd	true	35.676	16.586	0	0	0	cgroup/memory.peak	
+v0.5.0-f3-minimal-zstd	128	cache	true	71.186	17.336	0	0	0	cgroup/memory.peak	
+v0.5.0-f3-minimal-zstd-dict	128	memfd	true	41.338	16.664	0	0	0	cgroup/memory.peak	
+v0.5.0-f3-minimal-zstd-dict	128	cache	true	75.274	16.906	0	0	0	cgroup/memory.peak	
+v0.4.1-f2-full-none	128	memfd	true	31.333	16.930	0	0	0	cgroup/memory.peak	
+v0.4.1-f2-full-none	128	cache	true	63.428	17.379	0	0	0	cgroup/memory.peak	
+v0.4.1-f2-full-lz4	128	memfd	true	43.648	20.746	0	0	0	cgroup/memory.peak	
+v0.4.1-f2-full-lz4	128	cache	true	65.248	21.254	0	0	0	cgroup/memory.peak	
+v0.4.1-f2-full-zstd	128	memfd	true	17.859	1.902	1	0	0	cgroup/memory.peak	exit status 1: [microfat] error: insufficient or invalid extraction memory budget: estimated extraction 616792224 bytes exceeds cgroup ceiling 134217728
+v0.4.1-f2-full-zstd	128	cache	true	3.859	1.988	1	0	0	cgroup/memory.peak	exit status 1: [microfat] error: cache decompression failed: insufficient or invalid extraction memory budget: estimated extraction 616792224 bytes exceeds cgroup ceiling 134217728
+v0.4.1-f2-full-zstd-dict	128	memfd	true	8.842	1.754	1	0	0	cgroup/memory.peak	exit status 1: [microfat] error: insufficient or invalid extraction memory budget: estimated extraction 616890673 bytes exceeds cgroup ceiling 134217728
+v0.4.1-f2-full-zstd-dict	128	cache	true	3.969	1.980	1	0	0	cgroup/memory.peak	exit status 1: [microfat] error: cache decompression failed: insufficient or invalid extraction memory budget: estimated extraction 616890673 bytes exceeds cgroup ceiling 134217728
+v0.4.1-f2-minimal-none	128	memfd	true	24.790	16.641	0	0	0	cgroup/memory.peak	
+v0.4.1-f2-minimal-none	128	cache	true	64.783	17.223	0	0	0	cgroup/memory.peak	
+v0.4.1-f2-minimal-lz4	128	memfd	true	44.960	20.742	0	0	0	cgroup/memory.peak	
+v0.4.1-f2-minimal-lz4	128	cache	true	72.076	20.988	0	0	0	cgroup/memory.peak	
+v0.4.1-f2-minimal-zstd	128	memfd	true	9.823	2.035	1	0	0	cgroup/memory.peak	exit status 1: [microfat] error: insufficient or invalid extraction memory budget: estimated extraction 616792224 bytes exceeds cgroup ceiling 134217728
+v0.4.1-f2-minimal-zstd	128	cache	true	3.561	1.738	1	0	0	cgroup/memory.peak	exit status 1: [microfat] error: cache decompression failed: insufficient or invalid extraction memory budget: estimated extraction 616792224 bytes exceeds cgroup ceiling 134217728
+v0.4.1-f2-minimal-zstd-dict	128	memfd	true	3.702	1.738	1	0	0	cgroup/memory.peak	exit status 1: [microfat] error: insufficient or invalid extraction memory budget: estimated extraction 616890673 bytes exceeds cgroup ceiling 134217728
+v0.4.1-f2-minimal-zstd-dict	128	cache	true	8.762	1.742	1	0	0	cgroup/memory.peak	exit status 1: [microfat] error: cache decompression failed: insufficient or invalid extraction memory budget: estimated extraction 616890673 bytes exceeds cgroup ceiling 134217728
+native-selected	256	native	true	9.230	4.703	0	0	0	cgroup/memory.peak	
+v0.5.0-f2-full-none	256	memfd	true	31.177	16.812	0	0	0	cgroup/memory.peak	
+v0.5.0-f2-full-none	256	cache	true	57.156	17.199	0	0	0	cgroup/memory.peak	
+v0.5.0-f2-full-lz4	256	memfd	true	41.872	16.438	0	0	0	cgroup/memory.peak	
+v0.5.0-f2-full-lz4	256	cache	true	65.222	17.320	0	0	0	cgroup/memory.peak	
+v0.5.0-f2-full-zstd	256	memfd	true	58.564	24.934	0	0	0	cgroup/memory.peak	
+v0.5.0-f2-full-zstd	256	cache	true	78.119	25.176	0	0	0	cgroup/memory.peak	
+v0.5.0-f2-full-zstd-dict	256	memfd	true	54.721	25.082	0	0	0	cgroup/memory.peak	
+v0.5.0-f2-full-zstd-dict	256	cache	true	82.541	25.328	0	0	0	cgroup/memory.peak	
+v0.5.0-f2-minimal-none	256	memfd	true	35.777	16.953	0	0	0	cgroup/memory.peak	
+v0.5.0-f2-minimal-none	256	cache	true	61.288	17.453	0	0	0	cgroup/memory.peak	
+v0.5.0-f2-minimal-lz4	256	memfd	true	40.773	16.953	0	0	0	cgroup/memory.peak	
+v0.5.0-f2-minimal-lz4	256	cache	true	76.154	17.203	0	0	0	cgroup/memory.peak	
+v0.5.0-f2-minimal-zstd	256	memfd	true	49.629	24.934	0	0	0	cgroup/memory.peak	
+v0.5.0-f2-minimal-zstd	256	cache	true	86.861	25.301	0	0	0	cgroup/memory.peak	
+v0.5.0-f2-minimal-zstd-dict	256	memfd	true	53.157	25.086	0	0	0	cgroup/memory.peak	
+v0.5.0-f2-minimal-zstd-dict	256	cache	true	83.713	25.332	0	0	0	cgroup/memory.peak	
+v0.5.0-f3-full-none	256	memfd	true	34.067	16.887	0	0	0	cgroup/memory.peak	
+v0.5.0-f3-full-none	256	cache	true	63.834	17.156	0	0	0	cgroup/memory.peak	
+v0.5.0-f3-full-lz4	256	memfd	true	33.748	16.637	0	0	0	cgroup/memory.peak	
+v0.5.0-f3-full-lz4	256	cache	true	71.576	17.129	0	0	0	cgroup/memory.peak	
+v0.5.0-f3-full-zstd	256	memfd	true	36.786	16.750	0	0	0	cgroup/memory.peak	
+v0.5.0-f3-full-zstd	256	cache	true	69.155	17.098	0	0	0	cgroup/memory.peak	
+v0.5.0-f3-full-zstd-dict	256	memfd	true	43.609	16.645	0	0	0	cgroup/memory.peak	
+v0.5.0-f3-full-zstd-dict	256	cache	true	72.526	16.906	0	0	0	cgroup/memory.peak	
+v0.5.0-f3-minimal-none	256	memfd	true	34.279	16.629	0	0	0	cgroup/memory.peak	
+v0.5.0-f3-minimal-none	256	cache	true	72.338	17.395	0	0	0	cgroup/memory.peak	
+v0.5.0-f3-minimal-lz4	256	memfd	true	34.051	16.891	0	0	0	cgroup/memory.peak	
+v0.5.0-f3-minimal-lz4	256	cache	true	72.404	16.895	0	0	0	cgroup/memory.peak	
+v0.5.0-f3-minimal-zstd	256	memfd	true	37.946	16.816	0	0	0	cgroup/memory.peak	
+v0.5.0-f3-minimal-zstd	256	cache	true	69.740	17.367	0	0	0	cgroup/memory.peak	
+v0.5.0-f3-minimal-zstd-dict	256	memfd	true	37.200	16.648	0	0	0	cgroup/memory.peak	
+v0.5.0-f3-minimal-zstd-dict	256	cache	true	69.243	16.766	0	0	0	cgroup/memory.peak	
+v0.4.1-f2-full-none	256	memfd	true	29.933	17.066	0	0	0	cgroup/memory.peak	
+v0.4.1-f2-full-none	256	cache	true	64.980	17.227	0	0	0	cgroup/memory.peak	
+v0.4.1-f2-full-lz4	256	memfd	true	37.768	20.633	0	0	0	cgroup/memory.peak	
+v0.4.1-f2-full-lz4	256	cache	true	72.474	21.406	0	0	0	cgroup/memory.peak	
+v0.4.1-f2-full-zstd	256	memfd	true	11.031	1.746	1	0	0	cgroup/memory.peak	exit status 1: [microfat] error: insufficient or invalid extraction memory budget: estimated extraction 616792224 bytes exceeds cgroup ceiling 268435456
+v0.4.1-f2-full-zstd	256	cache	true	3.795	1.988	1	0	0	cgroup/memory.peak	exit status 1: [microfat] error: cache decompression failed: insufficient or invalid extraction memory budget: estimated extraction 616792224 bytes exceeds cgroup ceiling 268435456
+v0.4.1-f2-full-zstd-dict	256	memfd	true	9.972	2.148	1	0	0	cgroup/memory.peak	exit status 1: [microfat] error: insufficient or invalid extraction memory budget: estimated extraction 616890673 bytes exceeds cgroup ceiling 268435456
+v0.4.1-f2-full-zstd-dict	256	cache	true	3.612	1.984	1	0	0	cgroup/memory.peak	exit status 1: [microfat] error: cache decompression failed: insufficient or invalid extraction memory budget: estimated extraction 616890673 bytes exceeds cgroup ceiling 268435456
+v0.4.1-f2-minimal-none	256	memfd	true	24.456	16.891	0	0	0	cgroup/memory.peak	
+v0.4.1-f2-minimal-none	256	cache	true	61.010	17.105	0	0	0	cgroup/memory.peak	
+v0.4.1-f2-minimal-lz4	256	memfd	true	38.530	20.520	0	0	0	cgroup/memory.peak	
+v0.4.1-f2-minimal-lz4	256	cache	true	68.970	21.270	0	0	0	cgroup/memory.peak	
+v0.4.1-f2-minimal-zstd	256	memfd	true	12.903	1.754	1	0	0	cgroup/memory.peak	exit status 1: [microfat] error: insufficient or invalid extraction memory budget: estimated extraction 616792224 bytes exceeds cgroup ceiling 268435456
+v0.4.1-f2-minimal-zstd	256	cache	true	3.645	1.738	1	0	0	cgroup/memory.peak	exit status 1: [microfat] error: cache decompression failed: insufficient or invalid extraction memory budget: estimated extraction 616792224 bytes exceeds cgroup ceiling 268435456
+v0.4.1-f2-minimal-zstd-dict	256	memfd	true	3.429	1.988	1	0	0	cgroup/memory.peak	exit status 1: [microfat] error: insufficient or invalid extraction memory budget: estimated extraction 616890673 bytes exceeds cgroup ceiling 268435456
+v0.4.1-f2-minimal-zstd-dict	256	cache	true	3.401	1.738	1	0	0	cgroup/memory.peak	exit status 1: [microfat] error: cache decompression failed: insufficient or invalid extraction memory budget: estimated extraction 616890673 bytes exceeds cgroup ceiling 268435456
+native-selected	512	native	true	14.364	4.781	0	0	0	cgroup/memory.peak	
+v0.5.0-f2-full-none	512	memfd	true	29.743	17.062	0	0	0	cgroup/memory.peak	
+v0.5.0-f2-full-none	512	cache	true	62.977	16.820	0	0	0	cgroup/memory.peak	
+v0.5.0-f2-full-lz4	512	memfd	true	41.171	16.949	0	0	0	cgroup/memory.peak	
+v0.5.0-f2-full-lz4	512	cache	true	68.278	17.305	0	0	0	cgroup/memory.peak	
+v0.5.0-f2-full-zstd	512	memfd	true	49.212	24.965	0	0	0	cgroup/memory.peak	
+v0.5.0-f2-full-zstd	512	cache	true	87.844	25.215	0	0	0	cgroup/memory.peak	
+v0.5.0-f2-full-zstd-dict	512	memfd	true	54.587	25.336	0	0	0	cgroup/memory.peak	
+v0.5.0-f2-full-zstd-dict	512	cache	true	91.705	25.324	0	0	0	cgroup/memory.peak	
+v0.5.0-f2-minimal-none	512	memfd	true	33.284	16.492	0	0	0	cgroup/memory.peak	
+v0.5.0-f2-minimal-none	512	cache	true	64.012	16.938	0	0	0	cgroup/memory.peak	
+v0.5.0-f2-minimal-lz4	512	memfd	true	38.559	16.730	0	0	0	cgroup/memory.peak	
+v0.5.0-f2-minimal-lz4	512	cache	true	68.430	17.062	0	0	0	cgroup/memory.peak	
+v0.5.0-f2-minimal-zstd	512	memfd	true	51.323	24.934	0	0	0	cgroup/memory.peak	
+v0.5.0-f2-minimal-zstd	512	cache	true	85.451	25.188	0	0	0	cgroup/memory.peak	
+v0.5.0-f2-minimal-zstd-dict	512	memfd	true	55.742	25.117	0	0	0	cgroup/memory.peak	
+v0.5.0-f2-minimal-zstd-dict	512	cache	true	81.090	25.336	0	0	0	cgroup/memory.peak	
+v0.5.0-f3-full-none	512	memfd	true	32.030	16.629	0	0	0	cgroup/memory.peak	
+v0.5.0-f3-full-none	512	cache	true	72.392	16.871	0	0	0	cgroup/memory.peak	
+v0.5.0-f3-full-lz4	512	memfd	true	36.520	16.883	0	0	0	cgroup/memory.peak	
+v0.5.0-f3-full-lz4	512	cache	true	70.186	17.121	0	0	0	cgroup/memory.peak	
+v0.5.0-f3-full-zstd	512	memfd	true	40.054	17.082	0	0	0	cgroup/memory.peak	
+v0.5.0-f3-full-zstd	512	cache	true	69.664	16.578	0	0	0	cgroup/memory.peak	
+v0.5.0-f3-full-zstd-dict	512	memfd	true	40.467	16.574	0	0	0	cgroup/memory.peak	
+v0.5.0-f3-full-zstd-dict	512	cache	true	74.650	17.156	0	0	0	cgroup/memory.peak	
+v0.5.0-f3-minimal-none	512	memfd	true	31.678	16.645	0	0	0	cgroup/memory.peak	
+v0.5.0-f3-minimal-none	512	cache	true	72.301	16.645	0	0	0	cgroup/memory.peak	
+v0.5.0-f3-minimal-lz4	512	memfd	true	32.275	16.660	0	0	0	cgroup/memory.peak	
+v0.5.0-f3-minimal-lz4	512	cache	true	65.556	16.863	0	0	0	cgroup/memory.peak	
+v0.5.0-f3-minimal-zstd	512	memfd	true	35.256	16.605	0	0	0	cgroup/memory.peak	
+v0.5.0-f3-minimal-zstd	512	cache	true	71.949	17.098	0	0	0	cgroup/memory.peak	
+v0.5.0-f3-minimal-zstd-dict	512	memfd	true	36.947	16.656	0	0	0	cgroup/memory.peak	
+v0.5.0-f3-minimal-zstd-dict	512	cache	true	79.536	17.125	0	0	0	cgroup/memory.peak	
+v0.4.1-f2-full-none	512	memfd	true	29.160	16.770	0	0	0	cgroup/memory.peak	
+v0.4.1-f2-full-none	512	cache	true	76.715	17.207	0	0	0	cgroup/memory.peak	
+v0.4.1-f2-full-lz4	512	memfd	true	38.561	21.000	0	0	0	cgroup/memory.peak	
+v0.4.1-f2-full-lz4	512	cache	true	75.937	20.992	0	0	0	cgroup/memory.peak	
+v0.4.1-f2-full-zstd	512	memfd	true	12.034	1.754	1	0	0	cgroup/memory.peak	exit status 1: [microfat] error: insufficient or invalid extraction memory budget: estimated extraction 616792224 bytes exceeds cgroup ceiling 536870912
+v0.4.1-f2-full-zstd	512	cache	true	3.745	1.738	1	0	0	cgroup/memory.peak	exit status 1: [microfat] error: cache decompression failed: insufficient or invalid extraction memory budget: estimated extraction 616792224 bytes exceeds cgroup ceiling 536870912
+v0.4.1-f2-full-zstd-dict	512	memfd	true	3.324	1.734	1	0	0	cgroup/memory.peak	exit status 1: [microfat] error: insufficient or invalid extraction memory budget: estimated extraction 616890673 bytes exceeds cgroup ceiling 536870912
+v0.4.1-f2-full-zstd-dict	512	cache	true	3.972	1.918	1	0	0	cgroup/memory.peak	exit status 1: [microfat] error: cache decompression failed: insufficient or invalid extraction memory budget: estimated extraction 616890673 bytes exceeds cgroup ceiling 536870912
+v0.4.1-f2-minimal-none	512	memfd	true	24.689	16.590	0	0	0	cgroup/memory.peak	
+v0.4.1-f2-minimal-none	512	cache	true	65.852	17.199	0	0	0	cgroup/memory.peak	
+v0.4.1-f2-minimal-lz4	512	memfd	true	43.813	20.742	0	0	0	cgroup/memory.peak	
+v0.4.1-f2-minimal-lz4	512	cache	true	76.312	21.227	0	0	0	cgroup/memory.peak	
+v0.4.1-f2-minimal-zstd	512	memfd	true	10.706	1.996	1	0	0	cgroup/memory.peak	exit status 1: [microfat] error: insufficient or invalid extraction memory budget: estimated extraction 616792224 bytes exceeds cgroup ceiling 536870912
+v0.4.1-f2-minimal-zstd	512	cache	true	3.534	1.988	1	0	0	cgroup/memory.peak	exit status 1: [microfat] error: cache decompression failed: insufficient or invalid extraction memory budget: estimated extraction 616792224 bytes exceeds cgroup ceiling 536870912
+v0.4.1-f2-minimal-zstd-dict	512	memfd	true	3.464	1.738	1	0	0	cgroup/memory.peak	exit status 1: [microfat] error: insufficient or invalid extraction memory budget: estimated extraction 616890673 bytes exceeds cgroup ceiling 536870912
+v0.4.1-f2-minimal-zstd-dict	512	cache	true	3.349	1.738	1	0	0	cgroup/memory.peak	exit status 1: [microfat] error: cache decompression failed: insufficient or invalid extraction memory budget: estimated extraction 616890673 bytes exceeds cgroup ceiling 536870912
+native-selected	0	native	false	7.765	12.285	0	0	0	wait4_trampoline	
+v0.5.0-f2-full-none	0	memfd	false	25.732	24.562	0	0	0	wait4_trampoline	
+v0.5.0-f2-full-none	0	cache	false	57.314	24.625	0	0	0	wait4_trampoline	
+v0.5.0-f2-full-lz4	0	memfd	false	31.228	18.957	0	0	0	wait4_trampoline	
+v0.5.0-f2-full-lz4	0	cache	false	60.104	18.957	0	0	0	wait4_trampoline	
+v0.5.0-f2-full-zstd	0	memfd	false	44.718	29.406	0	0	0	wait4_trampoline	
+v0.5.0-f2-full-zstd	0	cache	false	73.074	29.469	0	0	0	wait4_trampoline	
+v0.5.0-f2-full-zstd-dict	0	memfd	false	45.257	29.684	0	0	0	wait4_trampoline	
+v0.5.0-f2-full-zstd-dict	0	cache	false	72.737	29.746	0	0	0	wait4_trampoline	
+v0.5.0-f2-minimal-none	0	memfd	false	25.127	24.555	0	0	0	wait4_trampoline	
+v0.5.0-f2-minimal-none	0	cache	false	53.256	24.555	0	0	0	wait4_trampoline	
+v0.5.0-f2-minimal-lz4	0	memfd	false	31.472	18.824	0	0	0	wait4_trampoline	
+v0.5.0-f2-minimal-lz4	0	cache	false	63.263	18.887	0	0	0	wait4_trampoline	
+v0.5.0-f2-minimal-zstd	0	memfd	false	44.353	29.336	0	0	0	wait4_trampoline	
+v0.5.0-f2-minimal-zstd	0	cache	false	76.830	29.398	0	0	0	wait4_trampoline	
+v0.5.0-f2-minimal-zstd-dict	0	memfd	false	45.494	29.676	0	0	0	wait4_trampoline	
+v0.5.0-f2-minimal-zstd-dict	0	cache	false	78.942	29.676	0	0	0	wait4_trampoline	
+v0.5.0-f3-full-none	0	memfd	false	26.342	24.867	0	0	0	wait4_trampoline	
+v0.5.0-f3-full-none	0	cache	false	55.657	25.004	0	0	0	wait4_trampoline	
+v0.5.0-f3-full-lz4	0	memfd	false	27.083	19.129	0	0	0	wait4_trampoline	
+v0.5.0-f3-full-lz4	0	cache	false	61.058	18.996	0	0	0	wait4_trampoline	
+v0.5.0-f3-full-zstd	0	memfd	false	29.139	17.457	0	0	0	wait4_trampoline	
+v0.5.0-f3-full-zstd	0	cache	false	65.020	17.516	0	0	0	wait4_trampoline	
+v0.5.0-f3-full-zstd-dict	0	memfd	false	29.735	17.562	0	0	0	wait4_trampoline	
+v0.5.0-f3-full-zstd-dict	0	cache	false	61.075	17.430	0	0	0	wait4_trampoline	
+v0.5.0-f3-minimal-none	0	memfd	false	25.566	24.992	0	0	0	wait4_trampoline	
+v0.5.0-f3-minimal-none	0	cache	false	61.686	25.000	0	0	0	wait4_trampoline	
+v0.5.0-f3-minimal-lz4	0	memfd	false	26.839	19.062	0	0	0	wait4_trampoline	
+v0.5.0-f3-minimal-lz4	0	cache	false	61.158	18.930	0	0	0	wait4_trampoline	
+v0.5.0-f3-minimal-zstd	0	memfd	false	29.042	17.543	0	0	0	wait4_trampoline	
+v0.5.0-f3-minimal-zstd	0	cache	false	58.716	17.449	0	0	0	wait4_trampoline	
+v0.5.0-f3-minimal-zstd-dict	0	memfd	false	29.422	17.367	0	0	0	wait4_trampoline	
+v0.5.0-f3-minimal-zstd-dict	0	cache	false	65.145	17.430	0	0	0	wait4_trampoline	
+v0.4.1-f2-full-none	0	memfd	false	23.436	12.277	0	0	0	wait4_trampoline	
+v0.4.1-f2-full-none	0	cache	false	57.378	13.598	0	0	0	wait4_trampoline	
+v0.4.1-f2-full-lz4	0	memfd	false	30.903	11.777	0	0	0	wait4_trampoline	
+v0.4.1-f2-full-lz4	0	cache	false	64.022	12.035	0	0	0	wait4_trampoline	
+v0.4.1-f2-full-zstd	0	memfd	false	27.215	18.727	0	0	0	wait4_trampoline	
+v0.4.1-f2-full-zstd	0	cache	false	62.289	18.914	0	0	0	wait4_trampoline	
+v0.4.1-f2-full-zstd-dict	0	memfd	false	28.749	19.539	0	0	0	wait4_trampoline	
+v0.4.1-f2-full-zstd-dict	0	cache	false	62.033	19.789	0	0	0	wait4_trampoline	
+v0.4.1-f2-minimal-none	0	memfd	false	23.489	12.402	0	0	0	wait4_trampoline	
+v0.4.1-f2-minimal-none	0	cache	false	52.914	13.473	0	0	0	wait4_trampoline	
+v0.4.1-f2-minimal-lz4	0	memfd	false	30.797	11.965	0	0	0	wait4_trampoline	
+v0.4.1-f2-minimal-lz4	0	cache	false	64.865	12.410	0	0	0	wait4_trampoline	
+v0.4.1-f2-minimal-zstd	0	memfd	false	27.068	18.152	0	0	0	wait4_trampoline	
+v0.4.1-f2-minimal-zstd	0	cache	false	65.456	18.277	0	0	0	wait4_trampoline	
+v0.4.1-f2-minimal-zstd-dict	0	memfd	false	27.894	18.777	0	0	0	wait4_trampoline	
+v0.4.1-f2-minimal-zstd-dict	0	cache	false	59.681	19.027	0	0	0	wait4_trampoline	

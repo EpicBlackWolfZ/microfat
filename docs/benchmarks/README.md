@@ -123,7 +123,9 @@ go run ./internal/cmd/benchmark-matrix nightly --workload cpu
 
 The compatibility matrix enumerates 16 format/profile/codec/dictionary combinations. Each case includes native,
 memfd, cold materialization, and warm materialization execution. Unsupported host ISAs fail selection conservatively;
-cross-compilation does not count as measured native execution.
+cross-compilation does not count as measured native execution. See the
+[v0.5.0 paired native qualification results](v050-paired-results.md) for the native `amd64` and `arm64`
+Format v2 / Format v3 / `v0.4.1` evaluation that decided the `opt-in` default for `--format-version 3`.
 
 To compare two revisions, keep this checkout as the target source/harness and provide a separate base checkout:
 
