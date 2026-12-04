@@ -44,7 +44,7 @@ func TestRecipeContract(t *testing.T) {
 	for _, version := range []string{"0.2.5", "0.3.0-rc1", "0.3.0\"", "0.03.0", "../../bad", ""} {
 		t.Run(version, func(t *testing.T) {
 			t.Parallel()
-			_, err := Render(Recipe{version, strings.Repeat("a", 64), strings.Repeat("b", 64)})
+			_, err := Render(Recipe{Version: version, AMD64: strings.Repeat("a", 64), ARM64: strings.Repeat("b", 64)})
 			require.Error(t, err)
 		})
 	}
@@ -81,6 +81,33 @@ func TestUpdatePolicy(t *testing.T) {
 			needed, err := UpdateNeeded(test.current, test.next)
 			assert.Equal(t, test.needed, needed)
 			assert.Equal(t, test.fails, err != nil)
+		})
+	}
+}
+
+func TestRenderUsesVersionRepository(t *testing.T) {
+	t.Parallel()
+	legacy := string(fixtureRecipe(t, "0.4.1"))
+	assert.Contains(t, legacy, `url "https://github.com/EpicBlackWolfZ/microfat/releases/download/`+
+		`v#{version}/microfat_#{version}_linux_#{arch}.tar.gz"`)
+	assert.Contains(t, legacy, `homepage "https://github.com/EpicBlackWolfZ/microfat"`)
+
+	current := string(fixtureRecipe(t, "0.5.0"))
+	assert.Contains(t, current, `url "https://github.com/nodewright/microfat/releases/download/`+
+		`v#{version}/microfat_#{version}_linux_#{arch}.tar.gz"`)
+	assert.Contains(t, current, `homepage "https://github.com/nodewright/microfat"`)
+
+	const digestHexLen = 64
+	for _, badRepo := range []string{"evil/repo", `nodewright/microfat"bad`, "https://github.com/nodewright/microfat"} {
+		t.Run("reject_"+badRepo, func(t *testing.T) {
+			t.Parallel()
+			_, err := Render(Recipe{
+				Repository: badRepo,
+				Version:    "0.5.0",
+				AMD64:      strings.Repeat("a", digestHexLen),
+				ARM64:      strings.Repeat("b", digestHexLen),
+			})
+			require.Error(t, err)
 		})
 	}
 }

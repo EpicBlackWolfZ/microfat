@@ -36,7 +36,7 @@ Starting in `v0.5.0`, `microfat` enforces five engineering governance pillars:
 
 ### Alternatives Rejected
 
-- **Python-based Sphinx/MkDocs/link-check scripts:** Rejected to honor the repository's zero-Python engineering baseline (`ADR-0010` candidate) and avoid introducing external Node/Python runtime dependencies into CI.
+- **Python-based Sphinx/MkDocs/link-check scripts:** Rejected to honor the repository's zero-Python engineering baseline (`ADR-0010`) and avoid introducing external Node/Python runtime dependencies into CI.
 - **Third-party unpinned Markdown link checkers:** Rejected because they cannot verify ADR/SPEC frontmatter, `REQ-*`/`LAW-*` uniqueness, verification ledger pins/CI step IDs, or Go/Rust code-to-doc constant parity.
 
 ## Consequences & Tradeoffs

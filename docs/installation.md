@@ -67,6 +67,30 @@ script over HTTPS trusts that source and transport. For a stronger operator work
 first, compare its digest with an independently trusted provisioning record, review it, then run it.
 Do not treat a checksum fetched beside an untrusted script as an independent trust anchor.
 
+```mermaid
+sequenceDiagram
+    participant Op as "Operator"
+    participant Boot as "scripts/install.sh Bootstrap"
+    participant GH as "GitHub Releases (TLS 1.3)"
+    participant Cosign as "Pinned Cosign (v3.1.6)"
+    participant Helper as "microfat-install Helper"
+    participant Store as "Generation Store & Bin Links"
+
+    Op->>GH: Fetch scripts/install.sh (--proto =https --tlsv1.3) or use local reviewed copy
+    Op->>Boot: Invoke bootstrap
+    Boot->>Boot: Validate safe staging ancestor (root/user owned, no symlink)
+    Boot->>GH: Download cosign-linux-arch (or check --cosign + --cosign-sha256)
+    Boot->>Boot: Verify Cosign SHA-256 against pinned COSIGN_LINUX_AMD64/ARM64
+    Boot->>GH: Download helper checksums.txt + checksums.txt.sig + helper binary
+    Boot->>Cosign: Scrub ambient COSIGN_*/SIGSTORE_* & run cosign verify-blob (OIDC issuer + tag workflow)
+    Boot->>Boot: Verify microfat-install_helper_linux_arch SHA-256
+    Boot->>Helper: Exec authenticated native helper
+    Helper->>GH: Discover latest stable or pin --version, fetch checksums.txt + .sig + archive
+    Helper->>Cosign: Verify product checksums.txt.sig (OIDC issuer + tag workflow)
+    Helper->>Helper: Verify archive SHA-256 & extract bounded entries (microfat, stub, stub-minimal)
+    Helper->>Store: Populate immutable generation dir & atomically flip current symlink + bin links
+```
+
 Install without a source checkout using the versioned bootstrap:
 
 ```bash

@@ -26,8 +26,8 @@ use crate::extract::{
     check_extraction_budget, format_err_msg, load_verified_dict, v3_format_err_msg, DispatchVariant,
 };
 use crate::io::{
-    argv_bytes, fstat_fd, getenv_bytes, last_errno, open_cstr_readonly, readlink_proc_self_exe,
-    try_read_range, write_stderr, ByteCow, CacheError, MappedFile, OwnedFd,
+    argv_bytes, fstat_fd, getenv_bytes, open_cstr_readonly, readlink_proc_self_exe, try_read_range,
+    write_stderr, ByteCow, CacheError, MappedFile, OwnedFd,
 };
 use crate::memfd::{create_sealable_memfd, exec_verified_fd, seal_verified_memfd};
 use crate::privilege::check_unprivileged;
@@ -37,8 +37,8 @@ use crate::telemetry::{
     fatal_stage_errno, monotonic_ns, resolve_diag_mode,
 };
 use crate::v3_extract::{
-    extract_source_to_fd, load_verified_v3_dict, plan_v3_extraction, try_load_verified_v3_dict,
-    ExtractionSource, V3ExtractionPlan,
+    extract_source_to_fd_with_mmap, load_verified_v3_dict, plan_v3_extraction,
+    try_load_verified_v3_dict, ExtractionSource, V3ExtractionPlan,
 };
 
 #[derive(Copy, Clone, Debug, Eq, PartialEq)]
@@ -601,13 +601,19 @@ pub unsafe fn exec_selected_binary(input: DispatchExecInput<'_>) -> ! {
     );
     let memfd_res = create_sealable_memfd(summary.uncompressed_size);
     let (memfd_failed, memfd_err_stage, memfd_errno) = match memfd_res {
-        Ok(memfd) => {
+        Ok((memfd, allow_mmap_dst)) => {
             let ds = if diag_mode != DiagMode::Off {
                 monotonic_ns()
             } else {
                 0
             };
-            if let Err(msg) = extract_source_to_fd(exe_fd, mapped, source, memfd.as_raw_fd()) {
+            if let Err(msg) = extract_source_to_fd_with_mmap(
+                exe_fd,
+                mapped,
+                source,
+                memfd.as_raw_fd(),
+                allow_mmap_dst,
+            ) {
                 fatal_stage("extract_memfd", "decompressing variant payload", msg, 0);
             }
             let decomp_ns = if diag_mode != DiagMode::Off {
@@ -615,8 +621,7 @@ pub unsafe fn exec_selected_binary(input: DispatchExecInput<'_>) -> ! {
             } else {
                 0
             };
-            if !seal_verified_memfd(&memfd, true, true) {
-                let seal_err = last_errno();
+            if let Err(seal_err) = seal_verified_memfd(&memfd, true, true) {
                 emit_stage_error(
                     diag_mode,
                     "memfd_seal",

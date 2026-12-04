@@ -2,6 +2,51 @@
 
 This ledger tracks every formal verification obligation across `microfat` as mandated by [ADR-0012](../adr/ADR-0012-engineering-governance-and-docs-as-code.md). Every entry links a named `LAW-*` invariant to its production or model source, pinned verifier in [`.config/tool-versions.env`](../../.config/tool-versions.env), reproducible Task target, CI/release gate step, trusted assumptions, and regression sensitivity test.
 
+## Formal Assurance Architecture
+
+```mermaid
+flowchart TB
+    subgraph L1["1. Mathematical & Bit-Vector Models"]
+        direction LR
+        Lean["Lean 4 (zero sorryAx)<br/>FormatV2, Microarch, CgroupMath,<br/>ElfFilter, DispatchState, InstallTx, FormatV3"]
+        Z3["Z3 QF_BV<br/>format_v2_bounds, cgroup_memory,<br/>microarch_dag, lz4_zstd_bounds, format_v3_bounds"]
+    end
+
+    subgraph L2["2. Cross-Language Golden Conformance"]
+        direction LR
+        Gen["Conformance.lean -> formal/conformance/vectors.json"]
+        CAVP["NIST CAVP sha256_cavp.json"]
+    end
+
+    subgraph L3["3. Direct Production Code Verifiers"]
+        direction LR
+        GoCode["Go Packages<br/>internal/{cgroup,format,pack,cache,<br/>install,microarch,lifecycle}"]
+        Gobra["Gobra v26.09<br/>(cgroup, format v2/v3, pack,<br/>cache, install, microarch, lifecycle)"]
+        Gobra --> GoCode
+
+        RustCore["Rust #![forbid(unsafe_code)]<br/>microfat-stub-core"]
+        Verus["Verus (21 verified, mutant checks)"] --> RustCore
+        Kani["Kani (2^21 AMD64, 2^24 ARM64, protocols)"] --> RustCore
+        MiriCov["Miri (UB) + cargo-llvm-cov (>= 95%)"] --> RustCore
+    end
+
+    subgraph L4["4. FFI TCB Boundary & Runtime / Chaos Gates"]
+        direction LR
+        FFI["unsafe isolated to microfat-stub-{runtime,minimal,full}<br/>deny(unsafe_op_in_unsafe_fn, undocumented_unsafe_blocks)"]
+        Gates["cargo-fuzz + task chaos + task test-rust-stub-e2e<br/>+ task qualify-{runtime,mounts,qemu}"]
+        FFI --> Gates
+    end
+
+    Lean --> Gen
+    Gen --> GoCode
+    Gen --> RustCore
+    CAVP --> RustCore
+    Z3 --> GoCode
+    Z3 --> RustCore
+    GoCode --> Gates
+    RustCore --> FFI
+```
+
 ## Verified Properties & Invariants (CI & Release Enforced)
 
 | Law ID | Target Source & Symbol | Verifier & Pin | Task Target | CI & Release Gate | Assumptions, Scope & Mutant Check |
@@ -74,6 +119,8 @@ All `unsafe` Rust is isolated to static `musl` FFI, kernel syscall, SIMD/CPUID, 
 | [`launcher.rs`](../../rust/crates/microfat-stub-runtime/src/launcher.rs) | C runtime `main(argc, argv)` passes valid C strings and `/proc/self/exe` refers to running image. | `auto_dispatch_step`, `parse_and_select_v2_index_with_policy`. |
 | [`io.rs`](../../rust/crates/microfat-stub-runtime/src/io.rs) | Linux POSIX file/mmap (`open`, `read`, `pread`, `write`, `fstat`, `mmap`, `munmap`, `getrandom`, `readlink`, `getenv`) semantics. | Exact checked-slice bounds (`OwnedFd`, `MappedFile` unmapped on drop before sealing). |
 | [`alloc_libc.rs`](../../rust/crates/microfat-stub-runtime/src/alloc_libc.rs) | `musl` `malloc`/`calloc`/`realloc`/`posix_memalign`/`free` honor `GlobalAlloc` layout/alignment (`<= 16 B` natural alignment). | `LibcAllocator` routes non-zero sizes and oversized alignments cleanly; zero direct core reliance on `alloc`. |
-| [`cpuid.rs`](../../rust/crates/microfat-stub-runtime/src/cpuid.rs) | CPU `CPUID`/`XGETBV` (`OSXSAVE` verified before `read_xcr0`) and `getauxval` / `/proc/cpuinfo` accurately report ISA bits. | `evaluate_amd64`, `evaluate_arm64` DAG closure. |
+| [`cpuid.rs`](../../rust/crates/microfat-stub-runtime/src/cpuid.rs) | CPU `CPUID`/`XGETBV` (`OSXSAVE` verified before `read_xcr0`) and `getauxval` / `/proc/self/auxv` accurately report ISA bits. | `evaluate_amd64`, `evaluate_arm64` DAG closure. |
+| [`extract.rs`](../../rust/crates/microfat-stub-runtime/src/extract.rs), [`v3_extract.rs`](../../rust/crates/microfat-stub-runtime/src/v3_extract.rs) | `libc::read` fallback and POSIX worker thread pool (`pthread_attr_init`, `pthread_attr_setstacksize`, `pthread_create`, `pthread_join`, `pthread_attr_destroy`, `UnsafeCell` exclusive `WorkerSlot` errors joined before scope exit) with single-threaded fallback on thread creation failure / seccomp restriction. | `admit_v3_decode_workers` (`1..=4`), `V3_WORKER_STACK_BYTES`, `zstd_decoder_memory`, `V3ValidatedIndex` extent coverage, and SHA-256 verification. |
+| [`microfat-stub-minimal`](../../rust/crates/microfat-stub-minimal/src/main.rs), [`microfat-stub-full`](../../rust/crates/microfat-stub-full/src/main.rs) ([`lib.rs`](../../rust/crates/microfat-stub-full/src/lib.rs), [`lifecycle.rs`](../../rust/crates/microfat-stub-full/src/lifecycle.rs), [`trim.rs`](../../rust/crates/microfat-stub-full/src/trim.rs), [`prewarm.rs`](../../rust/crates/microfat-stub-full/src/prewarm.rs)) | C runtime `main(argc, argv)` entrypoint invariants; atomic lifecycle transaction syscalls (`stat`, `flistxattr`/`fgetxattr`/`fremovexattr`, `fsetxattr`, `open`, `flock`, `mkdir`, `fchown`, `fchmod`, `link`, `fsync`, `rename`, `unlink`); `trim.rs` (`libc::ftruncate`); and `prewarm.rs` (`libc::geteuid`). | `resolve_ownership_preservation`, `compute_target_mode_bits`, `classify_xattr`, `add_prewarm_bytes`, `admit_prewarm_bytes`, and `parse_source_date_epoch`. |
 | [`sha256_hw.rs`](../../rust/crates/microfat-stub-runtime/src/sha256_hw.rs) | `x86_64` `sha`+`sse2`+`ssse3`+`sse4.1` intrinsic ISA contract holds once runtime `has_x86_sha_ni()` succeeds, and little-endian `aarch64` `sha2` intrinsic ISA contract holds once runtime `has_arm64_sha2()` (`AT_HWCAP` `HWCAP_ASIMD \| HWCAP_SHA2` with `/proc/self/auxv` fallback) succeeds; both loops check `off + 64 <= blocks.len()`. | Differential & NIST CAVP SHA-256 parity against safe `microfat_stub_core::sha256::Sha256`. |
 | [`env.rs`](../../rust/crates/microfat-stub-runtime/src/env.rs), [`telemetry.rs`](../../rust/crates/microfat-stub-runtime/src/telemetry.rs), [`cgroup_linux.rs`](../../rust/crates/microfat-stub-runtime/src/cgroup_linux.rs) | Process `environ`, `sysconf(_SC_PAGESIZE)`, `clock_gettime`, `_exit(1)`, and `/proc/self/cgroup` + `/sys/fs/cgroup` kernel reads. | `is_microfat_internal_env`, `compute_gomemlimit`, `compute_gomaxprocs`, `parse_proc_cgroup_slices`. |

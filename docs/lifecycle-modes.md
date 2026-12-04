@@ -15,23 +15,27 @@ Verify the result and establish a new trusted digest/signature when distributing
 
 ## 1. Lifecycle Modes Overview
 
+```mermaid
+stateDiagram-v2
+    state "Universal Fat (--format-version 2 or 3)" as UniversalFat
+    state "Trimmed Fat (single variant + stub)" as TrimmedFat
+    state "Raw Native ELF (no stub or decompression)" as NativeELF
+    state "Verified Node Cache ($XDG_CACHE_HOME/microfat/SHA256)" as WarmCache
+    state "Native Process (execve /proc/self/fd/fd)" as NativeProcess
+
+    [*] --> UniversalFat: "microfat pack"
+    UniversalFat --> TrimmedFat: "--microfat:trim or trim-to (flock, nlink==1 or break-hardlinks, strict/strip, RENAME_NOREPLACE)"
+    UniversalFat --> NativeELF: "--microfat:optimize or optimize-to"
+    TrimmedFat --> NativeELF: "--microfat:optimize or optimize-to"
+    UniversalFat --> WarmCache: "--microfat:prewarm or microfat prewarm"
+    TrimmedFat --> WarmCache: "--microfat:prewarm or microfat prewarm"
+    WarmCache --> NativeProcess: "auto dispatch (verify size, uid, mode, SHA-256)"
+    UniversalFat --> NativeProcess: "auto miss -> sealed memfd_create"
+    TrimmedFat --> NativeProcess: "auto miss -> sealed memfd_create"
+    NativeELF --> NativeProcess: "OS mmap (re-sign derivative)"
 ```
-                      ┌─────────────────────────────────────────┐
-                      │    1. Universal Fat Binary (Default)    │
-                      │  Contains all microarch levels (v1..v4)  │
-                      │         Size: ~12.6 MB (Combined)       │
-                      └────────────────────┬────────────────────┘
-                                           │
-                    ┌──────────────────────┴──────────────────────┐
-                    │                                             │
-                    ▼                                             ▼
-  ┌───────────────────────────────────┐         ┌───────────────────────────────────┐
-  │   2. Trimmed Fat Binary (--trim)  │         │ 3. Raw Native ELF (--optimize)    │
-  │ Retains stub + single selected v3  │         │ Strips stub; raw uncompressed v3  │
-  │     Size: depends on codec     │         │        Size: native payload     │
-  │ Auto-tunes cgroup & cache/memfd    │         │ Zero launcher overhead (mmap)     │
-  └───────────────────────────────────┘         └───────────────────────────────────┘
-```
+
+> **Signature Note**: `TrimmedFat` and `NativeELF` produce new artifact bytes that invalidate external whole-file signatures and must be re-signed before onward distribution.
 
 ---
 
@@ -172,24 +176,10 @@ normal ELF startup still apply. A successful cold auto memfd launch does not pop
 
 ### Prewarming Mechanics
 
-```
-                 ┌──────────────────────────────────────┐
-                 │      Universal Fat Binary (v1..v4)   │
-                 └──────────────────┬───────────────────┘
-                                    │
-                       Prewarm Hook │ (Decompress once)
-                                    ▼
-       ┌────────────────────────────────────────────────────────┐
-       │   Local Node Cache: $XDG_CACHE_HOME/microfat/<SHA256>  │
-       │           (or custom $MICROFAT_CACHE_DIR)              │
-       └────────────────────────────┬───────────────────────────┘
-                                    │
-         Runtime Launch with        │ Verify descriptor, then execve
-         auto (default) or cache    │ + Full cgroup auto-tuning
-                                    ▼
-       ┌────────────────────────────────────────────────────────┐
-       │            Running Optimal Microarch Process           │
-       └────────────────────────────────────────────────────────┘
+```mermaid
+flowchart LR
+    Fat["Universal or Trimmed Fat Binary"] -->|"Prewarm hook (decompress once)"| Cache["Local Node Cache<br/>$XDG_CACHE_HOME/microfat/SHA256<br/>or $MICROFAT_CACHE_DIR (0700)"]
+    Cache -->|"auto or cache launch<br/>(verify size, uid, mode, SHA-256)"| Proc["Running Optimal Microarch Process<br/>execve /proc/self/fd/fd + cgroup tuning"]
 ```
 
 ### CLI Command
