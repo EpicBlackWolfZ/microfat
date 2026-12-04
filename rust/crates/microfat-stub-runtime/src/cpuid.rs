@@ -253,7 +253,7 @@ pub fn arm64_features_from_hwcap(hwcap: u64, hwcap2: u64) -> Arm64Features {
 }
 
 #[cfg(any(target_arch = "aarch64", test))]
-pub fn parse_arm64_auxv_features(auxv: &[u8]) -> Arm64Features {
+pub(crate) fn parse_arm64_auxv_hwcaps(auxv: &[u8]) -> (u64, u64) {
     const AT_HWCAP: u64 = 16;
     const AT_HWCAP2: u64 = 26;
 
@@ -273,7 +273,27 @@ pub fn parse_arm64_auxv_features(auxv: &[u8]) -> Arm64Features {
         }
         off += 16;
     }
+    (hwcap, hwcap2)
+}
+
+#[cfg(any(target_arch = "aarch64", test))]
+pub fn parse_arm64_auxv_features(auxv: &[u8]) -> Arm64Features {
+    let (hwcap, hwcap2) = parse_arm64_auxv_hwcaps(auxv);
     arm64_features_from_hwcap(hwcap, hwcap2)
+}
+
+#[cfg(target_arch = "aarch64")]
+pub(crate) fn read_arm64_hwcaps() -> (u64, u64) {
+    // SAFETY: `libc::getauxval` takes integer constants and has no pointer preconditions.
+    let hwcap = unsafe { libc::getauxval(libc::AT_HWCAP) } as u64;
+    // SAFETY: `libc::getauxval` takes integer constants and has no pointer preconditions.
+    let hwcap2 = unsafe { libc::getauxval(libc::AT_HWCAP2) } as u64;
+    if hwcap != 0 || hwcap2 != 0 {
+        (hwcap, hwcap2)
+    } else {
+        let auxv = read_proc_auxv();
+        parse_arm64_auxv_hwcaps(&auxv)
+    }
 }
 
 #[cfg(target_arch = "aarch64")]
@@ -321,16 +341,8 @@ pub fn detect_host_caps() -> HostCaps {
     }
     #[cfg(target_arch = "aarch64")]
     {
-        // SAFETY: `libc::getauxval` takes integer constants and has no pointer preconditions.
-        let hwcap = unsafe { libc::getauxval(libc::AT_HWCAP) } as u64;
-        // SAFETY: `libc::getauxval` takes integer constants and has no pointer preconditions.
-        let hwcap2 = unsafe { libc::getauxval(libc::AT_HWCAP2) } as u64;
-        let feat = if hwcap != 0 || hwcap2 != 0 {
-            arm64_features_from_hwcap(hwcap, hwcap2)
-        } else {
-            let auxv = read_proc_auxv();
-            parse_arm64_auxv_features(&auxv)
-        };
+        let (hwcap, hwcap2) = read_arm64_hwcaps();
+        let feat = arm64_features_from_hwcap(hwcap, hwcap2);
         HostCaps::Arm64(evaluate_arm64_mask(feat) | ARM_LVL_V8_0)
     }
 }
@@ -372,16 +384,8 @@ pub fn detect_host_feature_names() -> alloc::vec::Vec<&'static str> {
     }
     #[cfg(target_arch = "aarch64")]
     {
-        // SAFETY: `libc::getauxval` takes integer constants and has no pointer preconditions.
-        let hwcap = unsafe { libc::getauxval(libc::AT_HWCAP) } as u64;
-        // SAFETY: `libc::getauxval` takes integer constants and has no pointer preconditions.
-        let hwcap2 = unsafe { libc::getauxval(libc::AT_HWCAP2) } as u64;
-        let f = if hwcap != 0 || hwcap2 != 0 {
-            arm64_features_from_hwcap(hwcap, hwcap2)
-        } else {
-            let auxv = read_proc_auxv();
-            parse_arm64_auxv_features(&auxv)
-        };
+        let (hwcap, hwcap2) = read_arm64_hwcaps();
+        let f = arm64_features_from_hwcap(hwcap, hwcap2);
         for (bit, name) in [
             (ARM_BIT_FP, "fp"),
             (ARM_BIT_ASIMD, "asimd"),

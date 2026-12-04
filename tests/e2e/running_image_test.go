@@ -26,12 +26,17 @@ func runPausedImage(t *testing.T, path string, args, env []string, change func()
 	defer cancel()
 	runtime.LockOSThread()
 	defer runtime.UnlockOSThread()
-	cmd := exec.CommandContext(ctx, path, args...)
-	cmd.Env = append(os.Environ(), env...)
-	cmd.SysProcAttr = &syscall.SysProcAttr{Ptrace: true}
+	var cmd *exec.Cmd
 	var output bytes.Buffer
-	cmd.Stdout, cmd.Stderr = &output, &output
-	if err := cmd.Start(); err != nil {
+	err := retryFixtureBusy(func() error {
+		output.Reset()
+		cmd = exec.CommandContext(ctx, path, args...)
+		cmd.Env = append(os.Environ(), env...)
+		cmd.SysProcAttr = &syscall.SysProcAttr{Ptrace: true}
+		cmd.Stdout, cmd.Stderr = &output, &output
+		return cmd.Start()
+	})
+	if err != nil {
 		if errors.Is(err, unix.EPERM) {
 			t.Skip("ptrace is unavailable on this host")
 		}
@@ -45,7 +50,7 @@ func runPausedImage(t *testing.T, path string, args, env []string, change func()
 		}
 	}()
 	var status unix.WaitStatus
-	_, err := unix.Wait4(cmd.Process.Pid, &status, 0, nil)
+	_, err = unix.Wait4(cmd.Process.Pid, &status, 0, nil)
 	require.NoError(t, err)
 	require.True(t, status.Stopped())
 	require.Equal(t, unix.SIGTRAP, status.StopSignal())

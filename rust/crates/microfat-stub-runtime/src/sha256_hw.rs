@@ -1,8 +1,11 @@
-//! Runtime-dispatched x86-64 SHA-NI accelerated SHA-256 with pure-Rust core fallback.
+//! Runtime-dispatched x86-64 SHA-NI and ARM64 ARMv8 SHA2 SHA-256 with pure-Rust core fallback.
 
 use microfat_stub_core::sha256::Sha256;
 
-#[cfg(target_arch = "x86_64")]
+#[cfg(any(
+    target_arch = "x86_64",
+    all(target_arch = "aarch64", target_endian = "little")
+))]
 const IV: [u32; 8] = [
     0x6a09_e667,
     0xbb67_ae85,
@@ -14,7 +17,10 @@ const IV: [u32; 8] = [
     0x5be0_cd19,
 ];
 
-#[cfg(target_arch = "x86_64")]
+#[cfg(any(
+    target_arch = "x86_64",
+    all(target_arch = "aarch64", target_endian = "little")
+))]
 const K: [u32; 64] = [
     0x428a_2f98,
     0x7137_4491,
@@ -204,9 +210,141 @@ unsafe fn compress_blocks_shani(state: &mut [u32; 8], blocks: &[u8]) {
     }
 }
 
-enum Engine {
+#[cfg(any(all(target_arch = "aarch64", target_endian = "little"), test))]
+const HWCAP_ASIMD: u64 = 1 << 1;
+#[cfg(any(all(target_arch = "aarch64", target_endian = "little"), test))]
+const HWCAP_SHA2: u64 = 1 << 6;
+
+#[cfg(any(all(target_arch = "aarch64", target_endian = "little"), test))]
+const fn has_arm64_sha2_from_hwcap(hwcap: u64) -> bool {
+    (hwcap & (HWCAP_ASIMD | HWCAP_SHA2)) == (HWCAP_ASIMD | HWCAP_SHA2)
+}
+
+#[cfg(all(target_arch = "aarch64", target_endian = "little"))]
+fn has_arm64_sha2() -> bool {
+    let (hwcap, _) = crate::cpuid::read_arm64_hwcaps();
+    has_arm64_sha2_from_hwcap(hwcap)
+}
+
+#[cfg(all(target_arch = "aarch64", target_endian = "little"))]
+#[target_feature(enable = "sha2")]
+unsafe fn compress_blocks_arm64_sha2(state: &mut [u32; 8], blocks: &[u8]) {
+    use core::arch::aarch64::{
+        vaddq_u32, vld1q_u32, vld1q_u8, vreinterpretq_u32_u8, vrev32q_u8, vsha256h2q_u32,
+        vsha256hq_u32, vsha256su0q_u32, vsha256su1q_u32, vst1q_u32,
+    };
+
+    if blocks.len() < 64 {
+        return;
+    }
+
+    macro_rules! step4 {
+        ($abcd:ident, $efgh:ident, $msg:expr, $k_base:expr) => {{
+            // SAFETY: Every call site passes `$k_base <= 60`, keeping `$k_base..$k_base + 4` within `K: [u32; 64]`.
+            let k_vec = unsafe { vld1q_u32(K.as_ptr().add($k_base)) };
+            let wk = vaddq_u32($msg, k_vec);
+            let abcd_prev = $abcd;
+            $abcd = vsha256hq_u32($abcd, $efgh, wk);
+            $efgh = vsha256h2q_u32($efgh, abcd_prev, wk);
+        }};
+    }
+
+    // SAFETY: `state` has length 8 (`[u32; 8]`), so offsets `0..4` and `4..8` are valid 4-byte aligned reads.
+    let (mut abcd, mut efgh) =
+        unsafe { (vld1q_u32(state.as_ptr()), vld1q_u32(state.as_ptr().add(4))) };
+
+    let mut off = 0usize;
+    while off + 64 <= blocks.len() {
+        let abcd_save = abcd;
+        let efgh_save = efgh;
+
+        // SAFETY: Loop guard `off + 64 <= blocks.len()` guarantees all 64 bytes at `off..off + 64` are in bounds.
+        let (raw0, raw1, raw2, raw3) = unsafe {
+            let ptr = blocks.as_ptr().add(off);
+            (
+                vld1q_u8(ptr),
+                vld1q_u8(ptr.add(16)),
+                vld1q_u8(ptr.add(32)),
+                vld1q_u8(ptr.add(48)),
+            )
+        };
+        let mut msg0 = vreinterpretq_u32_u8(vrev32q_u8(raw0));
+        let mut msg1 = vreinterpretq_u32_u8(vrev32q_u8(raw1));
+        let mut msg2 = vreinterpretq_u32_u8(vrev32q_u8(raw2));
+        let mut msg3 = vreinterpretq_u32_u8(vrev32q_u8(raw3));
+
+        step4!(abcd, efgh, msg0, 0);
+        step4!(abcd, efgh, msg1, 4);
+        step4!(abcd, efgh, msg2, 8);
+        step4!(abcd, efgh, msg3, 12);
+
+        let mut round = 16usize;
+        while round < 64 {
+            msg0 = vsha256su1q_u32(vsha256su0q_u32(msg0, msg1), msg2, msg3);
+            step4!(abcd, efgh, msg0, round);
+
+            msg1 = vsha256su1q_u32(vsha256su0q_u32(msg1, msg2), msg3, msg0);
+            step4!(abcd, efgh, msg1, round + 4);
+
+            msg2 = vsha256su1q_u32(vsha256su0q_u32(msg2, msg3), msg0, msg1);
+            step4!(abcd, efgh, msg2, round + 8);
+
+            msg3 = vsha256su1q_u32(vsha256su0q_u32(msg3, msg0), msg1, msg2);
+            step4!(abcd, efgh, msg3, round + 12);
+
+            round += 16;
+        }
+
+        abcd = vaddq_u32(abcd, abcd_save);
+        efgh = vaddq_u32(efgh, efgh_save);
+        off += 64;
+    }
+
+    // SAFETY: `state` has length 8 (`[u32; 8]`), so offsets `0..4` and `4..8` are valid 4-byte aligned writes.
+    unsafe {
+        vst1q_u32(state.as_mut_ptr(), abcd);
+        vst1q_u32(state.as_mut_ptr().add(4), efgh);
+    }
+}
+
+#[cfg(any(
+    target_arch = "x86_64",
+    all(target_arch = "aarch64", target_endian = "little")
+))]
+fn has_hw_sha256() -> bool {
     #[cfg(target_arch = "x86_64")]
-    ShaNi {
+    {
+        has_x86_sha_ni()
+    }
+    #[cfg(all(target_arch = "aarch64", target_endian = "little"))]
+    {
+        has_arm64_sha2()
+    }
+}
+
+#[cfg(any(
+    target_arch = "x86_64",
+    all(target_arch = "aarch64", target_endian = "little")
+))]
+unsafe fn compress_blocks_hw(state: &mut [u32; 8], blocks: &[u8]) {
+    #[cfg(target_arch = "x86_64")]
+    // SAFETY: Caller guarantees runtime `has_x86_sha_ni()` succeeded before selecting hardware acceleration.
+    unsafe {
+        compress_blocks_shani(state, blocks);
+    }
+    #[cfg(all(target_arch = "aarch64", target_endian = "little"))]
+    // SAFETY: Caller guarantees runtime `has_arm64_sha2()` succeeded before selecting hardware acceleration.
+    unsafe {
+        compress_blocks_arm64_sha2(state, blocks);
+    }
+}
+
+enum Engine {
+    #[cfg(any(
+        target_arch = "x86_64",
+        all(target_arch = "aarch64", target_endian = "little")
+    ))]
+    Hardware {
         state: [u32; 8],
         total_bytes: u64,
         buf: [u8; 64],
@@ -215,14 +353,17 @@ enum Engine {
     Software(Sha256),
 }
 
-/// Streaming SHA-256 with automatic x86 SHA-NI runtime dispatch.
+/// Streaming SHA-256 with automatic x86-64 SHA-NI / ARM64 SHA2 runtime dispatch.
 pub struct FastSha256(Engine);
 
 impl FastSha256 {
     pub fn new() -> Self {
-        #[cfg(target_arch = "x86_64")]
-        if has_x86_sha_ni() {
-            return Self(Engine::ShaNi {
+        #[cfg(any(
+            target_arch = "x86_64",
+            all(target_arch = "aarch64", target_endian = "little")
+        ))]
+        if has_hw_sha256() {
+            return Self(Engine::Hardware {
                 state: IV,
                 total_bytes: 0,
                 buf: [0u8; 64],
@@ -230,6 +371,24 @@ impl FastSha256 {
             });
         }
         Self(Engine::Software(Sha256::new()))
+    }
+
+    #[cfg(test)]
+    pub(crate) fn is_hardware_accelerated(&self) -> bool {
+        #[cfg(any(
+            target_arch = "x86_64",
+            all(target_arch = "aarch64", target_endian = "little")
+        ))]
+        {
+            matches!(self.0, Engine::Hardware { .. })
+        }
+        #[cfg(not(any(
+            target_arch = "x86_64",
+            all(target_arch = "aarch64", target_endian = "little")
+        )))]
+        {
+            false
+        }
     }
 
     pub fn digest(data: &[u8]) -> [u8; 32] {
@@ -240,8 +399,11 @@ impl FastSha256 {
 
     pub fn update(&mut self, data: &[u8]) {
         match &mut self.0 {
-            #[cfg(target_arch = "x86_64")]
-            Engine::ShaNi {
+            #[cfg(any(
+                target_arch = "x86_64",
+                all(target_arch = "aarch64", target_endian = "little")
+            ))]
+            Engine::Hardware {
                 state,
                 total_bytes,
                 buf,
@@ -255,15 +417,15 @@ impl FastSha256 {
                     *buf_len += take;
                     rest = &rest[take..];
                     if *buf_len == 64 {
-                        // SAFETY: Constructor verified CPUID SHA+SSE2+SSSE3+SSE4.1 before choosing ShaNi.
-                        unsafe { compress_blocks_shani(state, buf) };
+                        // SAFETY: Constructor verified runtime hardware SHA-256 support before choosing `Engine::Hardware`.
+                        unsafe { compress_blocks_hw(state, buf) };
                         *buf_len = 0;
                     }
                 }
                 let full_len = rest.len() & !63;
                 if full_len > 0 {
-                    // SAFETY: Constructor verified CPUID SHA+SSE2+SSSE3+SSE4.1 before choosing ShaNi.
-                    unsafe { compress_blocks_shani(state, &rest[..full_len]) };
+                    // SAFETY: Constructor verified runtime hardware SHA-256 support before choosing `Engine::Hardware`.
+                    unsafe { compress_blocks_hw(state, &rest[..full_len]) };
                     rest = &rest[full_len..];
                 }
                 if !rest.is_empty() {
@@ -277,8 +439,11 @@ impl FastSha256 {
 
     pub fn finalize(self) -> [u8; 32] {
         match self.0 {
-            #[cfg(target_arch = "x86_64")]
-            Engine::ShaNi {
+            #[cfg(any(
+                target_arch = "x86_64",
+                all(target_arch = "aarch64", target_endian = "little")
+            ))]
+            Engine::Hardware {
                 mut state,
                 total_bytes,
                 mut buf,
@@ -289,14 +454,14 @@ impl FastSha256 {
                 buf_len += 1;
                 if buf_len > 56 {
                     buf[buf_len..64].fill(0);
-                    // SAFETY: Constructor verified CPUID SHA+SSE2+SSSE3+SSE4.1 before choosing ShaNi.
-                    unsafe { compress_blocks_shani(&mut state, &buf) };
+                    // SAFETY: Constructor verified runtime hardware SHA-256 support before choosing `Engine::Hardware`.
+                    unsafe { compress_blocks_hw(&mut state, &buf) };
                     buf_len = 0;
                 }
                 buf[buf_len..56].fill(0);
                 buf[56..64].copy_from_slice(&bit_len.to_be_bytes());
-                // SAFETY: Constructor verified CPUID SHA+SSE2+SSSE3+SSE4.1 before choosing ShaNi.
-                unsafe { compress_blocks_shani(&mut state, &buf) };
+                // SAFETY: Constructor verified runtime hardware SHA-256 support before choosing `Engine::Hardware`.
+                unsafe { compress_blocks_hw(&mut state, &buf) };
 
                 let mut out = [0u8; 32];
                 for (i, w) in state.iter().enumerate() {
@@ -470,5 +635,43 @@ mod tests {
             off += take;
         }
         assert_eq!(fast.finalize(), slow.finalize());
+
+        let mut sw = FastSha256(Engine::Software(Sha256::new()));
+        assert!(!sw.is_hardware_accelerated());
+        sw.update(&payload[..128]);
+        sw.update(&payload[128..]);
+        assert_eq!(sw.finalize(), Sha256::digest(&payload));
+    }
+
+    #[test]
+    fn arm64_sha2_hwcap_predicate() {
+        assert!(!has_arm64_sha2_from_hwcap(0));
+        assert!(!has_arm64_sha2_from_hwcap(HWCAP_ASIMD));
+        assert!(!has_arm64_sha2_from_hwcap(HWCAP_SHA2));
+        assert!(has_arm64_sha2_from_hwcap(HWCAP_ASIMD | HWCAP_SHA2));
+        assert!(has_arm64_sha2_from_hwcap(
+            HWCAP_ASIMD | HWCAP_SHA2 | (1 << 0) | (1 << 20)
+        ));
+    }
+
+    #[test]
+    fn hw_dispatch_active_when_supported() {
+        let fast = FastSha256::default();
+        #[cfg(target_arch = "x86_64")]
+        {
+            assert_eq!(fast.is_hardware_accelerated(), has_x86_sha_ni());
+            eprintln!(
+                "sha256_hw x86_64 hardware={}",
+                fast.is_hardware_accelerated()
+            );
+        }
+        #[cfg(all(target_arch = "aarch64", target_endian = "little"))]
+        {
+            assert_eq!(fast.is_hardware_accelerated(), has_arm64_sha2());
+            eprintln!(
+                "sha256_hw aarch64 hardware={}",
+                fast.is_hardware_accelerated()
+            );
+        }
     }
 }
