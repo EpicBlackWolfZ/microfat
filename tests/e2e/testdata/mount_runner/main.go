@@ -276,21 +276,29 @@ func sourcePath(root, relative string) (string, error) {
 	return filepath.Join(root, relative), nil
 }
 
-func bind(source, target string, readOnly bool) error {
+func bind(source, target string, readOnly, noExec bool) error {
 	if err := unix.Mount(source, target, "", unix.MS_BIND, ""); err != nil {
 		return fmt.Errorf("bind %s: %w", target, err)
 	}
+	if !readOnly && !noExec {
+		return nil
+	}
+	flags := uintptr(unix.MS_BIND | unix.MS_REMOUNT | unix.MS_NOSUID | unix.MS_NODEV)
 	if readOnly {
-		if err := unix.Mount("", target, "", unix.MS_BIND|unix.MS_REMOUNT|unix.MS_RDONLY|unix.MS_NOSUID|unix.MS_NODEV, ""); err != nil {
-			return fmt.Errorf("read-only bind %s: %w", target, err)
-		}
+		flags |= unix.MS_RDONLY
+	}
+	if noExec {
+		flags |= unix.MS_NOEXEC
+	}
+	if err := unix.Mount("", target, "", flags, ""); err != nil {
+		return fmt.Errorf("remount %s: %w", target, err)
 	}
 	return nil
 }
 
 func setup(req mountfixture.Request) error {
 	jail := filepath.Join(req.Root, "rootfs")
-	if err := bind(jail, jail, false); err != nil {
+	if err := bind(jail, jail, false, false); err != nil {
 		return err
 	}
 	for _, mount := range req.Mounts {
@@ -298,7 +306,7 @@ func setup(req mountfixture.Request) error {
 		if err != nil {
 			return err
 		}
-		if err := bind(source, filepath.Join(jail, mount.Target), mount.ReadOnly); err != nil {
+		if err := bind(source, filepath.Join(jail, mount.Target), mount.ReadOnly, mount.NoExec); err != nil {
 			return err
 		}
 	}

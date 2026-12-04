@@ -6,6 +6,7 @@ import (
 	"crypto/sha256"
 	"debug/elf"
 	"encoding/binary"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -146,6 +147,53 @@ func fakeBundle(t *testing.T, args []string) {
 	}
 	version, err := strconv.Atoi(flagValue(args, "--format-version"))
 	require.NoError(t, err)
+	if version == format.FormatVersion3 {
+		machine := format.V3MachineX86_64
+		if index.TargetArch == arm64 {
+			machine = format.V3MachineAArch64
+		}
+		v3 := format.V3Index{
+			Version:    format.FormatVersion3,
+			AppName:    "fake",
+			TargetOS:   index.TargetOS,
+			TargetArch: index.TargetArch,
+			Machine:    machine,
+			HasDict:    index.DictionarySize > 0,
+		}
+		if v3.HasDict {
+			v3.DictOffset = uint64(index.DictionaryOffset)
+			v3.DictSize = uint32(index.DictionarySize)
+			v3.DictID = index.DictionaryID
+			v3.DictSHA256 = sha256.Sum256([]byte("dict"))
+		}
+		for i, v := range index.Variants {
+			var sum [format.HashLen]byte
+			raw, decErr := hex.DecodeString(v.SHA256)
+			require.NoError(t, decErr)
+			copy(sum[:], raw)
+			v3.Blocks = append(v3.Blocks, format.V3BlockMeta{
+				Offset:         uint64(v.Offset),
+				CompressedSize: uint32(v.CompressedSize),
+				RawSize:        uint32(v.UncompressedSize),
+				Codec:          format.V3CodecNone,
+				SHA256:         sum,
+			})
+			v3.Variants = append(v3.Variants, format.V3VariantMeta{
+				Level:            v.Level,
+				UncompressedSize: uint64(v.UncompressedSize),
+				OrigSHA256:       sum,
+				Extents: []format.V3Extent{{
+					BlockIdx:      uint32(i),
+					VariantOffset: 0,
+					Length:        uint32(v.UncompressedSize),
+				}},
+			})
+		}
+		_, err = format.WriteV3IndexAndTrailer(&data, &v3, int64(data.Len()))
+		require.NoError(t, err)
+		require.NoError(t, os.WriteFile(flagValue(args, "-o"), data.Bytes(), privateMode))
+		return
+	}
 	_, err = format.WriteIndexAndTrailerWithVersion(&data, &index, int64(data.Len()), version)
 	require.NoError(t, err)
 	require.NoError(t, os.WriteFile(flagValue(args, "-o"), data.Bytes(), privateMode))
@@ -205,11 +253,12 @@ func TestSourceControllerAndAllFixtures(t *testing.T) {
 		t.Run(arch, func(t *testing.T) {
 			c, f := fakeController(t, arch)
 			// Exercise every scenario and both phases, with one instance of the matrix;
-			// packing below still covers all 8 configurations.
+			// packing below still covers all 16 configurations.
 			c.summary.Expected = Cases()[:70]
 			require.NoError(t, c.qualify(io.Discard))
 			require.Equal(t, Pass, c.summary.Status)
-			require.Len(t, c.bundles, 8)
+			const wantBundles = 16
+			require.Len(t, c.bundles, wantBundles)
 			require.Len(t, c.summary.Results, len(c.summary.Expected))
 			for _, e := range c.summary.Results {
 				require.Equal(t, Pass, e.Status, e.Reason)
@@ -462,4 +511,79 @@ func TestRecordBuildSettingsRustStubProvenance(t *testing.T) {
 	require.Contains(t, c.summary.BuildSettings[minimalStub], "stub_impl=rust")
 	require.Contains(t, c.summary.BuildSettings[minimalStub], "profile=minimal")
 	require.Contains(t, c.summary.BuildSettings[minimalStub], "rustc_version=1.100.1")
+}
+
+func TestCorruptBundleFormatV3(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	stubPath := filepath.Join(dir, "stub")
+	payloadPath := filepath.Join(dir, "payload")
+	require.NoError(t, os.WriteFile(stubPath, []byte("stub"), privateMode))
+	require.NoError(t, os.WriteFile(payloadPath, bytes.Repeat([]byte("A"), 64), privateMode))
+
+	bundlePath := filepath.Join(dir, "bundle.fat")
+	fakeBundle(t, []string{
+		"pack", "--stub", stubPath, "--arch", amd64, "--format-version", "3",
+		"--dict", "-v", "v1=" + payloadPath, "-v", "v2=" + payloadPath, "-o", bundlePath,
+	})
+
+	origBytes, err := os.ReadFile(bundlePath)
+	require.NoError(t, err)
+
+	payloadCopy := filepath.Join(dir, "corrupt-payload.fat")
+	require.NoError(t, os.WriteFile(payloadCopy, origBytes, privateMode))
+	require.NoError(t, corruptBundle(payloadCopy, false))
+	corruptedPayloadBytes, err := os.ReadFile(payloadCopy)
+	require.NoError(t, err)
+	require.NotEqual(t, origBytes, corruptedPayloadBytes)
+
+	dictCopy := filepath.Join(dir, "corrupt-dict.fat")
+	require.NoError(t, os.WriteFile(dictCopy, origBytes, privateMode))
+	require.NoError(t, corruptBundle(dictCopy, true))
+	corruptedDictBytes, err := os.ReadFile(dictCopy)
+	require.NoError(t, err)
+	require.NotEqual(t, origBytes, corruptedDictBytes)
+
+	sharedPath := filepath.Join(dir, "shared-v3.fat")
+	var sharedBuf bytes.Buffer
+	sharedBuf.WriteString("stub")
+	blkData := bytes.Repeat([]byte("B"), 64)
+	blkOff := uint64(sharedBuf.Len())
+	sharedBuf.Write(blkData)
+	blkSum := sha256.Sum256(blkData)
+	sharedV3 := format.V3Index{
+		Version: format.FormatVersion3, AppName: "shared", TargetOS: "linux", TargetArch: amd64,
+		Machine: format.V3MachineX86_64,
+		Blocks: []format.V3BlockMeta{{
+			Offset: blkOff, CompressedSize: uint32(len(blkData)), RawSize: uint32(len(blkData)),
+			Codec: format.V3CodecNone, SHA256: blkSum,
+		}},
+		Variants: []format.V3VariantMeta{
+			{Level: "v1", UncompressedSize: uint64(len(blkData)), OrigSHA256: blkSum,
+				Extents: []format.V3Extent{{BlockIdx: 0, Length: uint32(len(blkData))}}},
+			{Level: "v2", UncompressedSize: uint64(len(blkData)), OrigSHA256: blkSum,
+				Extents: []format.V3Extent{{BlockIdx: 0, Length: uint32(len(blkData))}}},
+		},
+	}
+	_, err = format.WriteV3IndexAndTrailer(&sharedBuf, &sharedV3, int64(sharedBuf.Len()))
+	require.NoError(t, err)
+	require.NoError(t, os.WriteFile(sharedPath, sharedBuf.Bytes(), privateMode))
+	require.NoError(t, corruptBundle(sharedPath, false))
+	require.ErrorContains(t, corruptBundle(sharedPath, true), "missing dictionary fixture")
+
+	emptyV2Path := filepath.Join(dir, "empty-v2.fat")
+	var emptyBuf bytes.Buffer
+	emptyBuf.WriteString("stub")
+	emptySum := sha256.Sum256(nil)
+	emptyV2 := format.Index{
+		TargetOS: "linux", TargetArch: amd64, AppName: "empty",
+		Variants: []format.VariantEntry{{
+			Level: "v1", Offset: int64(emptyBuf.Len()), CompressedSize: 0, UncompressedSize: 0,
+			SHA256: hex.EncodeToString(emptySum[:]), Compression: "none",
+		}},
+	}
+	_, err = format.WriteIndexAndTrailerWithVersion(&emptyBuf, &emptyV2, int64(emptyBuf.Len()), format.FormatVersion2)
+	require.NoError(t, err)
+	require.NoError(t, os.WriteFile(emptyV2Path, emptyBuf.Bytes(), privateMode))
+	require.Error(t, corruptBundle(emptyV2Path, false))
 }

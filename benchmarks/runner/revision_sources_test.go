@@ -201,3 +201,29 @@ func TestHeadRepositoryResolutionRequiresWorkingDirectory(t *testing.T) {
 	require.ErrorContains(t, err, "resolving path")
 	require.ErrorIs(t, err, os.ErrNotExist, "a missing cwd must not silently resolve the historical source elsewhere")
 }
+
+func TestBaseRevisionOverrides(t *testing.T) {
+	t.Parallel()
+	repository, _ := revisionFixture(t, "harness")
+	head, _ := revisionFixture(t, "head")
+	base, _ := revisionFixture(t, "base")
+	log := filepath.Join(t.TempDir(), "builds.log")
+	cfg := DefaultExperimentConfig()
+	cfg.Format = formatV3
+	cfg.Profile = "full"
+	cfg.BaseFormat = defaultFormat
+	cfg.BaseProfile = minimalProfile
+	require.NoError(t, cfg.Validate())
+	built, err := buildArtifacts(context.Background(), cfg, RunOptions{
+		Repository: repository, HeadRepository: head, BaseRepository: base, Go: revisionCompiler(t, log),
+	}, t.TempDir())
+	require.NoError(t, err)
+	settings := map[string]map[string]string{}
+	for _, artifact := range built.Artifacts {
+		settings[artifact.ID] = artifact.Settings
+	}
+	assert.Equal(t, "3", settings["fat"]["format"])
+	assert.Equal(t, "full", settings["fat"]["profile"])
+	assert.Equal(t, "2", settings["base-fat"]["format"])
+	assert.Equal(t, minimalProfile, settings["base-fat"]["profile"])
+}

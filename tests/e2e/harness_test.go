@@ -242,13 +242,24 @@ func packBinaryWithDict(cli, stub, name, outPath string, variants map[string]str
 	return packBinaryCustom(cli, stub, name, outPath, variants, true)
 }
 
+func packBinaryWithFormat(cli, stub, name, outPath string, formatVersion int, variants map[string]string) error {
+	return packBinaryFormatCustom(cli, stub, name, outPath, formatVersion, variants, false)
+}
+
 func packBinaryCustom(cli, stub, name, outPath string, variants map[string]string, enableDict bool) error {
+	return packBinaryFormatCustom(cli, stub, name, outPath, 0, variants, enableDict)
+}
+
+func packBinaryFormatCustom(cli, stub, name, outPath string, formatVersion int, variants map[string]string, enableDict bool) error {
 	args := []string{
 		"pack",
 		"--arch", currentHostArch,
 		"--stub", stub,
 		"--name", name,
 		"-o", outPath,
+	}
+	if formatVersion > 0 {
+		args = append(args, "--format-version", fmt.Sprintf("%d", formatVersion))
 	}
 	if enableDict {
 		args = append(args, "--dict")

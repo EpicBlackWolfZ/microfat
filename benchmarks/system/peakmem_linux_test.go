@@ -355,3 +355,22 @@ func TestRunIsolatedOutputLimitCancelsWorkload(t *testing.T) {
 		})
 	}
 }
+
+func TestRunIsolatedPreservesEnvironment(t *testing.T) {
+	t.Parallel()
+	if runtime.GOARCH != trampolineArchAMD64 && runtime.GOARCH != trampolineArchARM64 {
+		t.Skipf("unsupported Linux architecture %s", runtime.GOARCH)
+	}
+	shPath, err := exec.LookPath("sh")
+	require.NoError(t, err)
+	trampolinePath, err := WriteTrampolineELF(t.TempDir(), runtime.GOARCH)
+	require.NoError(t, err)
+	res, err := RunIsolated(context.Background(), trampolinePath, IsolatedSpec{
+		Path: shPath,
+		Args: []string{"-c", `printf "%s|%s" "$MICROFAT_ENV_A" "$MICROFAT_ENV_B"`},
+		Env:  []string{"MICROFAT_ENV_A=alpha", "MICROFAT_ENV_B=beta"},
+	})
+	require.NoError(t, err)
+	assert.Zero(t, res.ExitCode)
+	assert.Equal(t, "alpha|beta", string(res.Stdout))
+}

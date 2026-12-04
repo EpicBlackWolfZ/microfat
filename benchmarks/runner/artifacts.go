@@ -166,14 +166,17 @@ func addRevisionArtifacts(ctx context.Context, cfg ExperimentConfig, opts RunOpt
 		return err
 	}
 	built.Dirty = built.Dirty || dirty
+	baseCfg := cfg
+	baseCfg.Format = cfg.effectiveBaseFormat()
+	baseCfg.Profile = cfg.effectiveBaseProfile()
 	stub, packer, fat := filepath.Join(root, "base-stub"), filepath.Join(root, "base-packer"), filepath.Join(root, "base-fat")
-	if err := compileStub(ctx, baseOpts, stub, generic, cfg.Profile); err != nil {
+	if err := compileStub(ctx, baseOpts, stub, generic, baseCfg.Profile); err != nil {
 		return err
 	}
 	if err := compile(ctx, baseOpts, packer, "./cmd/microfat", generic, ""); err != nil {
 		return err
 	}
-	if err := packagePayloads(ctx, cfg, packer, stub, fat, paths); err != nil {
+	if err := packagePayloads(ctx, baseCfg, packer, stub, fat, paths); err != nil {
 		return err
 	}
 
@@ -181,6 +184,11 @@ func addRevisionArtifacts(ctx context.Context, cfg ExperimentConfig, opts RunOpt
 		artifact, err := identify(path, id, baseSHA)
 		if err != nil {
 			return err
+		}
+		if id == "base-fat" {
+			artifact.Settings["format"] = strconv.Itoa(baseCfg.Format)
+			artifact.Settings["codec"] = baseCfg.Codec
+			artifact.Settings["profile"] = baseCfg.Profile
 		}
 		built.Dirty = built.Dirty || artifact.Settings["vcs.modified"] == "true"
 		built.Artifacts = append(built.Artifacts, artifact)

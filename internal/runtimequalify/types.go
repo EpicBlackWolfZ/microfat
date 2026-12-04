@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/nodewright/microfat"
+	"github.com/nodewright/microfat/internal/format"
 	"github.com/nodewright/microfat/internal/releasecheck"
 	"github.com/nodewright/microfat/tests/e2e/testdata/mountfixture"
 )
@@ -78,10 +79,10 @@ func (c Configuration) Name() string {
 }
 func Configurations() []Configuration {
 	var result []Configuration
-	for _, format := range []int{2} {
+	for _, formatVersion := range []int{format.FormatVersion2, format.FormatVersion3} {
 		for _, profile := range []string{Full, Minimal} {
 			for _, codec := range []string{"none", "lz4", Zstd} {
-				c := Configuration{Format: format, Profile: profile, Codec: codec}
+				c := Configuration{Format: formatVersion, Profile: profile, Codec: codec}
 				result = append(result, c)
 				if codec == Zstd {
 					c.Dictionary = true

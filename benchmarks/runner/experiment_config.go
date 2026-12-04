@@ -35,6 +35,7 @@ const (
 	defaultQPS              = 1000
 	defaultResolution       = 0.00001
 	defaultFormat           = 2
+	formatV3                = 3
 )
 
 type ExperimentConfig struct {
@@ -57,6 +58,8 @@ type ExperimentConfig struct {
 	Resolution       float64        `json:"resolution_seconds"`
 	Format           int            `json:"format"`
 	Profile          string         `json:"profile"`
+	BaseFormat       int            `json:"base_format,omitempty"`
+	BaseProfile      string         `json:"base_profile,omitempty"`
 	Codec            string         `json:"codec"`
 	Dictionary       bool           `json:"dictionary"`
 	SpecializedLevel string         `json:"specialized_level"`
@@ -100,9 +103,15 @@ func (c ExperimentConfig) Validate() error {
 	if err := c.validateTiming(); err != nil {
 		return err
 	}
-	if c.Format != defaultFormat || c.Profile != "full" && c.Profile != minimalProfile ||
+	if !isSupportedFormat(c.Format) || !isSupportedProfile(c.Profile) ||
 		c.Codec != "zstd" && c.Codec != "lz4" && c.Codec != "none" || c.Dictionary && c.Codec != "zstd" {
 		return errors.New("unsupported format/profile/codec/dictionary combination")
+	}
+	if c.BaseFormat != 0 && !isSupportedFormat(c.BaseFormat) {
+		return errors.New("unsupported base format")
+	}
+	if c.BaseProfile != "" && !isSupportedProfile(c.BaseProfile) {
+		return errors.New("unsupported base profile")
 	}
 	if err := c.validateControls(); err != nil {
 		return err
@@ -184,6 +193,28 @@ func (c ExperimentConfig) scheduleSeed() uint64 {
 		return *c.ScheduleSeed
 	}
 	return c.Seed
+}
+
+func isSupportedFormat(version int) bool {
+	return version == defaultFormat || version == formatV3
+}
+
+func isSupportedProfile(profile string) bool {
+	return profile == "full" || profile == minimalProfile
+}
+
+func (c ExperimentConfig) effectiveBaseFormat() int {
+	if c.BaseFormat != 0 {
+		return c.BaseFormat
+	}
+	return c.Format
+}
+
+func (c ExperimentConfig) effectiveBaseProfile() string {
+	if c.BaseProfile != "" {
+		return c.BaseProfile
+	}
+	return c.Profile
 }
 
 func (c ExperimentConfig) validateTiming() error {

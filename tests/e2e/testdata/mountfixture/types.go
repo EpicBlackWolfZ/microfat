@@ -8,6 +8,7 @@ type Mount struct {
 	Source   string `json:"source"`
 	Target   string `json:"target"`
 	ReadOnly bool   `json:"read_only"`
+	NoExec   bool   `json:"noexec,omitempty"`
 }
 
 type Rename struct {

@@ -12,6 +12,7 @@ func TestDelegationTeardownPrecedesEvidenceAndCannotSkipFailures(t *testing.T) {
 	t.Parallel()
 	for _, test := range []struct{ file, job, cleanup, evidence, condition string }{
 		{"benchmarks.yml", "sustained", "Drain owned delegation", "Preserve sustained evidence", "always()"},
+		{"benchmarks.yml", "v050-paired", "Drain owned delegation", "Preserve v0.5.0 paired evidence", "always()"},
 		{"benchmark-kernel.yml", "kernel", "Drain native delegation", "Retain kernel evidence", "always() && matrix.mode != 'v1-tcg'"},
 	} {
 		t.Run(test.job, func(t *testing.T) {

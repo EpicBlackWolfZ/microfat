@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/nodewright/microfat/benchmarks/process"
+	"github.com/nodewright/microfat/internal/format"
 )
 
 const (
@@ -79,7 +80,7 @@ func Cases(options Options) ([]Case, error) {
 
 func compatibilityCases() []Case {
 	var cases []Case
-	for _, version := range []int{2} {
+	for _, version := range []int{format.FormatVersion2, format.FormatVersion3} {
 		for _, profile := range []string{"full", "minimal"} {
 			for _, codec := range []string{"none", "lz4", "zstd"} {
 				dictionaries := []bool{false}
