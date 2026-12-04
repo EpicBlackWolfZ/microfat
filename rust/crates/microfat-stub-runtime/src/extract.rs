@@ -28,8 +28,7 @@ use zrip_decode::push::{PushDecoder as ZstdPushDecoder, Status as ZstdStatus};
 
 use crate::cgroup_linux::CgroupLimits;
 use crate::io::{
-    last_errno, pread_exact, pread_up_to, read_range, write_all_fd, ByteCow, MappedFile,
-    MappedWritableFile,
+    pread_exact, pread_up_to, read_range, write_all_fd, ByteCow, MappedFile, MappedWritableFile,
 };
 use crate::sha256_hw::FastSha256;
 use crate::telemetry::fatal;
@@ -130,35 +129,37 @@ pub fn format_err_msg(err: FormatError) -> &'static str {
     }
 }
 
+pub(crate) fn hash_fd_stream_pread(
+    fd: libc::c_int,
+    expected_size: u64,
+) -> Result<[u8; 32], &'static str> {
+    let mut hasher = FastSha256::new();
+    let mut buf = vec![0u8; IO_BUF_SIZE];
+    let mut total = 0u64;
+    while total < expected_size {
+        let take = cmp::min(buf.len() as u64, expected_size - total) as usize;
+        let n = pread_up_to(fd, &mut buf[..take], total)
+            .map_err(|_| "read error hashing cached descriptor")?;
+        if n == 0 {
+            return Err("cached entry truncated");
+        }
+        hasher.update(&buf[..n]);
+        total = total.saturating_add(n as u64);
+    }
+    let mut extra = [0u8; 1];
+    let extra_n = pread_up_to(fd, &mut extra, expected_size)
+        .map_err(|_| "read error hashing cached descriptor")?;
+    if extra_n > 0 {
+        return Err("cached entry exceeds expected size");
+    }
+    Ok(hasher.finalize())
+}
+
 pub fn hash_fd_stream(fd: libc::c_int, expected_size: u64) -> Result<[u8; 32], &'static str> {
     if let Some(m) = MappedFile::try_map_fd(fd, expected_size) {
         return Ok(FastSha256::digest(m.as_slice()));
     }
-    let mut hasher = FastSha256::new();
-    let mut buf = vec![0u8; IO_BUF_SIZE];
-    let mut total = 0u64;
-    loop {
-        // SAFETY: `fd` is open and `buf` is valid writable memory.
-        let n = unsafe { libc::read(fd, buf.as_mut_ptr().cast(), buf.len()) };
-        if n < 0 {
-            if last_errno() == libc::EINTR {
-                continue;
-            }
-            return Err("read error hashing cached descriptor");
-        }
-        if n == 0 {
-            break;
-        }
-        total = total.saturating_add(n as u64);
-        if total > expected_size {
-            return Err("cached entry exceeds expected size");
-        }
-        hasher.update(&buf[..n as usize]);
-    }
-    if total != expected_size {
-        return Err("cached entry truncated");
-    }
-    Ok(hasher.finalize())
+    hash_fd_stream_pread(fd, expected_size)
 }
 
 pub fn try_load_verified_dict<'a>(
@@ -1216,6 +1217,88 @@ mod tests {
         assert!(
             check_extraction_budget(Some(limits), -1, None, &variant, None, false).is_ok(),
             "cache materialization keeps static effective ceiling"
+        );
+    }
+
+    #[test]
+    fn hash_fd_stream_pread_ignores_file_offset_and_checks_bounds() {
+        let payload = b"positional-pread-hash-payload-0123456789";
+        let expected_sha = FastSha256::digest(payload);
+
+        // SAFETY: static NUL-terminated string passed to `libc::memfd_create`.
+        let raw_fd =
+            unsafe { libc::memfd_create(c"microfat-hash-pread-test".as_ptr(), libc::MFD_CLOEXEC) };
+        assert!(raw_fd >= 0);
+        let fd = crate::io::OwnedFd::from_raw(raw_fd);
+        write_all_fd(fd.as_raw_fd(), payload).expect("write payload");
+        // Cursor is now at EOF (`payload.len()`); positional `pread_up_to` must hash from offset 0.
+        assert_eq!(
+            hash_fd_stream_pread(fd.as_raw_fd(), payload.len() as u64),
+            Ok(expected_sha)
+        );
+        assert_eq!(
+            hash_fd_stream_pread(fd.as_raw_fd(), (payload.len() as u64) + 1),
+            Err("cached entry truncated")
+        );
+        assert_eq!(
+            hash_fd_stream_pread(fd.as_raw_fd(), (payload.len() as u64) - 1),
+            Err("cached entry exceeds expected size")
+        );
+
+        // Empty fd (`expected_size == 0`) falls back from `try_map_fd` to `hash_fd_stream_pread`.
+        // SAFETY: static NUL-terminated string passed to `libc::memfd_create`.
+        let raw_empty =
+            unsafe { libc::memfd_create(c"microfat-hash-empty-test".as_ptr(), libc::MFD_CLOEXEC) };
+        assert!(raw_empty >= 0);
+        let empty_fd = crate::io::OwnedFd::from_raw(raw_empty);
+        assert_eq!(
+            hash_fd_stream(empty_fd.as_raw_fd(), 0),
+            Ok(FastSha256::digest(b""))
+        );
+        assert_eq!(
+            hash_fd_stream(fd.as_raw_fd(), 0),
+            Err("cached entry exceeds expected size")
+        );
+    }
+
+    #[test]
+    fn extract_variant_to_fd_with_mmap_disabled_writes_and_hashes_accurately() {
+        let payload = b"no-mmap-dst-extraction-payload".repeat(16);
+        let expected_sha = FastSha256::digest(&payload);
+
+        // SAFETY: static NUL-terminated strings passed to `libc::memfd_create`.
+        let raw_src =
+            unsafe { libc::memfd_create(c"microfat-src-nommap".as_ptr(), libc::MFD_CLOEXEC) };
+        let raw_dst =
+            unsafe { libc::memfd_create(c"microfat-dst-nommap".as_ptr(), libc::MFD_CLOEXEC) };
+        assert!(raw_src >= 0 && raw_dst >= 0);
+        let src_fd = crate::io::OwnedFd::from_raw(raw_src);
+        let dst_fd = crate::io::OwnedFd::from_raw(raw_dst);
+        write_all_fd(src_fd.as_raw_fd(), &payload).expect("write src");
+
+        let variant = SelectedVariant {
+            level: b"v1",
+            offset: 0,
+            compressed_size: payload.len() as u64,
+            uncompressed_size: payload.len() as u64,
+            sha256: expected_sha,
+            compression: Compression::None,
+            rank: 1,
+        };
+        extract_variant_to_fd_with_mmap(
+            src_fd.as_raw_fd(),
+            None,
+            &variant,
+            None,
+            MAX_ZSTD_WINDOW,
+            dst_fd.as_raw_fd(),
+            false,
+        )
+        .expect("extract without mmap dst");
+
+        assert_eq!(
+            hash_fd_stream_pread(dst_fd.as_raw_fd(), payload.len() as u64),
+            Ok(expected_sha)
         );
     }
 }

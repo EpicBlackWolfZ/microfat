@@ -14,7 +14,7 @@ use microfat_stub_runtime::alloc_libc::LibcAllocator;
 #[cfg(not(test))]
 use microfat_stub_runtime::launcher::{run_launcher, StubProfile};
 #[cfg(not(test))]
-use microfat_stub_runtime::telemetry::fatal;
+use microfat_stub_runtime::telemetry::fatal_panic;
 
 include!(concat!(env!("OUT_DIR"), "/provenance_note.rs"));
 
@@ -25,7 +25,7 @@ static ALLOC: LibcAllocator = LibcAllocator;
 #[cfg(not(test))]
 #[panic_handler]
 fn panic_handler(_info: &core::panic::PanicInfo<'_>) -> ! {
-    fatal("internal panic")
+    fatal_panic()
 }
 
 /// Program entrypoint invoked by C runtime startup (`crt1.o`).

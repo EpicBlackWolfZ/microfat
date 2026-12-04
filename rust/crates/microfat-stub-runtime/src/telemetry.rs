@@ -2,6 +2,7 @@
 
 use alloc::vec::Vec;
 use core::cmp;
+use core::sync::atomic::{AtomicBool, Ordering};
 
 use microfat_stub_core::microarch::{highest_arm64_level_str, HostCaps};
 use microfat_stub_core::policy::{
@@ -191,6 +192,7 @@ pub fn emit_stage_error(diag: DiagMode, stage: &str, prefix: &str, detail: &str,
 }
 
 pub fn fatal_stage(stage: &str, prefix: &str, detail: &str, errno: i32) -> ! {
+    enter_fatal_guard();
     let combined = format_stage_msg(prefix, detail, errno);
     if resolve_diag_mode() == DiagMode::Json {
         if stage != "launcher_main" {
@@ -206,6 +208,7 @@ pub fn fatal_stage(stage: &str, prefix: &str, detail: &str, errno: i32) -> ! {
 }
 
 pub fn fatal_after_stage(prefix: &str, detail: &str, errno: i32) -> ! {
+    enter_fatal_guard();
     let combined = format_stage_msg(prefix, detail, errno);
     if resolve_diag_mode() == DiagMode::Json {
         emit_json_error_stage_errno("launcher_main", &combined, errno);
@@ -221,7 +224,45 @@ pub fn fatal_stage_errno(stage: &str, prefix: &str, errno: i32) -> ! {
     fatal_stage(stage, prefix, "", errno)
 }
 
+static FATAL_IN_PROGRESS: AtomicBool = AtomicBool::new(false);
+
+fn enter_fatal_guard() {
+    if FATAL_IN_PROGRESS.swap(true, Ordering::AcqRel) {
+        write_stderr(b"[microfat] error: fatal allocation failure\n");
+        // SAFETY: terminates process immediately on re-entrant fatal/OOM path.
+        unsafe { libc::_exit(1) }
+    }
+}
+
+pub fn format_panic_json_line(ts_ns: u64, buf: &mut [u8; 256]) -> &[u8] {
+    const PREFIX: &[u8] = b"[microfat] {\"event\":\"dispatch_error\",\"timestamp_unix_nano\":";
+    const SUFFIX: &[u8] = b",\"stage\":\"launcher_main\",\"error\":\"internal panic\"}\n";
+    let mut num_buf = [0u8; 24];
+    let ts_dec = format_u64_decimal(ts_ns, &mut num_buf);
+    let mut pos = 0usize;
+    buf[pos..pos + PREFIX.len()].copy_from_slice(PREFIX);
+    pos += PREFIX.len();
+    buf[pos..pos + ts_dec.len()].copy_from_slice(ts_dec);
+    pos += ts_dec.len();
+    buf[pos..pos + SUFFIX.len()].copy_from_slice(SUFFIX);
+    pos += SUFFIX.len();
+    &buf[..pos]
+}
+
+pub fn fatal_panic() -> ! {
+    FATAL_IN_PROGRESS.store(true, Ordering::Release);
+    if resolve_diag_mode() == DiagMode::Json {
+        let mut buf = [0u8; 256];
+        let line = format_panic_json_line(realtime_ns() as u64, &mut buf);
+        write_stderr(line);
+    }
+    write_stderr(b"[microfat] error: internal panic\n");
+    // SAFETY: terminates process immediately with exit status 1.
+    unsafe { libc::_exit(1) }
+}
+
 pub fn fatal(msg: &str) -> ! {
+    enter_fatal_guard();
     if resolve_diag_mode() == DiagMode::Json {
         emit_json_error(msg.as_bytes());
     }
@@ -233,6 +274,7 @@ pub fn fatal(msg: &str) -> ! {
 }
 
 pub fn fatal_pair(prefix: &str, detail: &str) -> ! {
+    enter_fatal_guard();
     if resolve_diag_mode() == DiagMode::Json {
         let mut combined = Vec::with_capacity(prefix.len() + 2 + detail.len());
         combined.extend_from_slice(prefix.as_bytes());
@@ -427,6 +469,79 @@ mod tests {
         assert_eq!(
             format_stage_msg("cache init failed", "noexec mount", 0),
             b"cache init failed: noexec mount"
+        );
+    }
+
+    #[test]
+    fn format_panic_json_line_matches_schema_within_stack_buffer() {
+        let mut buf = [0u8; 256];
+        assert_eq!(
+            format_panic_json_line(1_700_000_000_000_000_000, &mut buf),
+            br#"[microfat] {"event":"dispatch_error","timestamp_unix_nano":1700000000000000000,"stage":"launcher_main","error":"internal panic"}"#
+                .as_slice()
+                .iter()
+                .copied()
+                .chain(core::iter::once(b'\n'))
+                .collect::<Vec<u8>>()
+                .as_slice()
+        );
+        assert_eq!(
+            format_panic_json_line(u64::MAX, &mut buf),
+            br#"[microfat] {"event":"dispatch_error","timestamp_unix_nano":18446744073709551615,"stage":"launcher_main","error":"internal panic"}"#
+                .as_slice()
+                .iter()
+                .copied()
+                .chain(core::iter::once(b'\n'))
+                .collect::<Vec<u8>>()
+                .as_slice()
+        );
+    }
+
+    #[test]
+    fn fatal_panic_and_reentrancy_guard_exit_cleanly_in_subprocess() {
+        match std::env::var("MICROFAT_TEST_FATAL_CHILD").as_deref() {
+            Ok("panic") => fatal_panic(),
+            Ok("reentrant") => {
+                FATAL_IN_PROGRESS.store(true, Ordering::Release);
+                fatal("oom");
+            }
+            _ => {}
+        }
+
+        let exe = std::env::current_exe().expect("current_exe");
+
+        let panic_out = std::process::Command::new(&exe)
+            .arg("--exact")
+            .arg("telemetry::tests::fatal_panic_and_reentrancy_guard_exit_cleanly_in_subprocess")
+            .env("MICROFAT_LOG", "json")
+            .env("MICROFAT_TEST_FATAL_CHILD", "panic")
+            .output()
+            .expect("spawn panic child");
+        assert_eq!(panic_out.status.code(), Some(1));
+        let panic_stderr = String::from_utf8_lossy(&panic_out.stderr);
+        assert!(
+            panic_stderr.contains(r#""event":"dispatch_error""#)
+                && panic_stderr.contains(r#""stage":"launcher_main""#)
+                && panic_stderr.contains(r#""error":"internal panic""#),
+            "unexpected panic JSON stderr: {panic_stderr}"
+        );
+        assert!(
+            panic_stderr.contains("[microfat] error: internal panic\n"),
+            "missing text error line in panic stderr: {panic_stderr}"
+        );
+
+        let reentrant_out = std::process::Command::new(&exe)
+            .arg("--exact")
+            .arg("telemetry::tests::fatal_panic_and_reentrancy_guard_exit_cleanly_in_subprocess")
+            .env("MICROFAT_LOG", "json")
+            .env("MICROFAT_TEST_FATAL_CHILD", "reentrant")
+            .output()
+            .expect("spawn reentrant child");
+        assert_eq!(reentrant_out.status.code(), Some(1));
+        let reentrant_stderr = String::from_utf8_lossy(&reentrant_out.stderr);
+        assert_eq!(
+            reentrant_stderr,
+            "[microfat] error: fatal allocation failure\n"
         );
     }
 }

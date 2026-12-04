@@ -10,9 +10,12 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
+	"github.com/nodewright/microfat/internal/releaseaudit"
+	"github.com/nodewright/microfat/internal/releasecheck"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -242,4 +245,99 @@ func TestClientEnforcesTLS13(t *testing.T) {
 	require.True(t, ok)
 	require.NotNil(t, tr.TLSClientConfig)
 	assert.Equal(t, uint16(tls.VersionTLS13), tr.TLSClientConfig.MinVersion)
+}
+
+func populatedReleaseForVersion(t *testing.T, version string) release {
+	t.Helper()
+	r := metadata(t, "v"+version)
+	contract, err := releasecheck.NewReleaseContract(version)
+	require.NoError(t, err)
+	names := []string{"checksums.txt", "checksums.txt.sig"}
+	for name := range contract.ExpectedPayloadNames {
+		names = append(names, name)
+	}
+	slices.Sort(names)
+	for _, name := range names {
+		r.Assets = append(r.Assets, struct {
+			Name string `json:"name"`
+			Size int64  `json:"size"`
+		}{name, 1})
+	}
+	return r
+}
+
+func TestPrepareAndCheckLegacyAndCurrentRepos(t *testing.T) {
+	t.Parallel()
+	const commitHexLen = 40
+	const digestHexLen = 64
+	assert.Equal(t, apiBase, apiBaseForRepo(Repository))
+	assert.Equal(t, assetBase, assetBaseForRepo(Repository))
+
+	for _, tc := range []struct {
+		version string
+		repo    string
+	}{
+		{version: "0.4.1", repo: releaseaudit.LegacyRepository},
+		{version: "0.5.0", repo: releaseaudit.Repository},
+	} {
+		t.Run("v"+tc.version, func(t *testing.T) {
+			t.Parallel()
+			tag := "v" + tc.version
+			r := populatedReleaseForVersion(t, tc.version)
+			var requestedURLs []string
+			c := client{http: &http.Client{Transport: transport(func(req *http.Request) (*http.Response, error) {
+				requestedURLs = append(requestedURLs, req.URL.String())
+				var data []byte
+				switch {
+				case req.URL.String() == "https://api.github.com/repos/"+tc.repo+"/releases/tags/"+tag:
+					data, _ = json.Marshal(r)
+				case req.URL.String() == "https://api.github.com/repos/"+tc.repo+"/commits/"+tag:
+					data = []byte(`{"sha":"` + strings.Repeat("a", commitHexLen) + `"}`)
+				case strings.HasPrefix(req.URL.String(), "https://github.com/"+tc.repo+"/releases/download/"+tag+"/"):
+					data = []byte("fixture bytes")
+				default:
+					return &http.Response{
+						StatusCode: http.StatusNotFound,
+						Body:       io.NopCloser(strings.NewReader("wrong repository")),
+						Header:     make(http.Header),
+					}, nil
+				}
+				return &http.Response{
+					StatusCode: http.StatusOK,
+					Body:       io.NopCloser(bytes.NewReader(data)),
+					Header:     make(http.Header),
+				}, nil
+			})}}
+			auth := func(_ context.Context, _ string, version, _ string) (map[string]string, error) {
+				return map[string]string{
+					archiveName(version, "amd64"): strings.Repeat("a", digestHexLen),
+					archiveName(version, "arm64"): strings.Repeat("b", digestHexLen),
+				}, nil
+			}
+			validate := func(string, string) (map[string]map[string]string, error) {
+				return map[string]map[string]string{}, nil
+			}
+
+			output := filepath.Join(t.TempDir(), "candidate")
+			_, err := c.prepare(context.Background(), tag, output, auth, validate)
+			require.NoError(t, err)
+			assert.Contains(t, requestedURLs, "https://api.github.com/repos/"+tc.repo+"/releases/tags/"+tag)
+			assert.Contains(t, requestedURLs, "https://api.github.com/repos/"+tc.repo+"/commits/"+tag)
+			assert.Contains(t, requestedURLs, "https://github.com/"+tc.repo+"/releases/download/"+tag+"/checksums.txt")
+
+			caskData, err := os.ReadFile(filepath.Join(output, "microfat.rb"))
+			require.NoError(t, err)
+			assert.Contains(t, string(caskData), `homepage "https://github.com/`+tc.repo+`"`)
+			assert.Contains(t, string(caskData), `url "https://github.com/`+tc.repo+`/releases/download/`)
+
+			if tc.version == "0.4.1" {
+				caskFile := filepath.Join(t.TempDir(), "microfat.rb")
+				require.NoError(t, os.WriteFile(caskFile, caskData, fileMode))
+				err = check(context.Background(), caskFile, func(ctx context.Context, checkTag, checkOut string) (Evidence, error) {
+					return c.prepare(ctx, checkTag, checkOut, auth, validate)
+				})
+				require.NoError(t, err)
+			}
+		})
+	}
 }

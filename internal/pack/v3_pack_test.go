@@ -14,6 +14,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strconv"
+	"sync/atomic"
 	"testing"
 
 	"github.com/nodewright/microfat/internal/cache"
@@ -804,4 +805,207 @@ func (w *limitErrWriter) Write(p []byte) (int, error) {
 	}
 	w.written += len(p)
 	return len(p), nil
+}
+
+type v3CountingCodec struct {
+	name          string
+	compressCalls atomic.Int32
+}
+
+func (c *v3CountingCodec) Name() string { return c.name }
+
+func (c *v3CountingCodec) Compress(w io.Writer, src []byte, _ string) error {
+	c.compressCalls.Add(1)
+	_, err := w.Write(src)
+	return err
+}
+
+func (c *v3CountingCodec) Decompress(w io.Writer, r io.Reader, uncompressedSize int64) error {
+	return codec.NewNoneCodec().Decompress(w, r, uncompressedSize)
+}
+
+func TestCompressV3BlocksStopsMidStreamOnSpoolBudget(t *testing.T) {
+	t.Parallel()
+
+	const (
+		blockCount       = 4
+		blockPayloadSize = 1024
+		tightBudget      = 500
+		packTightBudget  = 100
+		symbolLines      = 3000
+	)
+
+	t.Run("selectV3ProfitableBlocks_aborts_mid_stream", func(t *testing.T) {
+		t.Parallel()
+		cc := &v3CountingCodec{name: codec.AlgorithmLZ4}
+		blocks := make([]*v3PendingBlock, blockCount)
+		for i := range blocks {
+			blocks[i] = &v3PendingBlock{
+				codecByte: format.V3CodecLZ4,
+				codecImpl: cc,
+				raw:       bytes.Repeat([]byte{byte('a' + i)}, blockPayloadSize),
+			}
+		}
+		opts := DefaultOptions()
+		opts.VariantWorkerLimit = 1
+		opts.MaxSpoolBytes = tightBudget
+
+		_, _, err := selectV3ProfitableBlocks(&v3BuildState{blocks: blocks}, nil, 0, &opts, nil)
+		require.ErrorIs(t, err, ErrSpoolBudgetExceeded)
+		assert.Equal(t, int32(1), cc.compressCalls.Load(), "subsequent blocks must not be compressed after budget exceeded")
+	})
+
+	t.Run("compressV3BlocksWithBudget_zstd_fast_path_stops_mid_stream", func(t *testing.T) {
+		t.Parallel()
+		zc := codec.NewZstdCodec()
+		blocks := make([]*v3PendingBlock, blockCount)
+		var sample bytes.Buffer
+		for i := range symbolLines {
+			_, err := sample.WriteString("microfat_zstd_fastpath_budget_" + strconv.Itoa(i) + "\n")
+			require.NoError(t, err)
+		}
+		for i := range blocks {
+			blocks[i] = &v3PendingBlock{
+				codecByte: format.V3CodecZstd,
+				codecImpl: zc,
+				compLevel: "default",
+				raw:       bytes.Clone(sample.Bytes()),
+			}
+		}
+
+		// Measure single compressed block size so budget allows 1 block and fails on block 2.
+		singleOut, oneSize, _, err := compressV3BlocksWithBudget(blocks[:1], nil, 1, nil)
+		require.NoError(t, err)
+		require.Len(t, singleOut, 1)
+		require.Positive(t, oneSize)
+
+		tracker := newSpoolBudgetTracker(oneSize)
+		_, _, _, err = compressV3BlocksWithBudget(blocks, nil, 1, tracker)
+		require.ErrorIs(t, err, ErrSpoolBudgetExceeded)
+		assert.Equal(t, oneSize*2, tracker.used.Load(), "must stop after 2nd block exceeds budget, leaving blocks 3..4 uncompressed")
+
+		// Pre-exceeded tracker fails immediately before claiming work.
+		_, _, _, err = compressV3BlocksWithBudget(blocks, nil, 1, tracker)
+		require.ErrorIs(t, err, ErrSpoolBudgetExceeded)
+	})
+
+	t.Run("pack_v3_tight_spool_budget_fails_early", func(t *testing.T) {
+		t.Parallel()
+		stubPath, variants := netPositiveVariantSet(t)
+		var extra bytes.Buffer
+		for i := range symbolLines {
+			_, err := extra.WriteString("microfat_v3_spool_budget_symbol_entry_" + strconv.Itoa(i) + "\n")
+			require.NoError(t, err)
+		}
+		for _, vp := range variants {
+			raw, err := os.ReadFile(vp)
+			require.NoError(t, err)
+			require.NoError(t, os.WriteFile(vp, append(raw, extra.Bytes()...), defaultFileMode))
+		}
+
+		opts := DefaultOptions()
+		opts.StubPath = stubPath
+		opts.OutputPath = filepath.Join(t.TempDir(), "spool-exceeded.fat")
+		opts.Variants = variants
+		opts.FormatVersion = format.FormatVersion3
+		opts.V3AvgChunkSize = v3MinChunkFloor
+		opts.VariantWorkerLimit = 1
+		opts.MaxSpoolBytes = packTightBudget
+
+		_, err := Pack(opts)
+		require.ErrorIs(t, err, ErrSpoolBudgetExceeded)
+	})
+}
+
+func TestPackV3SkipsDeadDictForNonZstdAndSingleVariantSizeProfile(t *testing.T) {
+	t.Parallel()
+
+	const (
+		dictTargetBytes = 16 * 1024
+		symbolLines     = 3000
+	)
+
+	t.Run("non_zstd_enable_dict_skips_dead_dictionary", func(t *testing.T) {
+		t.Parallel()
+		for _, alg := range []string{codec.AlgorithmLZ4, codec.AlgorithmNone} {
+			t.Run(alg, func(t *testing.T) {
+				t.Parallel()
+				stubPath, variants := netPositiveVariantSet(t)
+				opts := DefaultOptions()
+				opts.StubPath = stubPath
+				opts.OutputPath = filepath.Join(t.TempDir(), "non-zstd-"+alg+".fat")
+				opts.Variants = variants
+				opts.FormatVersion = format.FormatVersion3
+				opts.Compression = alg
+				opts.EnableDict = true
+				opts.DictSize = dictTargetBytes
+
+				idx, err := Pack(opts)
+				require.NoError(t, err)
+				assert.Zero(t, idx.DictionarySize)
+				require.NotNil(t, idx.V3)
+				assert.False(t, idx.V3.HasDict)
+
+				data, err := os.ReadFile(opts.OutputPath)
+				require.NoError(t, err)
+				_, results, err := VerifyBinary(bytes.NewReader(data), int64(len(data)))
+				require.NoError(t, err)
+				require.Len(t, results, len(variants))
+				for _, r := range results {
+					assert.True(t, r.Valid)
+					assert.NoError(t, r.Error)
+				}
+			})
+		}
+	})
+
+	t.Run("single_variant_size_profile_skips_dict", func(t *testing.T) {
+		t.Parallel()
+		stubPath, variants := netPositiveVariantSet(t)
+		v1Path := variants["v1"]
+		var extra bytes.Buffer
+		for i := range symbolLines {
+			_, err := extra.WriteString("microfat_v3_single_variant_symbol_" + strconv.Itoa(i) + "\n")
+			require.NoError(t, err)
+		}
+		raw, err := os.ReadFile(v1Path)
+		require.NoError(t, err)
+		require.NoError(t, os.WriteFile(v1Path, append(raw, extra.Bytes()...), defaultFileMode))
+
+		opts := DefaultOptions()
+		opts.StubPath = stubPath
+		opts.OutputPath = filepath.Join(t.TempDir(), "single-size.fat")
+		opts.Variants = map[string]string{"v1": v1Path}
+		opts.FormatVersion = format.FormatVersion3
+		opts.Profile = codec.ProfileSize
+		opts.V3AvgChunkSize = v3MinChunkFloor
+		opts.EnableDict = false
+		opts.DictSize = dictTargetBytes
+
+		idx, err := Pack(opts)
+		require.NoError(t, err)
+		assert.Zero(t, idx.DictionarySize)
+		require.NotNil(t, idx.V3)
+		assert.False(t, idx.V3.HasDict)
+		assert.GreaterOrEqual(t, len(idx.V3.Blocks), v3MinDictBlocks)
+
+		// Even with compressible blocks that would train a dict, single-variant size profile must skip training.
+		zc := codec.NewZstdCodec()
+		zBlocks := []*v3PendingBlock{
+			{codecByte: format.V3CodecZstd, codecImpl: zc, raw: append([]byte("blk0:"), extra.Bytes()...)},
+			{codecByte: format.V3CodecZstd, codecImpl: zc, raw: append([]byte("blk1:"), extra.Bytes()...)},
+		}
+		dict, err := trainV3SharedDictionary(zBlocks, []string{"v1"}, &Options{Profile: codec.ProfileSize})
+		require.NoError(t, err)
+		assert.Nil(t, dict)
+
+		// Defense-in-depth: selectV3ProfitableBlocks strips candidateDict when no blocks use Zstd.
+		cc := &v3CountingCodec{name: codec.AlgorithmLZ4}
+		chosenDict, _, err := selectV3ProfitableBlocks(&v3BuildState{
+			blocks: []*v3PendingBlock{{codecByte: format.V3CodecLZ4, codecImpl: cc, raw: []byte("lz4-only")}},
+		}, []byte("stale-dict"), 0, &Options{DictProfitable: true}, nil)
+		require.NoError(t, err)
+		assert.Nil(t, chosenDict)
+		assert.Equal(t, int32(1), cc.compressCalls.Load())
+	})
 }
