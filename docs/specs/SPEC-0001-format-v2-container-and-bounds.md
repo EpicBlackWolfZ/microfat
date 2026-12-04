@@ -14,7 +14,7 @@ The key words "MUST", "MUST NOT", "REQUIRED", "SHALL", "SHALL NOT", "SHOULD", "S
 This specification defines the physical byte layout, EOF trailer structure, Format v2 binary index table encoding, bounds invariants, and integrity validation rules for `microfat` fat executables produced by [`internal/pack`](../../internal/pack/pack.go) and parsed by [`internal/format`](../../internal/format/format.go) and [`rust/crates/microfat-stub-core/src/format.rs`](../../rust/crates/microfat-stub-core/src/format.rs).
 
 - **EOF Trailer**: Fixed 56-byte footer located at `[fileSize - 56, fileSize)` containing `indexOffset` (`uint64` LE), `indexSize` (`uint64` LE), `indexSHA256` (`[32]byte`), and `Magic` (`"\x00\xFA\x7FMICRO"`).
-- **Binary Index Table**: Format v2 compact binary payload (`IndexMagic = "MFAT"`) located immediately before the trailer (`indexOffset + indexSize == fileSize - 56`).
+- **Binary Index Table**: Format v2 compact binary payload (`IndexMagicV2 = "\x00\xFAM2"`) located immediately before the trailer (`indexOffset + indexSize == fileSize - 56`).
 - **Format v1 (Removed)**: Legacy JSON index format (`{` prefix); permanently rejected per [`ADR-0002`](../adr/ADR-0002-format-v2-compact-binary-index-and-v1-removal.md).
 
 ## Normative Requirements

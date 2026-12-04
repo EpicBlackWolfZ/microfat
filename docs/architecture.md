@@ -24,7 +24,7 @@ A Microfat fat executable is a composite single-file binary composed of sequenti
 |   - Variant 3 (e.g., GOAMD64=v3 / GOARM64=v9.0)                   |
 |   - Variant 4 (e.g., GOAMD64=v4 / GOARM64=v9.2)                   |
 +-------------------------------------------------------------------+
-| Region 4: Metadata Index Table (Format v2 Binary)                 |
+| Region 4: Metadata Index Table (Format v2 or Format v3 Binary)      |
 +-------------------------------------------------------------------+
 | Region 5: Fixed 56-Byte Trailer & Payload Integrity (at EOF)      |
 |   - 8 Bytes uint64 LE : Index Offset                              |
@@ -64,7 +64,7 @@ for trusted actors, parser/resource bounds and the regression tests behind each 
 
 ## 3. Format v2: Reflection-Free Compact Binary Index Table
 
-**Format v2** (`IndexMagicV2 = "\x00\xFAM2"`) is the exclusive metadata index format in Microfat (`v0.4.0` and later). It uses a compact reflection-free binary table rather than the removed legacy Format v1 JSON schema. Measure index parsing separately from process cold-start latency; parser microbenchmarks do not establish end-to-end launch cost.
+**Format v2** (`IndexMagicV2 = "\x00\xFAM2"`) is the default metadata index format in Microfat (exclusive in `v0.4.x`; default alongside opt-in Format v3 in `v0.5.0`). It uses a compact reflection-free binary table rather than the removed legacy Format v1 JSON schema. Measure index parsing separately from process cold-start latency; parser microbenchmarks do not establish end-to-end launch cost.
 
 ### Binary Header Layout
 
@@ -140,7 +140,7 @@ that cannot execute uses this pipeline. It preserves process identity and signal
 ```mermaid
 sequenceDiagram
     participant OS as Linux Kernel
-    participant Stub as microfat-stub (PID 100)
+    participant Stub as Rust Launcher Stub (PID 100)
     participant RAM as Anonymous RAM (memfd)
     participant App as Selected Variant (PID 100)
 
@@ -148,12 +148,11 @@ sequenceDiagram
     Stub->>Stub: Read Trailer & Zero-Alloc Decode Index Table (< 800ns)
     Stub->>Stub: Detect Host CPUID / AT_HWCAP (< 100ns)
     Stub->>Stub: Probe Cgroups (Auto GOMEMLIMIT, GOMAXPROCS)
-    Stub->>OS: memfd_create("microfat_payload", MFD_EXEC | MFD_CLOEXEC | MFD_ALLOW_SEALING)
-    OS-->>Stub: fd=3
+    OS-->>Stub: memfd_create("microfat_payload", MFD_EXEC | MFD_CLOEXEC | MFD_ALLOW_SEALING) -> fd=3
     Stub->>RAM: Stream and verify selected payload into fd=3
     Stub->>OS: fcntl(fd=3, F_ADD_SEALS, F_SEAL_WRITE | F_SEAL_SHRINK | F_SEAL_GROW | F_SEAL_SEAL)
     OS-->>Stub: 0 (sealed read-only and immutable)
-    Stub->>OS: syscall.Exec("/proc/self/fd/3", args, env)
+    Stub->>OS: execve("/proc/self/fd/3", argv, envp)
     Note over OS,App: Kernel replaces process image in-place (same PID 100)
     OS->>App: Native execution of selected machine code
 ```
@@ -313,11 +312,11 @@ is separate from native hardware evidence.
 ### Dual-Tier CPU Feature Probing Architecture
 
 1. **AMD64 Microarchitecture (Exclusive CPUID Authority)**:
-   - Queries hardware instruction flags directly via unprivileged native CPUID instructions (`golang.org/x/sys/cpu` and native assembly CPUID leaf probing in `cpuid_amd64.s` for `MOVBE`, `F16C`, and `LZCNT`/`ABM`).
+   - Queries hardware instruction flags directly via unprivileged native CPUID instructions: in Go `internal/microarch` (`golang.org/x/sys/cpu` and native assembly CPUID leaf probing in `cpuid_amd64.s` for `MOVBE`, `F16C`, and `LZCNT`/`ABM`), and at runtime in the Rust launcher stub (`rust/crates/microfat-stub-runtime/src/cpuid.rs` via `CPUID`/`XGETBV`).
    - CPUID acts as the **sole authoritative source of truth**, eliminating false-positive feature flag promotions and runtime `SIGILL` hazards across virtualized or asymmetric multi-core systems. `/proc/cpuinfo` is restricted strictly to non-authoritative model metadata (e.g., detecting Intel Xeon AVX-512 frequency downclocking risks).
 
 2. **ARM64 Microarchitecture (Auxiliary Vectors & Fallback)**:
-   - **Primary Layer**: Directly inspects Linux Auxiliary Vectors (`AT_HWCAP` & `AT_HWCAP2` via `golang.org/x/sys/cpu`) or Darwin `sysctl`.
+   - **Primary Layer**: Directly inspects Linux Auxiliary Vectors (`AT_HWCAP` & `AT_HWCAP2` via `golang.org/x/sys/cpu` in Go `internal/microarch`, and `libc::getauxval` with `/proc/self/auxv` fallback in `rust/crates/microfat-stub-runtime/src/cpuid.rs`) or Darwin `sysctl`.
    - **Supplemental Linux Layer**: Reads `/proc/self/auxv` for BF16, WFxT, SME, SME2, MOPS, HBC and GCS. Unavailable or missing entries leave these supplemental flags false. The baseline `golang.org/x/sys/cpu` collector has its own register or `/proc/cpuinfo` fallback; microfat adds no such fallback for supplemental flags and never promotes from a CPU model or target level.
 
 ---
@@ -326,8 +325,8 @@ is separate from native hardware evidence.
 
 | Profile | Build Directive | Stub Binary Size | Supported Capabilities | Recommended Use Case |
 | :--- | :--- | :--- | :--- | :--- |
-| **Minimal Stub (Default)** | `task build` (`rust/crates/microfat-stub-minimal`) | `~150 KB` | Fast binary table decoding (Format v2 + v3), cache-first auto/sealed memfd dispatch, cgroup auto-tuning. Meta-commands rejected fail-closed. | Default profile (`--stub-profile=minimal`): production containers, microVMs, CLIs, general cloud services. |
-| **Standard Full Stub** | `task build` (`rust/crates/microfat-stub-full`) | `~250 KB` | Same verified runtime dispatch plus full interactive meta-commands (`--microfat:info`, `--microfat:prewarm`, `--microfat:trim`, `--microfat:optimize`, `--microfat:specialize`). | Opt-in (`--stub-profile=full`) standalone troubleshooting and on-host inspection/specialization. |
+| **Minimal Stub (Default)** | `task build` (`rust/crates/microfat-stub-minimal`) | `~215–223 KiB` (`228,000 B` `amd64`; `220,368 B` `arm64`) | Fast binary table decoding (Format v2 + v3), cache-first auto/sealed memfd dispatch, cgroup auto-tuning. Meta-commands rejected fail-closed. | Default profile (`--stub-profile=minimal`): production containers, microVMs, CLIs, general cloud services. |
+| **Standard Full Stub** | `task build` (`rust/crates/microfat-stub-full`) | `~284–300 KiB` (`307,520 B` `amd64`; `290,472 B` `arm64`) | Same verified runtime dispatch plus full interactive meta-commands (`--microfat:info`, `--microfat:prewarm`, `--microfat:trim`, `--microfat:optimize`, `--microfat:specialize`). | Opt-in (`--stub-profile=full`) standalone troubleshooting and on-host inspection/specialization. |
 
 ---
 

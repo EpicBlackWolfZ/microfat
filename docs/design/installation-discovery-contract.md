@@ -84,7 +84,7 @@ The CLI resolves stubs in this order:
 
 1. Explicit CLI `--stub` (relative to the working directory).
 2. Manifest `stub` (relative to the manifest directory).
-3. Physical sibling companion selected by CLI `--stub-profile`, manifest `stub_profile`, or `full`.
+3. Physical sibling companion selected by CLI `--stub-profile`, manifest `stub_profile`, or `minimal`.
 4. For unmanaged installations, executable companions in absolute `PATH` entries.
 
 An explicit stub is caller-supplied input. It takes precedence, must be regular/readable, and
