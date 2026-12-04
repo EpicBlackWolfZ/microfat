@@ -2,6 +2,7 @@ package sitecheck
 
 import (
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -370,10 +371,56 @@ func TestCheckSymlinksAndRootErrors(t *testing.T) {
 			t.Skip("root bypasses file permissions")
 		}
 		dir := t.TempDir()
-		p := filepath.Join(dir, "index.html")
+		p := filepath.Join(dir, testIndexHTML)
 		require.NoError(t, os.WriteFile(p, []byte("<html></html>"), 0o000))
 		_, err := Check(Options{Dir: dir, RequiredPaths: []string{}})
 		require.Error(t, err)
+	})
+
+	t.Run("unreadable_subdir_returns_walk_error", func(t *testing.T) {
+		t.Parallel()
+		if os.Geteuid() == 0 {
+			t.Skip("root bypasses directory permissions")
+		}
+		dir := t.TempDir()
+		sub := filepath.Join(dir, "locked")
+		require.NoError(t, os.MkdirAll(sub, 0o755))
+		require.NoError(t, os.WriteFile(filepath.Join(sub, "page.html"), []byte("<html></html>"), 0o644))
+		require.NoError(t, os.Chmod(sub, 0o000))
+		t.Cleanup(func() { _ = os.Chmod(sub, 0o755) })
+
+		_, err := Check(Options{Dir: dir, RequiredPaths: []string{}})
+		require.Error(t, err)
+		require.Error(t, verifyNoSymlinks(dir, "locked/page.html"))
+	})
+
+	t.Run("non_regular_target_file_rejected", func(t *testing.T) {
+		t.Parallel()
+		if _, err := exec.LookPath("mkfifo"); err != nil {
+			t.Skip("mkfifo not available")
+		}
+		dir := t.TempDir()
+		writeSiteFiles(t, dir, map[string]string{
+			testIndexHTML: `<html><body><a href="/microfat/fifo.txt">FIFO</a></body></html>`,
+		})
+		fifoPath := filepath.Join(dir, "fifo.txt")
+		require.NoError(t, exec.CommandContext(t.Context(), "mkfifo", fifoPath).Run())
+
+		report, err := Check(Options{
+			Dir:           dir,
+			BasePath:      DefaultBasePath,
+			RequiredPaths: []string{},
+		})
+		require.NoError(t, err)
+		assert.False(t, report.OK())
+		var sawNonRegular bool
+		for _, f := range report.Findings {
+			if f.Rule == ruleBrokenLink && strings.Contains(f.Message, "not a regular file") {
+				sawNonRegular = true
+				break
+			}
+		}
+		assert.True(t, sawNonRegular, report.Format())
 	})
 }
 
@@ -401,11 +448,14 @@ func TestHTMLParserEdgeCases(t *testing.T) {
 		"<!DOCTYPE",
 		"<",
 		"<div",
+		"<div   ",
 		"<a href=",
 		`<a href="unclosed`,
 		"<script>no close",
 		"<script>a < b",
-		"<script></script",
+		"<script><",
+		"<script></script ",
+		"<script></script\n",
 	} {
 		parsed := parseHTMLDocument("trunc.html", truncated)
 		assert.NotNil(t, parsed)
@@ -434,6 +484,14 @@ func TestResolveWithinRootAndBoundedReadErrors(t *testing.T) {
 	require.NoError(t, os.WriteFile(bigFile, []byte("0123456789"), 0o600))
 	_, err = readBoundedSiteFileWithLimit(root, "big.html", 4)
 	require.ErrorContains(t, err, "exceeds 4 byte limit")
+
+	require.NoError(t, verifyNoSymlinks(root, "."))
+
+	_, _, badTarget := resolveExistingTarget(root, testIndexHTML, "../escape", "../escape", 1)
+	assert.True(t, badTarget)
+
+	_, hasBadURL := isGitHubEditURL("https://github.com/nodewright/microfat/edit/%zz")
+	assert.False(t, hasBadURL)
 
 	outside := filepath.Join(t.TempDir(), "outside.html")
 	require.NoError(t, os.WriteFile(outside, []byte("ok"), 0o600))
