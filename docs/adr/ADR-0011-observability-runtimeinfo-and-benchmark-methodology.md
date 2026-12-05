@@ -27,7 +27,7 @@ In-process observability and performance benchmarking of self-dispatching binari
 ### Alternatives Rejected
 
 - **Adding Prometheus/OTel dependencies directly to root `go.mod`:** Rejected to avoid inflating downstream user build graphs and vulnerability scan surface.
-- **Uncontrolled single-run wall-clock scripts without warm/cold cgroup isolation or negative-result retention:** Rejected because filesystem page-cache and frequency drift produce misleading regression/speedup claims (`docs/hosted-p99-investigation-results.md`).
+- **Uncontrolled single-run wall-clock scripts without warm/cold cgroup isolation or negative-result retention:** Rejected because filesystem page-cache and frequency drift produce misleading regression/speedup claims (`docs/research/hosted-p99-investigation-results.md`).
 
 ## Consequences & Tradeoffs
 

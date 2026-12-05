@@ -31,7 +31,7 @@ const (
 	baselineSHA             = "c28bbe73fb4a43ddab85443865ba52c6f3ef4e01"
 	goVersion               = "go1.27.3"
 	archARM64               = "arm64"
-	protocolPath            = "docs/verified-cache-handoff-confirmation.md"
+	protocolPath            = "docs/research/verified-cache-handoff-confirmation.md"
 	pairs                   = 160
 	resamples               = 2000
 	seed                    = 392

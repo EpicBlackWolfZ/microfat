@@ -219,11 +219,11 @@ the completed scope and documented limits.
 | Explicit new-Pack epoch and CLI `SOURCE_DATE_EPOCH` | [#391](https://github.com/nodewright/microfat/issues/391) |
 | Runtime metadata accessor/recipes and non-mutating doctor tuning preview | [#15](https://github.com/nodewright/microfat/issues/15), [#156](https://github.com/nodewright/microfat/issues/156) |
 | Attribute and reduce disabled-telemetry overhead | [#41](https://github.com/nodewright/microfat/issues/41) |
-| Evaluate complete codec costs; retain defaults unless a replacement qualifies | [#42](https://github.com/nodewright/microfat/issues/42), [evaluation](codec-policy-results.md) |
-| Known-size Zstd frame/window evaluation and opt-in complete-byte dictionary profitability | [#409](https://github.com/nodewright/microfat/issues/409), [evaluation](zstd-frame-and-dict-profitability.md) |
+| Evaluate complete codec costs; retain defaults unless a replacement qualifies | [#42](https://github.com/nodewright/microfat/issues/42), [evaluation](research/codec-policy-results.md) |
+| Known-size Zstd frame/window evaluation and opt-in complete-byte dictionary profitability | [#409](https://github.com/nodewright/microfat/issues/409), [evaluation](research/zstd-frame-and-dict-profitability.md) |
 | Per-variant CLI compression with existing manifest support and explicit precedence | [#43](https://github.com/nodewright/microfat/issues/43) |
-| Requirements-exact selection qualification; masks only when measured work justifies them | [#153](https://github.com/nodewright/microfat/issues/153), [evaluation](requirements-exact-selection-results.md) |
-| Controlled historical service-p99 investigation and explicit inconclusive disposition | [#230](https://github.com/nodewright/microfat/issues/230), [results](hosted-p99-investigation-results.md) |
+| Requirements-exact selection qualification; masks only when measured work justifies them | [#153](https://github.com/nodewright/microfat/issues/153), [evaluation](research/requirements-exact-selection-results.md) |
+| Controlled historical service-p99 investigation and explicit inconclusive disposition | [#230](https://github.com/nodewright/microfat/issues/230), [results](research/hosted-p99-investigation-results.md) |
 | Permanent removal of deprecated legacy Format v1 JSON manifest support | [#427](https://github.com/nodewright/microfat/issues/427), [migration](release-artifacts.md#4-legacy-format-v1-removal-notice) |
 
 Exit: metadata fields/profiles and unknowns are accurate, previews preserve safe GC prerequisites,

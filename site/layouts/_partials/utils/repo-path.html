@@ -1,0 +1,65 @@
+{{- /* Maps virtual Hugo .File.Path to exact Git repository path; returns "" for portal-only hubs and redirects. */ -}}
+{{- $repoPath := "" -}}
+{{- if not .Params.redirect_to -}}
+  {{- with .File -}}
+    {{- $p := replace .Path "\\" "/" -}}
+    {{- $exact := dict
+      "tutorials/overview.md" "README.md"
+      "tutorials/first-fat-binary.md" "docs/tutorials/first-fat-binary.md"
+      "tutorials/container-deployment.md" "docs/tutorials/container-deployment.md"
+      "tutorials/demo.md" "examples/demo/README.md"
+      "guides/installation.md" "docs/installation.md"
+      "guides/runtime-tuning.md" "docs/runtime-tuning.md"
+      "guides/advanced-optimizations.md" "docs/advanced-optimizations.md"
+      "guides/release-verification.md" "docs/release-verification.md"
+      "guides/homebrew.md" "docs/homebrew.md"
+      "guides/troubleshooting.md" "docs/troubleshooting.md"
+      "guides/dependency-updates.md" "docs/dependency-updates.md"
+      "guides/contributing.md" "CONTRIBUTING.md"
+      "concepts/architecture.md" "docs/architecture.md"
+      "concepts/lifecycle-modes.md" "docs/lifecycle-modes.md"
+      "concepts/mount-layouts.md" "docs/mount-layouts.md"
+      "concepts/roadmap.md" "docs/roadmap.md"
+      "reference/cli-reference.md" "docs/cli-reference.md"
+      "reference/runtimeinfo.md" "docs/runtimeinfo.md"
+      "reference/release-artifacts.md" "docs/release-artifacts.md"
+      "reference/installation-discovery-contract.md" "docs/design/installation-discovery-contract.md"
+      "reference/security.md" "SECURITY.md"
+      "reference/accessibility.md" "ACCESSIBILITY.md"
+      "benchmarks/suite.md" "docs/benchmarks/README.md"
+      "benchmarks/v050-paired-results.md" "docs/benchmarks/v050-paired-results.md"
+      "benchmarks/methodology.md" "docs/benchmarks/methodology.md"
+      "benchmarks/parallel-pack.md" "docs/benchmarks/parallel-pack.md"
+      "benchmarks/parallel-pack-results.md" "docs/benchmarks/parallel-pack-results.md"
+      "benchmarks/codec-42/c2-pack.md" "docs/benchmarks/codec-42/c2-pack.md"
+      "assurance/verification/_index.md" "docs/verification/README.md"
+      "assurance/adr/_index.md" "docs/adr/README.md"
+      "assurance/specs/_index.md" "docs/specs/README.md"
+      "assurance/compliance/security-standards-compliance.md" "docs/security-standards-compliance.md"
+      "assurance/compliance/nist-ssdf-self-attestation.md" "docs/nist-ssdf-self-attestation.md"
+      "assurance/compliance/vulnerability-response-playbook.md" "docs/vulnerability-response-playbook.md"
+      "assurance/compliance/runtime-qualification.md" "docs/runtime-qualification.md"
+      "assurance/compliance/qemu-qualification.md" "docs/qemu-qualification.md"
+      "assurance/compliance/security-rca-template.md" "docs/templates/security-rca-template.md"
+      "assurance/research/_index.md" "docs/research/README.md"
+    -}}
+    {{- with index $exact $p -}}
+      {{- $repoPath = . -}}
+    {{- else -}}
+      {{- if not (strings.HasSuffix $p "/_index.md") -}}
+        {{- if strings.HasPrefix $p "assurance/adr/" -}}
+          {{- $repoPath = printf "docs/adr/%s" (strings.TrimPrefix "assurance/adr/" $p) -}}
+        {{- else if strings.HasPrefix $p "assurance/specs/" -}}
+          {{- $repoPath = printf "docs/specs/%s" (strings.TrimPrefix "assurance/specs/" $p) -}}
+        {{- else if strings.HasPrefix $p "assurance/design/" -}}
+          {{- $repoPath = printf "docs/design/%s" (strings.TrimPrefix "assurance/design/" $p) -}}
+        {{- else if strings.HasPrefix $p "assurance/releases/" -}}
+          {{- $repoPath = printf "docs/releases/%s" (strings.TrimPrefix "assurance/releases/" $p) -}}
+        {{- else if strings.HasPrefix $p "assurance/research/" -}}
+          {{- $repoPath = printf "docs/research/%s" (strings.TrimPrefix "assurance/research/" $p) -}}
+        {{- end -}}
+      {{- end -}}
+    {{- end -}}
+  {{- end -}}
+{{- end -}}
+{{- return $repoPath -}}

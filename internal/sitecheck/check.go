@@ -76,6 +76,28 @@ func (r *Report) Format() string {
 func DefaultRequiredPaths() []string {
 	return []string{
 		"index.html",
+		"tutorials/index.html",
+		"tutorials/overview/index.html",
+		"tutorials/first-fat-binary/index.html",
+		"tutorials/container-deployment/index.html",
+		"tutorials/demo/index.html",
+		"guides/index.html",
+		"guides/installation/index.html",
+		"concepts/index.html",
+		"concepts/architecture/index.html",
+		"reference/index.html",
+		"reference/cli-reference/index.html",
+		"reference/security/index.html",
+		"benchmarks/index.html",
+		"benchmarks/v050-paired-results/index.html",
+		"assurance/index.html",
+		"assurance/adr/index.html",
+		"assurance/specs/index.html",
+		"assurance/verification/index.html",
+		"assurance/releases/v0.5.0/index.html",
+		"assurance/design/adr-0001-formal-verification-and-v3-lab/index.html",
+		"assurance/compliance/security-rca-template/index.html",
+		"assurance/research/index.html",
 		"docs/architecture/index.html",
 		"docs/adr/index.html",
 		"docs/specs/index.html",
@@ -670,6 +692,26 @@ func validateGitHubEditURL(docRelPath, raw string, line int) (Finding, bool) {
 		}, true
 	}
 
+	for _, virtualSuffix := range []string{
+		"/examples/demo.md",
+		"/tutorials/overview.md",
+		"/tutorials/demo.md",
+		"/reference/security.md",
+		"/reference/accessibility.md",
+		"/guides/contributing.md",
+		"/benchmarks/suite.md",
+		"/assurance/compliance/security-rca-template.md",
+	} {
+		if strings.HasSuffix(urlPath, virtualSuffix) {
+			trimmed := strings.TrimPrefix(virtualSuffix, "/")
+			return Finding{
+				Path:    docRelPath,
+				Line:    line,
+				Rule:    ruleInvalidEditURL,
+				Message: fmt.Sprintf("GitHub editURL %q uses unmapped virtual mount path %q", raw, trimmed),
+			}, true
+		}
+	}
 	base := path.Base(urlPath)
 	for _, virtualBase := range []string{"_index.md", "overview.md", "security.md", "accessibility.md", "contributing.md"} {
 		if base == virtualBase {
@@ -680,14 +722,6 @@ func validateGitHubEditURL(docRelPath, raw string, line int) (Finding, bool) {
 				Message: fmt.Sprintf("GitHub editURL %q uses unmapped virtual mount filename %q", raw, base),
 			}, true
 		}
-	}
-	if strings.HasSuffix(urlPath, "/examples/demo.md") {
-		return Finding{
-			Path:    docRelPath,
-			Line:    line,
-			Rule:    ruleInvalidEditURL,
-			Message: fmt.Sprintf("GitHub editURL %q uses unmapped virtual mount path \"examples/demo.md\"", raw),
-		}, true
 	}
 	if !strings.HasSuffix(lowerPath, ".md") {
 		return Finding{
