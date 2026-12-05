@@ -22,7 +22,21 @@ func TestRunSiteCheckCLI(t *testing.T) {
 			p := filepath.Join(dir, filepath.FromSlash(rel))
 			require.NoError(t, os.MkdirAll(filepath.Dir(p), 0o755))
 			content := "data\n"
-			if filepath.Ext(rel) == ".html" {
+			switch {
+			case rel == "explorer/index.html":
+				content = `<html><body><noscript>nojs</noscript><div id="mf-explorer-root">` +
+					`<div id="mf-mode-tablist"><button id="mf-tab-single"></button><button id="mf-tab-compare"></button>` +
+					`<button id="mf-tab-trends"></button><button id="mf-tab-upload"></button></div>` +
+					`<div id="mf-live-status"></div><div id="mf-error-banner"></div>` +
+					`<section id="mf-panel-single"></section><section id="mf-panel-compare">` +
+					`<div id="mf-comparability-banner"></div></section><section id="mf-panel-trends"></section>` +
+					`<section id="mf-panel-upload"><div id="mf-dropzone"><input id="mf-local-file"></div></section>` +
+					`</div><a href="/microfat/">Home</a></body></html>`
+			case rel == "data/benchmarks/runs.json":
+				content = `{"schema_version":1,"runs":[{"run_id":"v050-paired-47335809560",` +
+					`"title":"v0.5.0 Paired","suite_kind":"paired-cli-matrix",` +
+					`"files":{"shards":"v050-paired-47335809560/shards.tsv"}}]}`
+			case filepath.Ext(rel) == ".html":
 				content = `<html><body><a href="/microfat/">Home</a></body></html>`
 			}
 			require.NoError(t, os.WriteFile(p, []byte(content), 0o644))

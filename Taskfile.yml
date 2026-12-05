@@ -797,9 +797,22 @@ tasks:
     - |-
       {{.TASK_ENV}}
       bash scripts/pprof-ui.sh
+  benchmark-catalog:
+    desc: Refresh multi-run benchmark catalog and normalized TSVs from verified release archives
+    cmds:
+    - |-
+      {{.TASK_ENV}}
+      "$GO" run ./internal/cmd/benchmark-catalog refresh --root . --archive-dir {{.ARCHIVE_DIR | default "" | shellQuote}}
+  benchmark-catalog-check:
+    desc: Verify benchmark catalog schema, TSV headers, and docs/benchmarks parity offline
+    cmds:
+    - |-
+      {{.TASK_ENV}}
+      "$GO" run ./internal/cmd/benchmark-catalog verify --root .
   docs-build:
     desc: Build and validate the local Hugo documentation portal into SITE_DEST
     cmds:
+    - task: benchmark-catalog-check
     - |-
       {{.TASK_ENV}}
       bash scripts/install-hugo.sh
@@ -814,6 +827,7 @@ tasks:
       mkdir -p -- "$(dirname -- "$site_dest_abs")"
       .work/hugo/hugo --source site --destination "$site_dest_abs" --minify --gc --noBuildLock
       "$GO" run ./internal/cmd/site-check --dir "$site_dest_abs" --base-path /microfat
+      "$GO" run ./internal/cmd/benchmark-catalog verify --root . --rendered-dir "$site_dest_abs/data/benchmarks"
   docs-serve:
     desc: Serve the local Hugo documentation portal on 127.0.0.1:DOCS_PORT
     cmds:

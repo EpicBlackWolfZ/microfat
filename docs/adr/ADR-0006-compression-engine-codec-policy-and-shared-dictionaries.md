@@ -4,7 +4,7 @@
 - **Date**: 2026-11-27
 - **Deciders**: Project Maintainer (@nodewright)
 - **Related Issues**: [#410](https://github.com/nodewright/microfat/issues/410), [#415](https://github.com/nodewright/microfat/pull/415), [#416](https://github.com/nodewright/microfat/pull/416), [#423](https://github.com/nodewright/microfat/issues/423), [#519](https://github.com/nodewright/microfat/issues/519), [#523](https://github.com/nodewright/microfat/issues/523), [#526](https://github.com/nodewright/microfat/issues/526)
-- **Related Specs**: [SPEC Index](../specs/README.md) (`SPEC-0005`), [Architecture Specification](../architecture.md#4-shared-inter-variant-dictionary-mechanics---dict), [Zstd Profitability Analysis](../zstd-frame-and-dict-profitability.md)
+- **Related Specs**: [SPEC Index](../specs/README.md) (`SPEC-0005`), [Architecture Specification](../architecture.md#4-shared-inter-variant-dictionary-mechanics---dict), [Zstd Profitability Analysis](../research/zstd-frame-and-dict-profitability.md)
 - **Supersedes**: None
 - **Superseded By**: None ([ADR-0014](ADR-0014-format-v3-block-deduplicated-container-with-v2-coexistence.md) extends codec options for Format v3)
 
@@ -24,7 +24,7 @@ Packaging 2–4+ ELF variants per binary magnifies artifact size quickly, especi
 ### Alternatives Rejected
 
 - **Replacing independent Format v2 frames with monolithic base+delta materialization (`#410`):** Rejected for Format v2 because matched cold reconstruction exceeded time and 256 MiB OOM budgets on unstripped binaries (re-solved with block-independent deduplication in Format v3 per [ADR-0014](ADR-0014-format-v3-block-deduplicated-container-with-v2-coexistence.md)).
-- **Enabling shared dictionaries unconditionally when payloads are nearly identical or incompressible:** Rejected when total binary bytes increase relative to no-dict frames (`zstd-frame-and-dict-profitability.md`).
+- **Enabling shared dictionaries unconditionally when payloads are nearly identical or incompressible:** Rejected when total binary bytes increase relative to no-dict frames (`docs/research/zstd-frame-and-dict-profitability.md`).
 
 ## Consequences & Tradeoffs
 

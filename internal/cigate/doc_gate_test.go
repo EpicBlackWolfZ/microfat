@@ -1,6 +1,9 @@
 package cigate
 
 import (
+	"os"
+	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -52,4 +55,35 @@ func TestDocumentationGate(t *testing.T) {
 			assert.True(t, found, "expected step %q in ci.yml/lint", stepName)
 		}
 	})
+}
+
+func TestHomebrewTapMigrationDocsUninstallFirst(t *testing.T) {
+	t.Parallel()
+	const fullCommand = "brew uninstall --cask microfat && brew untap EpicBlackWolfZ/tap && brew install --cask nodewright/tap/microfat"
+	const legacyNeedle = "brew untap EpicBlackWolfZ/tap &&"
+	const uninstallPrefix = "brew uninstall --cask microfat && "
+
+	for _, relPath := range []string{
+		"README.md",
+		filepath.Join("docs", "releases", "v0.5.0.md"),
+	} {
+		t.Run(relPath, func(t *testing.T) {
+			t.Parallel()
+			raw, err := os.ReadFile(filepath.Join("..", "..", relPath))
+			require.NoError(t, err)
+			text := string(raw)
+			assert.Contains(t, text, fullCommand)
+			offset := 0
+			for {
+				idx := strings.Index(text[offset:], legacyNeedle)
+				if idx < 0 {
+					break
+				}
+				absIdx := offset + idx
+				hasPrefix := absIdx >= len(uninstallPrefix) && text[absIdx-len(uninstallPrefix):absIdx] == uninstallPrefix
+				assert.True(t, hasPrefix, "%s recommends untap without preceding %q", relPath, uninstallPrefix)
+				offset = absIdx + len(legacyNeedle)
+			}
+		})
+	}
 }

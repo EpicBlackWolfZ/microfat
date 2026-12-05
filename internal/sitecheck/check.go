@@ -2,6 +2,7 @@
 package sitecheck
 
 import (
+	"encoding/json"
 	"fmt"
 	"html"
 	"io"
@@ -20,9 +21,18 @@ const (
 	// DefaultSiteDir is the default directory containing Hugo rendered output.
 	DefaultSiteDir = ".work/site/public"
 
-	maxHTMLFileBytes   = 16 << 20
-	ruleBrokenLink     = "broken-link"
-	ruleInvalidEditURL = "invalid-edit-url"
+	maxHTMLFileBytes             = 16 << 20
+	attrHref                     = "href"
+	attrSrc                      = "src"
+	ruleBrokenLink               = "broken-link"
+	ruleInvalidEditURL           = "invalid-edit-url"
+	ruleSymlinkDisallowed        = "symlink-disallowed"
+	ruleInvalidBenchmarkCatalog  = "invalid-benchmark-catalog"
+	ruleMissingExplorerMarkers   = "missing-explorer-markers"
+	benchmarkRunsJSONPath        = "data/benchmarks/runs.json"
+	benchmarkDataDir             = "data/benchmarks"
+	explorerHTMLPath             = "explorer/index.html"
+	expectedCatalogSchemaVersion = 1
 )
 
 // Options configures a static site validation run.
@@ -74,6 +84,28 @@ func (r *Report) Format() string {
 func DefaultRequiredPaths() []string {
 	return []string{
 		"index.html",
+		"tutorials/index.html",
+		"tutorials/overview/index.html",
+		"tutorials/first-fat-binary/index.html",
+		"tutorials/container-deployment/index.html",
+		"tutorials/demo/index.html",
+		"guides/index.html",
+		"guides/installation/index.html",
+		"concepts/index.html",
+		"concepts/architecture/index.html",
+		"reference/index.html",
+		"reference/cli-reference/index.html",
+		"reference/security/index.html",
+		"benchmarks/index.html",
+		"benchmarks/v050-paired-results/index.html",
+		"assurance/index.html",
+		"assurance/adr/index.html",
+		"assurance/specs/index.html",
+		"assurance/verification/index.html",
+		"assurance/releases/v0.5.0/index.html",
+		"assurance/design/adr-0001-formal-verification-and-v3-lab/index.html",
+		"assurance/compliance/security-rca-template/index.html",
+		"assurance/research/index.html",
 		"docs/architecture/index.html",
 		"docs/adr/index.html",
 		"docs/specs/index.html",
@@ -83,6 +115,7 @@ func DefaultRequiredPaths() []string {
 		"explorer/index.html",
 		"vendor/mermaid.min.js",
 		"vendor/chart.umd.min.js",
+		"data/benchmarks/runs.json",
 		"data/benchmarks/v050-paired-47335809560/shards.tsv",
 	}
 }
@@ -95,9 +128,15 @@ type htmlLink struct {
 }
 
 type parsedHTML struct {
-	relPath string
-	ids     map[string]struct{}
-	links   []htmlLink
+	relPath           string
+	ids               map[string]struct{}
+	links             []htmlLink
+	hasMermaidPre     bool
+	mermaidPreLine    int
+	hasMermaidDialog  bool
+	hasMermaidFigure  bool
+	hasMermaidToolbar bool
+	hasNoscript       bool
 }
 
 // Check validates all rendered HTML files, internal links, fragments, and required assets in opts.Dir.
@@ -161,6 +200,14 @@ func Check(opts Options) (*Report, error) {
 
 	for _, rel := range htmlFiles {
 		doc := parsed[rel]
+		if f, bad := validateMermaidInspector(doc); bad {
+			report.Findings = append(report.Findings, f)
+		}
+		if rel == explorerHTMLPath {
+			if f, bad := validateExplorerPage(doc); bad {
+				report.Findings = append(report.Findings, f)
+			}
+		}
 		for _, link := range doc.links {
 			report.LinksChecked++
 			if f, bad := validateLink(absRoot, basePath, parsed, doc, link); bad {
@@ -168,6 +215,8 @@ func Check(opts Options) (*Report, error) {
 			}
 		}
 	}
+
+	report.Findings = append(report.Findings, validateBenchmarkCatalog(absRoot)...)
 
 	sortFindings(report.Findings)
 	return report, nil
@@ -200,7 +249,7 @@ func discoverHTMLFiles(absRoot string) ([]string, []Finding, error) {
 		if d.Type()&os.ModeSymlink != 0 {
 			findings = append(findings, Finding{
 				Path:    slashRel,
-				Rule:    "symlink-disallowed",
+				Rule:    ruleSymlinkDisallowed,
 				Message: fmt.Sprintf("symlink %q is not allowed inside rendered site output", slashRel),
 			})
 			return nil
@@ -232,7 +281,7 @@ func checkRequiredPath(absRoot, reqPath string) (Finding, bool) {
 		return Finding{Path: reqPath, Rule: "missing-required-asset", Message: err.Error()}, true
 	}
 	if symErr := verifyNoSymlinks(absRoot, cleanReq); symErr != nil {
-		return Finding{Path: cleanReq, Rule: "symlink-disallowed", Message: symErr.Error()}, true
+		return Finding{Path: cleanReq, Rule: ruleSymlinkDisallowed, Message: symErr.Error()}, true
 	}
 	info, statErr := os.Lstat(fullPath)
 	if statErr != nil || !info.Mode().IsRegular() {
@@ -306,6 +355,9 @@ func parseStartTag(content string, start, line int, doc *parsedHTML) (tagName st
 		i++
 	}
 	tagName = strings.ToLower(content[start:i])
+	if tagName == "noscript" {
+		doc.hasNoscript = true
+	}
 
 	for i < n {
 		i, line = skipHTMLSpaces(content, i, line)
@@ -334,7 +386,7 @@ func parseStartTag(content string, start, line int, doc *parsedHTML) (tagName st
 		attrName := strings.ToLower(content[nameStart:i])
 		i, line = skipHTMLSpaces(content, i, line)
 		if i >= n || content[i] != '=' {
-			if attrName == "href" || attrName == "src" {
+			if attrName == attrHref || attrName == attrSrc {
 				doc.links = append(doc.links, htmlLink{line: line, tag: tagName, attr: attrName, target: ""})
 			}
 			continue
@@ -349,8 +401,13 @@ func parseStartTag(content string, start, line int, doc *parsedHTML) (tagName st
 		case "id":
 			if val != "" {
 				doc.ids[val] = struct{}{}
+				if tagName == "dialog" && val == "mf-mermaid-dialog" {
+					doc.hasMermaidDialog = true
+				}
 			}
-		case "href", "src":
+		case "class":
+			recordClassTokens(doc, tagName, attrLine, val)
+		case attrHref, attrSrc:
 			doc.links = append(doc.links, htmlLink{line: attrLine, tag: tagName, attr: attrName, target: val})
 		}
 	}
@@ -462,10 +519,13 @@ func validateLink(absRoot, basePath string, parsed map[string]*parsedHTML, doc *
 			Message: fmt.Sprintf("disallowed javascript: URI in %s on <%s>: %q", link.attr, link.tag, raw),
 		}, true
 	}
-	if link.tag == "a" && link.attr == "href" {
+	if link.tag == "a" && link.attr == attrHref {
 		if f, bad := validateGitHubEditURL(doc.relPath, raw, link.line); bad {
 			return f, true
 		}
+	}
+	if f, bad := validateExternalCDN(doc.relPath, link, raw); bad {
+		return f, true
 	}
 	for _, prefix := range []string{"http://", "https://", "mailto:", "data:"} {
 		if strings.HasPrefix(lower, prefix) {
@@ -495,7 +555,7 @@ func validateLink(absRoot, basePath string, parsed map[string]*parsedHTML, doc *
 		pathPart = unescaped
 	}
 
-	if link.tag == "a" && link.attr == "href" && strings.HasSuffix(strings.ToLower(pathPart), ".md") {
+	if link.tag == "a" && link.attr == attrHref && strings.HasSuffix(strings.ToLower(pathPart), ".md") {
 		return Finding{
 			Path:    doc.relPath,
 			Line:    link.line,
@@ -526,6 +586,257 @@ func validateLink(absRoot, basePath string, parsed map[string]*parsedHTML, doc *
 		}
 	}
 
+	return Finding{}, false
+}
+
+func recordClassTokens(doc *parsedHTML, tagName string, attrLine int, val string) {
+	for cls := range strings.FieldsSeq(val) {
+		switch cls {
+		case "mermaid":
+			if tagName == "pre" && !doc.hasMermaidPre {
+				doc.hasMermaidPre = true
+				doc.mermaidPreLine = attrLine
+			}
+		case "mf-mermaid-figure":
+			doc.hasMermaidFigure = true
+		case "mf-mermaid-toolbar":
+			doc.hasMermaidToolbar = true
+		}
+	}
+}
+
+func validateMermaidInspector(doc *parsedHTML) (Finding, bool) {
+	if !doc.hasMermaidPre {
+		return Finding{}, false
+	}
+	var missing []string
+	if !doc.hasMermaidDialog {
+		missing = append(missing, "#mf-mermaid-dialog")
+	}
+	if !doc.hasMermaidFigure {
+		missing = append(missing, ".mf-mermaid-figure")
+	}
+	if !doc.hasMermaidToolbar {
+		missing = append(missing, ".mf-mermaid-toolbar")
+	}
+	if !doc.hasNoscript {
+		missing = append(missing, "<noscript>")
+	}
+	if len(missing) == 0 {
+		return Finding{}, false
+	}
+	return Finding{
+		Path:    doc.relPath,
+		Line:    doc.mermaidPreLine,
+		Rule:    "missing-mermaid-inspector",
+		Message: fmt.Sprintf("Mermaid diagram page is missing inspector markup: %s", strings.Join(missing, ", ")),
+	}, true
+}
+
+func validateExplorerPage(doc *parsedHTML) (Finding, bool) {
+	requiredIDs := []string{
+		"mf-explorer-root",
+		"mf-mode-tablist",
+		"mf-tab-single",
+		"mf-tab-compare",
+		"mf-tab-trends",
+		"mf-tab-upload",
+		"mf-panel-single",
+		"mf-panel-compare",
+		"mf-panel-trends",
+		"mf-panel-upload",
+		"mf-comparability-banner",
+		"mf-dropzone",
+		"mf-local-file",
+		"mf-live-status",
+		"mf-error-banner",
+	}
+	var missing []string
+	for _, id := range requiredIDs {
+		if _, ok := doc.ids[id]; !ok {
+			missing = append(missing, "#"+id)
+		}
+	}
+	if !doc.hasNoscript {
+		missing = append(missing, "<noscript>")
+	}
+	if len(missing) == 0 {
+		return Finding{}, false
+	}
+	return Finding{
+		Path:    doc.relPath,
+		Rule:    ruleMissingExplorerMarkers,
+		Message: fmt.Sprintf("explorer page is missing required interactive elements: %s", strings.Join(missing, ", ")),
+	}, true
+}
+
+type benchmarkCatalog struct {
+	SchemaVersion int                     `json:"schema_version"`
+	Runs          []benchmarkCatalogEntry `json:"runs"`
+}
+
+type benchmarkCatalogEntry struct {
+	RunID     string `json:"run_id"`
+	Title     string `json:"title"`
+	SuiteKind string `json:"suite_kind"`
+	Files     any    `json:"files"`
+}
+
+func validateBenchmarkCatalog(absRoot string) []Finding {
+	if symErr := verifyNoSymlinks(absRoot, benchmarkRunsJSONPath); symErr != nil {
+		return []Finding{{
+			Path:    benchmarkRunsJSONPath,
+			Rule:    ruleSymlinkDisallowed,
+			Message: symErr.Error(),
+		}}
+	}
+	fullPath := filepath.Join(absRoot, filepath.FromSlash(benchmarkRunsJSONPath))
+	if _, statErr := os.Lstat(fullPath); os.IsNotExist(statErr) {
+		return nil
+	}
+	raw, readErr := readBoundedSiteFile(absRoot, benchmarkRunsJSONPath)
+	if readErr != nil {
+		return []Finding{{
+			Path:    benchmarkRunsJSONPath,
+			Rule:    ruleInvalidBenchmarkCatalog,
+			Message: readErr.Error(),
+		}}
+	}
+	var cat benchmarkCatalog
+	if unmarshalErr := json.Unmarshal(raw, &cat); unmarshalErr != nil {
+		return []Finding{{
+			Path:    benchmarkRunsJSONPath,
+			Rule:    ruleInvalidBenchmarkCatalog,
+			Message: fmt.Sprintf("invalid JSON in %s: %v", benchmarkRunsJSONPath, unmarshalErr),
+		}}
+	}
+	if cat.SchemaVersion != expectedCatalogSchemaVersion {
+		return []Finding{{
+			Path:    benchmarkRunsJSONPath,
+			Rule:    ruleInvalidBenchmarkCatalog,
+			Message: fmt.Sprintf("expected schema_version %d, got %d", expectedCatalogSchemaVersion, cat.SchemaVersion),
+		}}
+	}
+	if len(cat.Runs) == 0 {
+		return []Finding{{
+			Path:    benchmarkRunsJSONPath,
+			Rule:    ruleInvalidBenchmarkCatalog,
+			Message: "runs array must not be empty",
+		}}
+	}
+
+	var findings []Finding
+	for idx, run := range cat.Runs {
+		if strings.TrimSpace(run.RunID) == "" || strings.TrimSpace(run.SuiteKind) == "" || strings.TrimSpace(run.Title) == "" {
+			findings = append(findings, Finding{
+				Path:    benchmarkRunsJSONPath,
+				Rule:    ruleInvalidBenchmarkCatalog,
+				Message: fmt.Sprintf("runs[%d] must define non-empty run_id, suite_kind, and title", idx),
+			})
+			continue
+		}
+		var refs []string
+		collectCatalogFileRefs(run.Files, &refs)
+		if len(refs) == 0 {
+			findings = append(findings, Finding{
+				Path:    benchmarkRunsJSONPath,
+				Rule:    ruleInvalidBenchmarkCatalog,
+				Message: fmt.Sprintf("runs[%d] (%s) has invalid or empty files field", idx, run.RunID),
+			})
+			continue
+		}
+		for _, ref := range refs {
+			if f, bad := validateCatalogTSVRef(absRoot, run.RunID, ref); bad {
+				findings = append(findings, f)
+			}
+		}
+	}
+	return findings
+}
+
+func collectCatalogFileRefs(node any, out *[]string) {
+	switch v := node.(type) {
+	case string:
+		*out = append(*out, v)
+	case map[string]any:
+		keys := make([]string, 0, len(v))
+		for k := range v {
+			keys = append(keys, k)
+		}
+		sort.Strings(keys)
+		for _, k := range keys {
+			collectCatalogFileRefs(v[k], out)
+		}
+	case []any:
+		for _, item := range v {
+			collectCatalogFileRefs(item, out)
+		}
+	}
+}
+
+func validateCatalogTSVRef(absRoot, runID, rawRef string) (Finding, bool) {
+	trimmed := strings.TrimSpace(rawRef)
+	if trimmed == "" || strings.Contains(trimmed, "\\") || strings.HasPrefix(trimmed, "/") ||
+		trimmed == ".." || strings.HasPrefix(trimmed, "../") || strings.Contains(trimmed, "/../") ||
+		strings.HasSuffix(trimmed, "/..") {
+		return Finding{
+			Path:    benchmarkRunsJSONPath,
+			Rule:    ruleInvalidBenchmarkCatalog,
+			Message: fmt.Sprintf("run %q references invalid relative TSV path %q", runID, rawRef),
+		}, true
+	}
+	rel := path.Clean(trimmed)
+	if !strings.HasPrefix(rel, benchmarkDataDir+"/") {
+		rel = path.Clean(path.Join(benchmarkDataDir, rel))
+	}
+	if symErr := verifyNoSymlinks(absRoot, rel); symErr != nil {
+		return Finding{
+			Path:    rel,
+			Rule:    ruleSymlinkDisallowed,
+			Message: symErr.Error(),
+		}, true
+	}
+	fullPath := filepath.Join(absRoot, filepath.FromSlash(rel))
+	info, statErr := os.Lstat(fullPath)
+	if statErr != nil || !info.Mode().IsRegular() {
+		return Finding{
+			Path:    rel,
+			Rule:    ruleInvalidBenchmarkCatalog,
+			Message: fmt.Sprintf("run %q referenced TSV %q is missing or not a regular file", runID, rel),
+		}, true
+	}
+	return Finding{}, false
+}
+
+func validateExternalCDN(docRelPath string, link htmlLink, raw string) (Finding, bool) {
+	isScriptSrc := link.tag == "script" && link.attr == attrSrc
+	isLinkHref := link.tag == "link" && link.attr == attrHref
+	if !isScriptSrc && !isLinkHref {
+		return Finding{}, false
+	}
+	parsedURL, err := url.Parse(raw)
+	if err != nil {
+		return Finding{}, false
+	}
+	host := strings.ToLower(parsedURL.Hostname())
+	if host == "" {
+		return Finding{}, false
+	}
+	for _, blocked := range []string{
+		"cdn.jsdelivr.net",
+		"unpkg.com",
+		"cdnjs.cloudflare.com",
+		"fonts.googleapis.com",
+	} {
+		if host == blocked || strings.HasSuffix(host, "."+blocked) {
+			return Finding{
+				Path:    docRelPath,
+				Line:    link.line,
+				Rule:    "disallowed-external-cdn",
+				Message: fmt.Sprintf("disallowed external CDN host %q in <%s %s>: %q", host, link.tag, link.attr, raw),
+			}, true
+		}
+	}
 	return Finding{}, false
 }
 
@@ -572,6 +883,26 @@ func validateGitHubEditURL(docRelPath, raw string, line int) (Finding, bool) {
 		}, true
 	}
 
+	for _, virtualSuffix := range []string{
+		"/examples/demo.md",
+		"/tutorials/overview.md",
+		"/tutorials/demo.md",
+		"/reference/security.md",
+		"/reference/accessibility.md",
+		"/guides/contributing.md",
+		"/benchmarks/suite.md",
+		"/assurance/compliance/security-rca-template.md",
+	} {
+		if strings.HasSuffix(urlPath, virtualSuffix) {
+			trimmed := strings.TrimPrefix(virtualSuffix, "/")
+			return Finding{
+				Path:    docRelPath,
+				Line:    line,
+				Rule:    ruleInvalidEditURL,
+				Message: fmt.Sprintf("GitHub editURL %q uses unmapped virtual mount path %q", raw, trimmed),
+			}, true
+		}
+	}
 	base := path.Base(urlPath)
 	for _, virtualBase := range []string{"_index.md", "overview.md", "security.md", "accessibility.md", "contributing.md"} {
 		if base == virtualBase {
@@ -582,14 +913,6 @@ func validateGitHubEditURL(docRelPath, raw string, line int) (Finding, bool) {
 				Message: fmt.Sprintf("GitHub editURL %q uses unmapped virtual mount filename %q", raw, base),
 			}, true
 		}
-	}
-	if strings.HasSuffix(urlPath, "/examples/demo.md") {
-		return Finding{
-			Path:    docRelPath,
-			Line:    line,
-			Rule:    ruleInvalidEditURL,
-			Message: fmt.Sprintf("GitHub editURL %q uses unmapped virtual mount path \"examples/demo.md\"", raw),
-		}, true
 	}
 	if !strings.HasSuffix(lowerPath, ".md") {
 		return Finding{
@@ -669,7 +992,7 @@ func resolveExistingTarget(absRoot, docRelPath, raw, candidateRel string, line i
 		return "", Finding{Path: docRelPath, Line: line, Rule: "path-escape", Message: err.Error()}, true
 	}
 	if symErr := verifyNoSymlinks(absRoot, candidateRel); symErr != nil {
-		return "", Finding{Path: docRelPath, Line: line, Rule: "symlink-disallowed", Message: symErr.Error()}, true
+		return "", Finding{Path: docRelPath, Line: line, Rule: ruleSymlinkDisallowed, Message: symErr.Error()}, true
 	}
 	info, statErr := os.Lstat(fullPath)
 	if statErr != nil {
@@ -687,7 +1010,7 @@ func resolveExistingTarget(absRoot, docRelPath, raw, candidateRel string, line i
 			return "", Finding{Path: docRelPath, Line: line, Rule: "path-escape", Message: idxErr.Error()}, true
 		}
 		if symErr := verifyNoSymlinks(absRoot, indexRel); symErr != nil {
-			return "", Finding{Path: docRelPath, Line: line, Rule: "symlink-disallowed", Message: symErr.Error()}, true
+			return "", Finding{Path: docRelPath, Line: line, Rule: ruleSymlinkDisallowed, Message: symErr.Error()}, true
 		}
 		idxInfo, idxStatErr := os.Lstat(indexFull)
 		if idxStatErr != nil || !idxInfo.Mode().IsRegular() {

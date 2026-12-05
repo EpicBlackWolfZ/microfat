@@ -32,6 +32,7 @@ var OpenFileAtFunc = func(dirFD int, name string) (int, error) {
 var (
 	unlinkAtFunc     = unix.Unlinkat
 	renameAtFunc     = unix.Renameat
+	preadHookFunc    func(offset int64, requested int) (limit int, err error)
 	cryptoRandReader = rand.Reader
 )
 
@@ -279,12 +280,27 @@ func verifyCachedFD(fd int, expectedHex string) bool {
 	var buf [verifyBufferSize]byte
 	offset := int64(0)
 	for {
-		n, err := unix.Pread(fd, buf[:], offset)
+		var n int
+		var err error
+		if preadHookFunc != nil {
+			limit, hookErr := preadHookFunc(offset, len(buf))
+			if limit > 0 {
+				n, err = unix.Pread(fd, buf[:min(limit, len(buf))], offset)
+			}
+			if err == nil && hookErr != nil {
+				err = hookErr
+			}
+		} else {
+			n, err = unix.Pread(fd, buf[:], offset)
+		}
 		if n > 0 {
 			hasher.Write(buf[:n])
 			offset += int64(n)
 		}
 		if err != nil {
+			if errors.Is(err, unix.EINTR) {
+				continue
+			}
 			return false
 		}
 		if n == 0 {

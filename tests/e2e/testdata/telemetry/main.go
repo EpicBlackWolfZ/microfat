@@ -17,7 +17,7 @@ import (
 const (
 	baselineSHA        = "6eb862b914e8b3dfdf820dcbd1bfa079e4275dd6"
 	goVersion          = "go1.27.3"
-	protocolPath       = "docs/disabled-telemetry.md"
+	protocolPath       = "docs/research/disabled-telemetry.md"
 	pairs              = 80
 	snapshotPairs      = 320
 	originalStudy      = "original"
@@ -47,7 +47,7 @@ func selectStudy(name string) (studyConfig, error) {
 	case originalStudy:
 		return studyConfig{originalStudy, protocolPath, pairs}, nil
 	case snapshotStudy:
-		return studyConfig{snapshotStudy, "docs/disabled-telemetry-snapshot.md", snapshotPairs}, nil
+		return studyConfig{snapshotStudy, "docs/research/disabled-telemetry-snapshot.md", snapshotPairs}, nil
 	default:
 		return studyConfig{}, fmt.Errorf("unknown study %q: use original or snapshot", name)
 	}

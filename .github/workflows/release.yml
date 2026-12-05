@@ -340,11 +340,36 @@ jobs:
             --bundle dist/checksums.txt.sig \
             dist/checksums.txt
 
+      - name: Emit, Verify & Upload OpenVEX v0.2.0 Advisory
+        id: vex-emit
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_REPO: ${{ github.repository }}
+          RELEASE_TAG: ${{ github.ref_name }}
+        run: |
+          version="${RELEASE_TAG#v}"
+          vex_file="dist/microfat_${version}.openvex.json"
+          SOURCE_DATE_EPOCH="$(git show -s --format=%ct "$GITHUB_SHA")"
+          export SOURCE_DATE_EPOCH
+          go run ./internal/cmd/advisory-vex generate \
+            --baseline .config/vex-baseline.json \
+            --checksums dist/checksums.txt \
+            --version "$version" \
+            --output "$vex_file"
+          go run ./internal/cmd/advisory-vex verify "$vex_file"
+          mkdir -p .work
+          {
+            cat dist/checksums.txt
+            printf '\n%s  %s\n' "$(sha256sum "$vex_file" | awk '{print $1}')" "$(basename "$vex_file")"
+          } | awk 'NF' > .work/slsa-subjects.txt
+          gh release upload "$RELEASE_TAG" "$vex_file" \
+            --repo "$RELEASE_REPO" --clobber
+
       - name: Emit Signed SLSA v1.0 Provenance Attestation
         id: slsa-attest
         uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
         with:
-          subject-checksums: dist/checksums.txt
+          subject-checksums: .work/slsa-subjects.txt
           create-storage-record: false
 
       - name: Stage, Verify & Upload SLSA v1.0 Provenance Bundle
@@ -364,35 +389,16 @@ jobs:
           gh release upload "$RELEASE_TAG" dist/slsa-provenance.sigstore.json \
             --repo "$RELEASE_REPO" --clobber
 
-      - name: Emit, Verify & Upload OpenVEX v0.2.0 Advisory
-        id: vex-emit
+      - name: Acquire exact signed draft for read-only qualification
         env:
           GH_TOKEN: ${{ github.token }}
           RELEASE_REPO: ${{ github.repository }}
           RELEASE_TAG: ${{ github.ref_name }}
         run: |
-          version="${RELEASE_TAG#v}"
-          vex_file="dist/microfat_${version}.openvex.json"
-          SOURCE_DATE_EPOCH="$(git show -s --format=%ct "$GITHUB_SHA")"
-          export SOURCE_DATE_EPOCH
-          go run ./internal/cmd/advisory-vex generate \
-            --baseline .config/vex-baseline.json \
-            --checksums dist/checksums.txt \
-            --version "$version" \
-            --output "$vex_file"
-          go run ./internal/cmd/advisory-vex verify "$vex_file"
-          gh release upload "$RELEASE_TAG" "$vex_file" \
-            --repo "$RELEASE_REPO" --clobber
-
-      - name: Acquire exact signed draft for read-only qualification
-        env:
-          GH_TOKEN: ${{ github.token }}
-          RELEASE_TAG: ${{ github.ref_name }}
-        run: |
           mkdir -p .work/signed-candidate
-          release_id=$(gh release view "$RELEASE_TAG" --repo nodewright/microfat --json databaseId --jq .databaseId)
-          gh api "repos/nodewright/microfat/releases/$release_id" > .work/signed-candidate/release.json
-          gh release download "$RELEASE_TAG" --repo nodewright/microfat --dir .work/signed-candidate \
+          release_id=$(gh release view "$RELEASE_TAG" --repo "$RELEASE_REPO" --json databaseId --jq .databaseId)
+          gh api "repos/$RELEASE_REPO/releases/$release_id" > .work/signed-candidate/release.json
+          gh release download "$RELEASE_TAG" --repo "$RELEASE_REPO" --dir .work/signed-candidate \
             --pattern 'microfat_*' --pattern 'microfat-install_*' --pattern 'checksums.txt*' --pattern 'slsa-provenance.sigstore.json'
       - name: Transfer signed draft without granting publishing access
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

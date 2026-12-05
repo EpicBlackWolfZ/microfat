@@ -2,8 +2,8 @@
 
 These archives retain every cohort of [run 40139089920, attempt
 1](https://github.com/EpicBlackWolfZ/microfat/actions/runs/40139089920), including
-pretrial failures. See the [results report](../../../docs/hosted-p99-investigation-results.md)
-and [prospective protocol](../../../docs/hosted-p99-investigation.md).
+pretrial failures. See the [results report](../../../docs/research/hosted-p99-investigation-results.md)
+and [prospective protocol](../../../docs/research/hosted-p99-investigation.md).
 
 Each archive contains the original artifact's extracted files under `raw/`,
 GitHub artifact/job metadata and job log, an audit, a manifest, the tracked

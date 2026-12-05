@@ -1,0 +1,346 @@
+{
+  "schema_version": 1,
+  "runs": [
+    {
+      "run_id": "v050-paired-47335809560",
+      "title": "v0.5.0-main Paired CLI Qualification (run 47335809560)",
+      "suite_kind": "paired-cli-matrix",
+      "release_tag": "v0.5.0-main",
+      "is_pre_publication": true,
+      "commit": "c8e0b1f73eea7028672e956dd0fabef18998273d",
+      "base_commit": "118fd760d22db272b9e35883928906a2f1705a56",
+      "workflow_run_id": "47335809560",
+      "workflow_attempt": "1",
+      "startup_protocol": "cli-detect-paired-v1",
+      "workload": "detect --json CLI matrix (Format v2/v3, minimal/full, none/lz4/zstd/zstd-dict)",
+      "runner_class": "github-hosted (ubuntu-24.04, ubuntu-24.04-arm)",
+      "kernels": {
+        "amd64": "7.0.0-1018-aws",
+        "arm64": "7.0.0-1020-azure"
+      },
+      "architectures": [
+        "amd64",
+        "arm64"
+      ],
+      "archive_sha256": "per-shard (see shards/provenance TSV)",
+      "verdict": "opt-in",
+      "files": {
+        "amd64_comparisons": "v050-paired-47335809560/amd64/comparisons.tsv",
+        "amd64_envelopes": "v050-paired-47335809560/amd64/envelopes.tsv",
+        "amd64_pack": "v050-paired-47335809560/amd64/pack.tsv",
+        "amd64_sizes": "v050-paired-47335809560/amd64/sizes.tsv",
+        "amd64_startup": "v050-paired-47335809560/amd64/startup.tsv",
+        "arm64_comparisons": "v050-paired-47335809560/arm64/comparisons.tsv",
+        "arm64_envelopes": "v050-paired-47335809560/arm64/envelopes.tsv",
+        "arm64_pack": "v050-paired-47335809560/arm64/pack.tsv",
+        "arm64_sizes": "v050-paired-47335809560/arm64/sizes.tsv",
+        "arm64_startup": "v050-paired-47335809560/arm64/startup.tsv",
+        "shards": "v050-paired-47335809560/shards.tsv"
+      },
+      "trend_summary": {
+        "order": 6,
+        "payload_scope": "cli-detect-zstd-full-f2",
+        "by_arch": {
+          "amd64": {
+            "artifact_bytes": 16714720,
+            "stub_bytes": 307520,
+            "native_bytes": 13914272,
+            "cold_memfd_startup_p50_ms": 45.52,
+            "cold_cache_startup_p50_ms": 57.932,
+            "warm_auto_startup_p50_ms": 15.96,
+            "max_rss_mib": 32.3
+          },
+          "arm64": {
+            "artifact_bytes": 15005285,
+            "stub_bytes": 290472,
+            "native_bytes": 12779680,
+            "cold_memfd_startup_p50_ms": 44.859,
+            "cold_cache_startup_p50_ms": 76.845,
+            "warm_auto_startup_p50_ms": 15.74,
+            "max_rss_mib": 29.41
+          }
+        }
+      }
+    },
+    {
+      "run_id": "parallel-pack-43745098495",
+      "title": "v0.4.0 Native Parallel Pack Campaign (run 43745098495)",
+      "suite_kind": "parallel-pack-matrix",
+      "release_tag": "v0.4.0-pack",
+      "is_pre_publication": false,
+      "commit": "831c22d865606b89a5a1b59c8d9e15d7a44e3583",
+      "base_commit": "831c22d865606b89a5a1b59c8d9e15d7a44e3583",
+      "workflow_run_id": "43745098495",
+      "workflow_attempt": "1",
+      "startup_protocol": "parallel-pack-cgroup-v1",
+      "workload": "parallel vs serial Pack matrix (actionlint, fortio, govulncheck, task)",
+      "runner_class": "github-hosted (ubuntu-24.04 / ubuntu-24.04-arm)",
+      "kernels": {
+        "amd64": "ubuntu-24.04",
+        "arm64": "ubuntu-24.04-arm"
+      },
+      "architectures": [
+        "amd64",
+        "arm64"
+      ],
+      "archive_sha256": "per-shard (see shards/provenance TSV)",
+      "verdict": "regression (122 parallel \u003e10% faster; finite-cap OOM limits documented)",
+      "files": {
+        "provenance": "runs/parallel-pack-43745098495/provenance.tsv",
+        "summary": "runs/parallel-pack-43745098495/summary.tsv"
+      },
+      "trend_summary": {
+        "order": 5,
+        "payload_scope": "parallel-pack-corpus",
+        "by_arch": {
+          "amd64": {
+            "pass_cells": 166,
+            "total_cells": 384,
+            "faster_parallel_cells": 58
+          },
+          "arm64": {
+            "pass_cells": 171,
+            "total_cells": 384,
+            "faster_parallel_cells": 64
+          }
+        }
+      }
+    },
+    {
+      "run_id": "v041-release-45025185980",
+      "title": "v0.4.1 Release Server Suite (run 45025185980)",
+      "suite_kind": "release-server-suite",
+      "release_tag": "v0.4.1",
+      "is_pre_publication": false,
+      "commit": "118fd760d22db272b9e35883928906a2f1705a56",
+      "base_commit": "48032c2c6b9b66e0f2148ae023a74466ccd2c391",
+      "workflow_run_id": "45025185980",
+      "workflow_attempt": "1",
+      "startup_protocol": "helper-spawn-to-ready-line-v2",
+      "workload": "fortio HTTP server (mixed, cpu, memory; standard \u0026 heavy)",
+      "runner_class": "github-hosted (ubuntu24, ubuntu24-arm64)",
+      "kernels": {
+        "amd64": "7.0.0-1017-azure",
+        "arm64": "7.0.0-1017-azure"
+      },
+      "architectures": [
+        "amd64",
+        "arm64"
+      ],
+      "archive_sha256": "9f1e707dc554f65ec0e94aa09df87801e56f6a3a40f8083f68a0b3bea5894545",
+      "verdict": "hosted-comparative (publishable=true, release_eligible=false)",
+      "files": {
+        "comparisons": "runs/v041-release-45025185980/comparisons.tsv",
+        "provenance": "runs/v041-release-45025185980/provenance.tsv",
+        "summary": "runs/v041-release-45025185980/summary.tsv"
+      },
+      "trend_summary": {
+        "order": 4,
+        "payload_scope": "server-fortio-zstd-full-f2",
+        "by_arch": {
+          "amd64": {
+            "artifact_bytes": 9676674,
+            "stub_bytes": 3920032,
+            "native_bytes": 6852871,
+            "cold_memfd_startup_p50_ms": 31.492,
+            "cold_cache_startup_p50_ms": 39.709,
+            "warm_auto_startup_p50_ms": 17.506,
+            "max_rss_mib": 1135.77,
+            "http_p50_ms": 0.076,
+            "http_p99_ms": 0.118,
+            "http_qps": 999.48
+          },
+          "arm64": {
+            "artifact_bytes": 8796561,
+            "stub_bytes": 3604640,
+            "native_bytes": 6291719,
+            "cold_memfd_startup_p50_ms": 31.924,
+            "cold_cache_startup_p50_ms": 44.145,
+            "warm_auto_startup_p50_ms": 16.556,
+            "max_rss_mib": 1056.79,
+            "http_p50_ms": 0.083,
+            "http_p99_ms": 0.15,
+            "http_qps": 999.48
+          }
+        }
+      }
+    },
+    {
+      "run_id": "v040-release-43821212933",
+      "title": "v0.4.0 Release Server Suite (run 43821212933)",
+      "suite_kind": "release-server-suite",
+      "release_tag": "v0.4.0",
+      "is_pre_publication": false,
+      "commit": "48032c2c6b9b66e0f2148ae023a74466ccd2c391",
+      "base_commit": "94cb9f6ad26c14931ea28e53a8969f09790eff80",
+      "workflow_run_id": "43821212933",
+      "workflow_attempt": "1",
+      "startup_protocol": "helper-spawn-to-ready-line-v2",
+      "workload": "fortio HTTP server (mixed, cpu, memory; standard \u0026 heavy)",
+      "runner_class": "github-hosted (ubuntu24, ubuntu24-arm64)",
+      "kernels": {
+        "amd64": "7.0.0-1017-azure",
+        "arm64": "7.0.0-1017-azure"
+      },
+      "architectures": [
+        "amd64",
+        "arm64"
+      ],
+      "archive_sha256": "9457abde6c85ddc532fefe850fa6e17d0575c743ae2284003e4f3af478ae1ac3",
+      "verdict": "hosted-comparative (publishable=true, release_eligible=false)",
+      "files": {
+        "comparisons": "runs/v040-release-43821212933/comparisons.tsv",
+        "provenance": "runs/v040-release-43821212933/provenance.tsv",
+        "summary": "runs/v040-release-43821212933/summary.tsv"
+      },
+      "trend_summary": {
+        "order": 3,
+        "payload_scope": "server-fortio-zstd-full-f2",
+        "by_arch": {
+          "amd64": {
+            "artifact_bytes": 9676666,
+            "stub_bytes": 3920032,
+            "native_bytes": 6852871,
+            "cold_memfd_startup_p50_ms": 39.419,
+            "cold_cache_startup_p50_ms": 45.987,
+            "warm_auto_startup_p50_ms": 20.095,
+            "max_rss_mib": 1137.74,
+            "http_p50_ms": 0.125,
+            "http_p99_ms": 0.226,
+            "http_qps": 999.48
+          },
+          "arm64": {
+            "artifact_bytes": 8796567,
+            "stub_bytes": 3604640,
+            "native_bytes": 6291719,
+            "cold_memfd_startup_p50_ms": 30.582,
+            "cold_cache_startup_p50_ms": 45.235,
+            "warm_auto_startup_p50_ms": 17.024,
+            "max_rss_mib": 1105.5,
+            "http_p50_ms": 0.088,
+            "http_p99_ms": 0.16,
+            "http_qps": 999.47
+          }
+        }
+      }
+    },
+    {
+      "run_id": "v031-release-39881545059",
+      "title": "v0.3.1 Release Server Suite (run 39881545059)",
+      "suite_kind": "release-server-suite",
+      "release_tag": "v0.3.1",
+      "is_pre_publication": false,
+      "commit": "94cb9f6ad26c14931ea28e53a8969f09790eff80",
+      "base_commit": "d3883d59674eb32351717f6d28744862d1cc45c9",
+      "workflow_run_id": "39881545059",
+      "workflow_attempt": "1",
+      "startup_protocol": "helper-spawn-to-ready-line-v2",
+      "workload": "fortio HTTP server (mixed, cpu, memory; standard \u0026 heavy)",
+      "runner_class": "github-hosted (ubuntu24, ubuntu24-arm64)",
+      "kernels": {
+        "amd64": "6.17.0-1022-azure",
+        "arm64": "6.17.0-1022-azure"
+      },
+      "architectures": [
+        "amd64",
+        "arm64"
+      ],
+      "archive_sha256": "b15e6d205721464c3938c75b77930a361e828574a6fdfd5926151dccf056eb8e",
+      "verdict": "hosted-comparative (publishable=true, release_eligible=false)",
+      "files": {
+        "comparisons": "runs/v031-release-39881545059/comparisons.tsv",
+        "provenance": "runs/v031-release-39881545059/provenance.tsv",
+        "summary": "runs/v031-release-39881545059/summary.tsv"
+      },
+      "trend_summary": {
+        "order": 2,
+        "payload_scope": "server-fortio-zstd-full-f2",
+        "by_arch": {
+          "amd64": {
+            "artifact_bytes": 9766263,
+            "stub_bytes": 3989664,
+            "native_bytes": 6869255,
+            "cold_memfd_startup_p50_ms": 32.119,
+            "cold_cache_startup_p50_ms": 73.174,
+            "warm_auto_startup_p50_ms": 17.984,
+            "max_rss_mib": 1128.83,
+            "http_p50_ms": 0.075,
+            "http_p99_ms": 0.132,
+            "http_qps": 999.48
+          },
+          "arm64": {
+            "artifact_bytes": 8946990,
+            "stub_bytes": 3735712,
+            "native_bytes": 6291719,
+            "cold_memfd_startup_p50_ms": 29.232,
+            "cold_cache_startup_p50_ms": 63.278,
+            "warm_auto_startup_p50_ms": 17.985,
+            "max_rss_mib": 1051.04,
+            "http_p50_ms": 0.076,
+            "http_p99_ms": 0.138,
+            "http_qps": 999.48
+          }
+        }
+      }
+    },
+    {
+      "run_id": "v030-release-38334917565",
+      "title": "v0.3.0 Release Server Suite (run 38334917565)",
+      "suite_kind": "release-server-suite",
+      "release_tag": "v0.3.0",
+      "is_pre_publication": false,
+      "commit": "d3883d59674eb32351717f6d28744862d1cc45c9",
+      "base_commit": "",
+      "workflow_run_id": "38334917565",
+      "workflow_attempt": "1",
+      "startup_protocol": "helper-spawn-to-ready-line-v2",
+      "workload": "fortio HTTP server (mixed, cpu, memory; standard \u0026 heavy)",
+      "runner_class": "github-hosted (ubuntu24, ubuntu24-arm64)",
+      "kernels": {
+        "amd64": "6.17.0-1022-azure",
+        "arm64": "6.17.0-1022-azure"
+      },
+      "architectures": [
+        "amd64",
+        "arm64"
+      ],
+      "archive_sha256": "220d25d25640555989211ce03d483776db9e5fa2b16662103b470e6a06b5efeb",
+      "verdict": "hosted-comparative (publishable=true, release_eligible=false)",
+      "files": {
+        "comparisons": "runs/v030-release-38334917565/comparisons.tsv",
+        "provenance": "runs/v030-release-38334917565/provenance.tsv",
+        "summary": "runs/v030-release-38334917565/summary.tsv"
+      },
+      "trend_summary": {
+        "order": 1,
+        "payload_scope": "server-fortio-zstd-full-f2",
+        "by_arch": {
+          "amd64": {
+            "artifact_bytes": 9763593,
+            "stub_bytes": 3977376,
+            "native_bytes": 6869255,
+            "cold_memfd_startup_p50_ms": 28.948,
+            "cold_cache_startup_p50_ms": 70.111,
+            "warm_auto_startup_p50_ms": 15.64,
+            "max_rss_mib": 1122.06,
+            "http_p50_ms": 0.083,
+            "http_p99_ms": 0.167,
+            "http_qps": 999.48
+          },
+          "arm64": {
+            "artifact_bytes": 8953354,
+            "stub_bytes": 3735712,
+            "native_bytes": 6291719,
+            "cold_memfd_startup_p50_ms": 31.689,
+            "cold_cache_startup_p50_ms": 52.694,
+            "warm_auto_startup_p50_ms": 17.785,
+            "max_rss_mib": 1060.46,
+            "http_p50_ms": 0.075,
+            "http_p99_ms": 0.138,
+            "http_qps": 999.48
+          }
+        }
+      }
+    }
+  ]
+}

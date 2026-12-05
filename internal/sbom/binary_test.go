@@ -345,3 +345,55 @@ func TestBinarySBOMAndEmitSPDXErrorPaths(t *testing.T) {
 	_, err = EmitSPDX(badLicCat)
 	require.Error(t, err)
 }
+
+func TestBinarySBOMMarshalErrors(t *testing.T) {
+	artifact := BinaryArtifact{
+		FileName:     "app",
+		BinarySHA256: digestFor("ok"),
+		Variants: []VariantInventory{{
+			Level:    "v1",
+			SHA256:   digestFor("v1"),
+			Settings: map[string]string{"GOOS": testBinaryOS},
+		}},
+	}
+	meta := GeneratorMetadata{Created: time.Date(2026, 12, 2, 12, 0, 0, 0, time.UTC)}
+
+	t.Run("variant_settings_marshal_error", func(t *testing.T) {
+		orig := marshalJSONFunc
+		t.Cleanup(func() { marshalJSONFunc = orig })
+		marshalJSONFunc = func(any) ([]byte, error) {
+			return nil, errors.New("injected settings marshal error")
+		}
+
+		_, err := GenerateBinaryCycloneDX(artifact, meta)
+		require.ErrorContains(t, err, "marshaling variant v1 build settings")
+		require.ErrorContains(t, err, "injected settings marshal error")
+	})
+
+	t.Run("cyclonedx_bom_marshal_error", func(t *testing.T) {
+		orig := marshalIndentJSONFunc
+		t.Cleanup(func() { marshalIndentJSONFunc = orig })
+		marshalIndentJSONFunc = func(any, string, string) ([]byte, error) {
+			return nil, errors.New("injected cdx marshal error")
+		}
+
+		_, err := GenerateBinaryCycloneDX(artifact, meta)
+		require.ErrorContains(t, err, "marshaling CycloneDX 1.7 SBOM")
+		require.ErrorContains(t, err, "injected cdx marshal error")
+	})
+
+	t.Run("spdx_document_marshal_error", func(t *testing.T) {
+		cat, err := ReadCycloneDX(fixture(t, "archive.cdx.json"))
+		require.NoError(t, err)
+
+		orig := marshalIndentJSONFunc
+		t.Cleanup(func() { marshalIndentJSONFunc = orig })
+		marshalIndentJSONFunc = func(any, string, string) ([]byte, error) {
+			return nil, errors.New("injected spdx marshal error")
+		}
+
+		_, err = EmitSPDX(cat)
+		require.ErrorContains(t, err, "marshaling SPDX 3.0.1 document")
+		require.ErrorContains(t, err, "injected spdx marshal error")
+	})
+}

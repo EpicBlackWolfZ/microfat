@@ -1,4 +1,4 @@
-{{/* Table of Contents (overrides Hextra editURL base/sourceDir calculation for parent mounts) */}}
+{{/* Table of Contents (uses utils/repo-path.html for Diátaxis single-source editURL resolution) */}}
 {{- $toc := .Params.toc | default true -}}
 {{- $onThisPage := (T "onThisPage") | default "On this page"}}
 {{- $tags := (T "tags") | default "Tags"}}
@@ -42,29 +42,11 @@
           {{- with .Params.editURL -}}
             {{- $editURL = . -}}
           {{- else -}}
-            {{- with .File -}}
-              {{- $path := replace .Path "\\" "/" -}}
-              {{- $repoRel := "" -}}
-              {{- if eq $path "overview.md" -}}
-                {{- $repoRel = "README.md" -}}
-              {{- else if eq $path "security.md" -}}
-                {{- $repoRel = "SECURITY.md" -}}
-              {{- else if eq $path "accessibility.md" -}}
-                {{- $repoRel = "ACCESSIBILITY.md" -}}
-              {{- else if eq $path "contributing.md" -}}
-                {{- $repoRel = "CONTRIBUTING.md" -}}
-              {{- else if eq $path "examples/demo.md" -}}
-                {{- $repoRel = "examples/demo/README.md" -}}
-              {{- else if and (hasPrefix $path "docs/") (hasSuffix $path "/_index.md") -}}
-                {{- $repoRel = printf "%s/README.md" (strings.TrimSuffix "/_index.md" $path) -}}
-              {{- else if hasPrefix $path "docs/" -}}
-                {{- $repoRel = $path -}}
-              {{- end -}}
-              {{- if ne $repoRel "" -}}
-                {{- $editBase := strings.TrimSuffix "/" (site.Params.editURL.base | default "https://github.com/nodewright/microfat/edit/main") -}}
-                {{- $editBase = strings.TrimSuffix "/docs" $editBase -}}
-                {{- $editURL = urls.JoinPath $editBase $repoRel -}}
-              {{- end -}}
+            {{- $repoRel := partial "utils/repo-path.html" . -}}
+            {{- if ne $repoRel "" -}}
+              {{- $editBase := strings.TrimSuffix "/" (site.Params.editURL.base | default "https://github.com/nodewright/microfat/edit/main") -}}
+              {{- $editBase = strings.TrimSuffix "/docs" $editBase -}}
+              {{- $editURL = urls.JoinPath $editBase $repoRel -}}
             {{- end -}}
           {{- end -}}
           {{- if ne $editURL "" -}}

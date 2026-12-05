@@ -54,7 +54,10 @@ const (
 	exeTrailerMagic            = "\x00\xFA\x7FMICRO"
 	exeIndexMagicV2            = "\x00\xFAM2"
 	exeFormatVersion2          = 2
+	exeIndexMagicV3            = "\x00\xFAM3"
+	exeFormatVersion3          = 3
 	exeMaxIndexSize      int64 = 1024 * 1024
+	exeMaxIndexSizeV3    int64 = 16 * 1024 * 1024
 	exeMaxDictionarySize int64 = 1024 * 1024
 	exeMaxPayloadSize    int64 = 1024 * 1024 * 1024
 	exeBinaryHeaderSize        = 34
@@ -65,9 +68,28 @@ const (
 	exeDictIDStart             = 30
 	exeSHA256HexLen            = 64
 	exeUint16LenSize           = 2
+	exeUint32FieldSize         = 4
 	exeUint64FieldSize         = 8
 	exeVariantNumericCnt       = 3
 	exeDeletedSuffix           = " (deleted)"
+
+	exeV3MinHeaderLen              = 21
+	exeV3DictHdrLen                = 48
+	exeV3BlockWireSize             = 49
+	exeV3MaxBlocks                 = 65536
+	exeV3MaxVariants               = 32
+	exeV3MaxExtents                = 65536
+	exeV3MaxBlockRawSize     int64 = 4 * 1024 * 1024
+	exeV3FlagHasDict         byte  = 0x01
+	exeV3VariantFlagFiltered byte  = 0x01
+	exeV3ExtentFlagFiltered  byte  = 0x01
+	exeV3CodecNone           byte  = 0
+	exeV3CodecLZ4            byte  = 2
+	exeV3MachineNone               = 0
+	exeV3MachineX86_64             = 62
+	exeV3MachineAArch64            = 183
+	exeV3ExecRangeLen              = 16
+	exeV3MinExtentLen              = 17
 )
 
 type resolverDeps struct {
@@ -127,7 +149,7 @@ func defaultHashSelfExe() (int64, string, error) {
 // For native execution it ignores inherited MICROFAT_* environment variables and verifies the
 // resolved physical executable matches the kernel's running image. For memfd or cache dispatch on Linux,
 // it verifies MICROFAT_ORIGINAL_EXE against the running payload's size, SHA-256 digest, and embedded
-// Format v2 index before returning the outer fat binary path.
+// Format v2 or Format v3 index before returning the outer fat binary path.
 func ResolveVerifiedExecutable() (VerifiedExecutable, error) {
 	return resolveVerifiedExecutableWithDeps(defaultResolverDeps())
 }
@@ -275,7 +297,7 @@ func resolveDispatchedExecutable(origin ExecutionOrigin, deps resolverDeps) (Ver
 	}
 	defer func() { _ = f.Close() }()
 
-	idx, err := readContainerIndexV2(f, info.Size())
+	idx, err := readContainerIndex(f, info.Size())
 	if err != nil {
 		return VerifiedExecutable{}, err
 	}
@@ -380,25 +402,25 @@ func isInsideCacheExeTarget(target string, deps resolverDeps) bool {
 	return false
 }
 
-type containerVariantV2 struct {
+type containerVariant struct {
 	level            string
 	uncompressedSize int64
 	sha256           string
 }
 
-type containerIndexV2 struct {
+type containerIndex struct {
 	targetArch string
-	variants   []containerVariantV2
+	variants   []containerVariant
 }
 
-func (idx *containerIndexV2) findVariant(level string) (containerVariantV2, bool) {
+func (idx *containerIndex) findVariant(level string) (containerVariant, bool) {
 	want := normalizeVariantLevel(level)
 	for _, v := range idx.variants {
 		if normalizeVariantLevel(v.level) == want {
 			return v, true
 		}
 	}
-	return containerVariantV2{}, false
+	return containerVariant{}, false
 }
 
 func normalizeVariantLevel(level string) string {
@@ -411,7 +433,7 @@ func normalizeVariantLevel(level string) string {
 	return s
 }
 
-func readContainerIndexV2(r io.ReaderAt, totalSize int64) (*containerIndexV2, error) {
+func readContainerIndex(r io.ReaderAt, totalSize int64) (*containerIndex, error) {
 	if totalSize < exeTrailerSize {
 		return nil, fmt.Errorf("%w: file size %d smaller than trailer", ErrInvalidContainer, totalSize)
 	}
@@ -425,12 +447,12 @@ func readContainerIndexV2(r io.ReaderAt, totalSize int64) (*containerIndexV2, er
 
 	idxOffU64 := binary.LittleEndian.Uint64(trailer[0:exeUint64FieldSize])
 	idxSizeU64 := binary.LittleEndian.Uint64(trailer[exeUint64FieldSize:exeTrailerHashStart])
-	if idxOffU64 > math.MaxInt64 || idxSizeU64 == 0 || idxSizeU64 > uint64(exeMaxIndexSize) {
+	if idxOffU64 > math.MaxInt64 || idxSizeU64 == 0 || idxSizeU64 > uint64(exeMaxIndexSizeV3) {
 		return nil, fmt.Errorf("%w: invalid index offset or size", ErrInvalidContainer)
 	}
-	// #nosec G115 -- bounds checked against math.MaxInt64 and exeMaxIndexSize above
+	// #nosec G115 -- bounds checked against math.MaxInt64 and exeMaxIndexSizeV3 above
 	idxOffset := int64(idxOffU64)
-	// #nosec G115 -- bounded <= exeMaxIndexSize
+	// #nosec G115 -- bounded <= exeMaxIndexSizeV3
 	idxSize := int64(idxSizeU64)
 	trailerPos := totalSize - exeTrailerSize
 	if idxOffset > trailerPos || idxSize != trailerPos-idxOffset {
@@ -445,11 +467,24 @@ func readContainerIndexV2(r io.ReaderAt, totalSize int64) (*containerIndexV2, er
 	if string(sum[:]) != string(trailer[exeTrailerHashStart:exeTrailerHashEnd]) {
 		return nil, fmt.Errorf("%w: index SHA-256 checksum mismatch", ErrInvalidContainer)
 	}
+	if len(rawIdx) < exeMagicLen {
+		return nil, fmt.Errorf("%w: truncated binary index", ErrInvalidContainer)
+	}
 
-	return parseContainerIndexV2(rawIdx, idxOffset)
+	switch string(rawIdx[:exeMagicLen]) {
+	case exeIndexMagicV2:
+		if int64(len(rawIdx)) > exeMaxIndexSize {
+			return nil, fmt.Errorf("%w: format v2 index size %d exceeds %d", ErrInvalidContainer, len(rawIdx), exeMaxIndexSize)
+		}
+		return parseContainerIndexV2(rawIdx, idxOffset)
+	case exeIndexMagicV3:
+		return parseContainerIndexV3(rawIdx, idxOffset)
+	default:
+		return nil, fmt.Errorf("%w: invalid binary index magic", ErrInvalidContainer)
+	}
 }
 
-func parseContainerIndexV2(data []byte, indexOffset int64) (*containerIndexV2, error) {
+func parseContainerIndexV2(data []byte, indexOffset int64) (*containerIndex, error) {
 	if len(data) < exeBinaryHeaderSize {
 		return nil, fmt.Errorf("%w: truncated binary index", ErrInvalidContainer)
 	}
@@ -502,7 +537,7 @@ func parseContainerIndexV2(data []byte, indexOffset int64) (*containerIndexV2, e
 		return nil, err
 	}
 
-	variants := make([]containerVariantV2, 0, varCount)
+	variants := make([]containerVariant, 0, varCount)
 	lastEnd := dictEnd
 	for range varCount {
 		entry, nextEnd, nextPos, err := parseContainerVariant(data, pos, indexOffset, lastEnd)
@@ -516,7 +551,277 @@ func parseContainerIndexV2(data []byte, indexOffset int64) (*containerIndexV2, e
 	if pos != len(data) {
 		return nil, fmt.Errorf("%w: trailing index bytes", ErrInvalidContainer)
 	}
-	return &containerIndexV2{targetArch: targetArch, variants: variants}, nil
+	return &containerIndex{targetArch: targetArch, variants: variants}, nil
+}
+
+func parseContainerIndexV3(data []byte, indexOffset int64) (*containerIndex, error) {
+	targetArch, machine, dictEnd, pos, err := parseV3Header(data, indexOffset)
+	if err != nil {
+		return nil, err
+	}
+	blockRawSizes, pos, err := parseV3BlockPool(data, pos, indexOffset, dictEnd)
+	if err != nil {
+		return nil, err
+	}
+	variants, pos, err := parseV3Variants(data, pos, machine, blockRawSizes)
+	if err != nil {
+		return nil, err
+	}
+	if pos != len(data) {
+		return nil, fmt.Errorf("%w: trailing index bytes", ErrInvalidContainer)
+	}
+	return &containerIndex{targetArch: targetArch, variants: variants}, nil
+}
+
+func parseV3Header(data []byte, indexOffset int64) (string, uint16, int64, int, error) {
+	if len(data) < exeV3MinHeaderLen {
+		return "", 0, 0, 0, fmt.Errorf("%w: truncated v3 binary index", ErrInvalidContainer)
+	}
+	if string(data[:exeMagicLen]) != exeIndexMagicV3 {
+		return "", 0, 0, 0, fmt.Errorf("%w: invalid v3 binary index magic", ErrInvalidContainer)
+	}
+	version := binary.LittleEndian.Uint16(data[exeVersionOffset : exeVersionOffset+exeUint16LenSize])
+	if version != exeFormatVersion3 {
+		return "", 0, 0, 0, fmt.Errorf("%w: unsupported format version %d", ErrInvalidContainer, version)
+	}
+	pos := exeVersionOffset + exeUint16LenSize
+
+	appNameLen, pos, err := decodeContainerUint16(data, pos)
+	if err != nil {
+		return "", 0, 0, 0, err
+	}
+	if appNameLen > len(data)-pos {
+		return "", 0, 0, 0, fmt.Errorf("%w: truncated v3 app name", ErrInvalidContainer)
+	}
+	pos += appNameLen
+
+	targetOS, pos, err := decodeContainerUint8Str(data, pos)
+	if err != nil {
+		return "", 0, 0, 0, err
+	}
+	if targetOS == "" {
+		return "", 0, 0, 0, fmt.Errorf("%w: empty v3 target os", ErrInvalidContainer)
+	}
+	targetArch, pos, err := decodeContainerUint8Str(data, pos)
+	if err != nil {
+		return "", 0, 0, 0, err
+	}
+	if targetArch == "" {
+		return "", 0, 0, 0, fmt.Errorf("%w: empty v3 target arch", ErrInvalidContainer)
+	}
+	if len(data)-pos < exeUint64FieldSize {
+		return "", 0, 0, 0, fmt.Errorf("%w: truncated v3 created timestamp", ErrInvalidContainer)
+	}
+	pos += exeUint64FieldSize
+
+	machineInt, pos, err := decodeContainerUint16(data, pos)
+	if err != nil {
+		return "", 0, 0, 0, err
+	}
+	if machineInt != exeV3MachineNone && machineInt != exeV3MachineX86_64 && machineInt != exeV3MachineAArch64 {
+		return "", 0, 0, 0, fmt.Errorf("%w: unsupported v3 machine %d", ErrInvalidContainer, machineInt)
+	}
+	// #nosec G115 -- machineInt validated in {0, 62, 183}
+	machine := uint16(machineInt)
+
+	if pos >= len(data) {
+		return "", 0, 0, 0, fmt.Errorf("%w: truncated v3 index flags", ErrInvalidContainer)
+	}
+	flags := data[pos]
+	pos++
+	if (flags &^ exeV3FlagHasDict) != 0 {
+		return "", 0, 0, 0, fmt.Errorf("%w: nonzero reserved v3 index flags 0x%02x", ErrInvalidContainer, flags)
+	}
+
+	var dictEnd int64
+	if (flags & exeV3FlagHasDict) != 0 {
+		if len(data)-pos < exeV3DictHdrLen {
+			return "", 0, 0, 0, fmt.Errorf("%w: truncated v3 dictionary metadata", ErrInvalidContainer)
+		}
+		dictOffU64 := binary.LittleEndian.Uint64(data[pos : pos+exeUint64FieldSize])
+		dictSizeU32 := binary.LittleEndian.Uint32(data[pos+exeUint64FieldSize : pos+exeUint64FieldSize+exeUint32FieldSize])
+		pos += exeV3DictHdrLen
+
+		if dictOffU64 > math.MaxInt64 || dictSizeU32 == 0 || int64(dictSizeU32) > exeMaxDictionarySize {
+			return "", 0, 0, 0, fmt.Errorf("%w: invalid v3 dictionary bounds", ErrInvalidContainer)
+		}
+		// #nosec G115 -- checked <= math.MaxInt64 above
+		dictOff := int64(dictOffU64)
+		dictSize := int64(dictSizeU32)
+		if dictOff > indexOffset || dictSize > indexOffset-dictOff {
+			return "", 0, 0, 0, fmt.Errorf("%w: v3 dictionary exceeds index offset", ErrInvalidContainer)
+		}
+		dictEnd = dictOff + dictSize
+	}
+	return targetArch, machine, dictEnd, pos, nil
+}
+
+func parseV3BlockPool(data []byte, pos int, indexOffset, dictEnd int64) ([]uint32, int, error) {
+	blockCount, pos, err := decodeContainerUint32(data, pos)
+	if err != nil {
+		return nil, 0, err
+	}
+	if blockCount == 0 || int64(blockCount) > exeV3MaxBlocks {
+		return nil, 0, fmt.Errorf("%w: v3 block count %d out of range", ErrInvalidContainer, blockCount)
+	}
+	if int64(blockCount)*exeV3BlockWireSize > int64(len(data)-pos) {
+		return nil, 0, fmt.Errorf("%w: truncated v3 block pool", ErrInvalidContainer)
+	}
+
+	blockRawSizes := make([]uint32, blockCount)
+	lastEnd := dictEnd
+	for i := range blockCount {
+		blkOffU64 := binary.LittleEndian.Uint64(data[pos : pos+exeUint64FieldSize])
+		compSizeU32 := binary.LittleEndian.Uint32(data[pos+exeUint64FieldSize : pos+exeUint64FieldSize+exeUint32FieldSize])
+		rawSizeOffset := exeUint64FieldSize + exeUint32FieldSize
+		rawSizeU32 := binary.LittleEndian.Uint32(data[pos+rawSizeOffset : pos+rawSizeOffset+exeUint32FieldSize])
+		codec := data[pos+rawSizeOffset+exeUint32FieldSize]
+		pos += exeV3BlockWireSize
+
+		if blkOffU64 > math.MaxInt64 || compSizeU32 == 0 || rawSizeU32 == 0 || int64(rawSizeU32) > exeV3MaxBlockRawSize {
+			return nil, 0, fmt.Errorf("%w: invalid v3 block %d sizes or offset", ErrInvalidContainer, i)
+		}
+		if codec > exeV3CodecLZ4 || (codec == exeV3CodecNone && compSizeU32 != rawSizeU32) {
+			return nil, 0, fmt.Errorf("%w: invalid v3 block %d codec %d", ErrInvalidContainer, i, codec)
+		}
+		// #nosec G115 -- checked <= math.MaxInt64 above
+		blkOff := int64(blkOffU64)
+		compSize := int64(compSizeU32)
+		if blkOff < lastEnd || blkOff > indexOffset || compSize > indexOffset-blkOff {
+			return nil, 0, fmt.Errorf("%w: overlapping or out-of-bounds v3 block %d", ErrInvalidContainer, i)
+		}
+		lastEnd = blkOff + compSize
+		blockRawSizes[i] = rawSizeU32
+	}
+	return blockRawSizes, pos, nil
+}
+
+func parseV3Variants(data []byte, pos int, machine uint16, blockRawSizes []uint32) ([]containerVariant, int, error) {
+	variantCount, pos, err := decodeContainerUint32(data, pos)
+	if err != nil {
+		return nil, 0, err
+	}
+	if variantCount == 0 || int64(variantCount) > exeV3MaxVariants {
+		return nil, 0, fmt.Errorf("%w: v3 variant count %d out of range", ErrInvalidContainer, variantCount)
+	}
+
+	variants := make([]containerVariant, 0, variantCount)
+	for range variantCount {
+		level, nextPos, err := decodeContainerUint8Str(data, pos)
+		if err != nil {
+			return nil, 0, err
+		}
+		pos = nextPos
+		if strings.TrimSpace(level) == "" {
+			return nil, 0, fmt.Errorf("%w: empty v3 variant level", ErrInvalidContainer)
+		}
+		if pos >= len(data) {
+			return nil, 0, fmt.Errorf("%w: truncated v3 variant flags", ErrInvalidContainer)
+		}
+		vFlags := data[pos]
+		pos++
+		if (vFlags &^ exeV3VariantFlagFiltered) != 0 {
+			return nil, 0, fmt.Errorf("%w: nonzero reserved v3 variant flags 0x%02x", ErrInvalidContainer, vFlags)
+		}
+		if len(data)-pos < exeUint64FieldSize+digestBytes {
+			return nil, 0, fmt.Errorf("%w: truncated v3 variant header", ErrInvalidContainer)
+		}
+		uncompSize := binary.LittleEndian.Uint64(data[pos : pos+exeUint64FieldSize])
+		pos += exeUint64FieldSize
+		if uncompSize == 0 || uncompSize > uint64(exeMaxPayloadSize) {
+			return nil, 0, fmt.Errorf("%w: invalid v3 variant uncompressed size %d", ErrInvalidContainer, uncompSize)
+		}
+		origSHA := data[pos : pos+digestBytes]
+		pos += digestBytes
+
+		pos, err = parseV3VariantExecRanges(data, pos, uncompSize)
+		if err != nil {
+			return nil, 0, err
+		}
+		pos, err = parseV3VariantExtents(data, pos, machine, blockRawSizes, uncompSize)
+		if err != nil {
+			return nil, 0, err
+		}
+
+		// #nosec G115 -- bounded <= exeMaxPayloadSize
+		variants = append(variants, containerVariant{
+			level:            level,
+			uncompressedSize: int64(uncompSize),
+			sha256:           hex.EncodeToString(origSHA),
+		})
+	}
+	return variants, pos, nil
+}
+
+func parseV3VariantExecRanges(data []byte, pos int, uncompSize uint64) (int, error) {
+	rangeCount, pos, err := decodeContainerUint32(data, pos)
+	if err != nil {
+		return 0, err
+	}
+	if int64(rangeCount) > int64(len(data)-pos)/exeV3ExecRangeLen {
+		return 0, fmt.Errorf("%w: truncated v3 exec ranges", ErrInvalidContainer)
+	}
+	for range rangeCount {
+		start := binary.LittleEndian.Uint64(data[pos : pos+exeUint64FieldSize])
+		end := binary.LittleEndian.Uint64(data[pos+exeUint64FieldSize : pos+exeV3ExecRangeLen])
+		pos += exeV3ExecRangeLen
+		if start >= end || end > uncompSize {
+			return 0, fmt.Errorf("%w: invalid v3 exec range [%d, %d)", ErrInvalidContainer, start, end)
+		}
+	}
+	return pos, nil
+}
+
+func parseV3VariantExtents(
+	data []byte,
+	pos int,
+	machine uint16,
+	blockRawSizes []uint32,
+	uncompSize uint64,
+) (int, error) {
+	extentCount, pos, err := decodeContainerUint32(data, pos)
+	if err != nil {
+		return 0, err
+	}
+	if extentCount == 0 || int64(extentCount) > exeV3MaxExtents {
+		return 0, fmt.Errorf("%w: v3 extent count %d out of range", ErrInvalidContainer, extentCount)
+	}
+	if int64(extentCount) > int64(len(data)-pos)/exeV3MinExtentLen {
+		return 0, fmt.Errorf("%w: truncated v3 extents", ErrInvalidContainer)
+	}
+
+	// #nosec G115 -- len(blockRawSizes) bounded <= exeV3MaxBlocks
+	blockCount := uint32(len(blockRawSizes))
+	expectedOff := uint64(0)
+	for range extentCount {
+		if len(data)-pos < exeV3MinExtentLen {
+			return 0, fmt.Errorf("%w: truncated v3 extent", ErrInvalidContainer)
+		}
+		blockIdx := binary.LittleEndian.Uint32(data[pos : pos+exeUint32FieldSize])
+		vOff := binary.LittleEndian.Uint64(data[pos+exeUint32FieldSize : pos+exeUint32FieldSize+exeUint64FieldSize])
+		lenOff := exeUint32FieldSize + exeUint64FieldSize
+		length := binary.LittleEndian.Uint32(data[pos+lenOff : pos+lenOff+exeUint32FieldSize])
+		extFlags := data[pos+lenOff+exeUint32FieldSize]
+		pos += exeV3MinExtentLen
+
+		if blockIdx >= blockCount || (extFlags&^exeV3ExtentFlagFiltered) != 0 {
+			return 0, fmt.Errorf("%w: invalid v3 extent block %d or flags 0x%02x", ErrInvalidContainer, blockIdx, extFlags)
+		}
+		if (extFlags & exeV3ExtentFlagFiltered) != 0 {
+			if machine == exeV3MachineNone || len(data)-pos < exeUint32FieldSize {
+				return 0, fmt.Errorf("%w: invalid or truncated filtered v3 extent", ErrInvalidContainer)
+			}
+			pos += exeUint32FieldSize
+		}
+		if vOff != expectedOff || length != blockRawSizes[blockIdx] || uint64(length) > uncompSize-vOff {
+			return 0, fmt.Errorf("%w: non-contiguous or mismatched v3 extent", ErrInvalidContainer)
+		}
+		expectedOff += uint64(length)
+	}
+	if expectedOff != uncompSize {
+		return 0, fmt.Errorf("%w: v3 extents cover %d bytes, expected %d", ErrInvalidContainer, expectedOff, uncompSize)
+	}
+	return pos, nil
 }
 
 func validateContainerDictBounds(indexOffset, dictOff, dictSize int64, dictID uint32, dictSHA string) (int64, error) {
@@ -532,48 +837,48 @@ func validateContainerDictBounds(indexOffset, dictOff, dictSize int64, dictID ui
 	return dictOff + dictSize, nil
 }
 
-func parseContainerVariant(data []byte, pos int, indexOffset, lastEnd int64) (containerVariantV2, int64, int, error) {
+func parseContainerVariant(data []byte, pos int, indexOffset, lastEnd int64) (containerVariant, int64, int, error) {
 	level, pos, err := decodeContainerUint8Str(data, pos)
 	if err != nil {
-		return containerVariantV2{}, 0, 0, err
+		return containerVariant{}, 0, 0, err
 	}
 	const numBytes = exeVariantNumericCnt * exeUint64FieldSize
 	if pos+numBytes > len(data) {
-		return containerVariantV2{}, 0, 0, fmt.Errorf("%w: truncated variant header", ErrInvalidContainer)
+		return containerVariant{}, 0, 0, fmt.Errorf("%w: truncated variant header", ErrInvalidContainer)
 	}
 	vOff, err := decodeContainerInt64(data[pos : pos+exeUint64FieldSize])
 	if err != nil {
-		return containerVariantV2{}, 0, 0, err
+		return containerVariant{}, 0, 0, err
 	}
 	compSize, err := decodeContainerInt64(data[pos+exeUint64FieldSize : pos+2*exeUint64FieldSize])
 	if err != nil {
-		return containerVariantV2{}, 0, 0, err
+		return containerVariant{}, 0, 0, err
 	}
 	uncompSize, err := decodeContainerInt64(data[pos+2*exeUint64FieldSize : pos+numBytes])
 	if err != nil {
-		return containerVariantV2{}, 0, 0, err
+		return containerVariant{}, 0, 0, err
 	}
 	pos += numBytes
 
 	shaStr, pos, err := decodeContainerUint8Str(data, pos)
 	if err != nil {
-		return containerVariantV2{}, 0, 0, err
+		return containerVariant{}, 0, 0, err
 	}
 	if _, pos, err = decodeContainerUint8Str(data, pos); err != nil { // compression
-		return containerVariantV2{}, 0, 0, err
+		return containerVariant{}, 0, 0, err
 	}
 
 	if vOff <= 0 || compSize <= 0 || uncompSize <= 0 || uncompSize > exeMaxPayloadSize {
-		return containerVariantV2{}, 0, 0, fmt.Errorf("%w: invalid variant offset or sizes", ErrInvalidContainer)
+		return containerVariant{}, 0, 0, fmt.Errorf("%w: invalid variant offset or sizes", ErrInvalidContainer)
 	}
 	if vOff < lastEnd || vOff > indexOffset || compSize > indexOffset-vOff {
-		return containerVariantV2{}, 0, 0, fmt.Errorf("%w: overlapping or out-of-bounds variant segment", ErrInvalidContainer)
+		return containerVariant{}, 0, 0, fmt.Errorf("%w: overlapping or out-of-bounds variant segment", ErrInvalidContainer)
 	}
 	if !isHexSHA256(shaStr) {
-		return containerVariantV2{}, 0, 0, fmt.Errorf("%w: invalid variant SHA-256", ErrInvalidContainer)
+		return containerVariant{}, 0, 0, fmt.Errorf("%w: invalid variant SHA-256", ErrInvalidContainer)
 	}
 
-	return containerVariantV2{
+	return containerVariant{
 		level:            level,
 		uncompressedSize: uncompSize,
 		sha256:           strings.ToLower(shaStr),
@@ -594,6 +899,13 @@ func decodeContainerUint16(data []byte, pos int) (int, int, error) {
 		return 0, 0, fmt.Errorf("%w: truncated uint16 field", ErrInvalidContainer)
 	}
 	return int(binary.LittleEndian.Uint16(data[pos : pos+exeUint16LenSize])), pos + exeUint16LenSize, nil
+}
+
+func decodeContainerUint32(data []byte, pos int) (uint32, int, error) {
+	if pos+exeUint32FieldSize > len(data) {
+		return 0, 0, fmt.Errorf("%w: truncated uint32 field", ErrInvalidContainer)
+	}
+	return binary.LittleEndian.Uint32(data[pos : pos+exeUint32FieldSize]), pos + exeUint32FieldSize, nil
 }
 
 func decodeContainerUint8Str(data []byte, pos int) (string, int, error) {

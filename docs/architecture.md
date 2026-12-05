@@ -265,9 +265,9 @@ authenticate the complete distribution externally before execution. Cache hashin
 and normal ELF startup still apply. A successful cold memfd launch leaves no persistent cache,
 so use prewarming or explicit cache mode to populate one.
 
-The [startup measurements](cache-first-startup.md) compare full-process cold and warm launches
+The [startup measurements](research/cache-first-startup.md) compare full-process cold and warm launches
 across formats, stub profiles, codecs and execution modes with identical tuning.
-The [verified-descriptor confirmation protocol](verified-cache-handoff-confirmation.md) freezes
+The [verified-descriptor confirmation protocol](research/verified-cache-handoff-confirmation.md) freezes
 the separate native cold-materialization experiment and unchanged warm-cache/memfd controls.
 
 Read-only roots can use a valid executable warm entry or sealed memfd without cache writes.
@@ -283,7 +283,7 @@ If neither executes, cold disk fallback requires writable cache storage. See the
 
 Selection checks exact feature requirements before applying policy/ranking; ARM
 v8/v9 branches do not form a numeric compatibility ladder. The
-[requirements-exact evaluation](requirements-exact-selection-results.md) retains
+[requirements-exact evaluation](research/requirements-exact-selection-results.md) retains
 the simpler selector after the test-only mask candidate missed its fixed gates.
 AMD64 architecture aliases `amd64`, `x86_64` and `x86-64` share compatibility and
 safe AVX-512 policy behavior; forced levels retain their explicit precedence.

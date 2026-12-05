@@ -20,7 +20,7 @@ func TestStudySelection(t *testing.T) {
 	isolated, err := selectStudy(isolatedStudy)
 	require.NoError(t, err)
 	require.True(t, isolated.Isolated)
-	require.Equal(t, "docs/codec-policy-isolated.md", isolated.Protocol)
+	require.Equal(t, "docs/research/codec-policy-isolated.md", isolated.Protocol)
 	_, err = selectStudy("unexpected")
 	require.Error(t, err)
 }

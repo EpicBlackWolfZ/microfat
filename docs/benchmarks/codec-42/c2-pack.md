@@ -5,7 +5,7 @@ Each setting has three successful rounds. Wall and CPU are median milliseconds;
 RSS is maximum wait4 KiB, including pre-exec parent/shared-mm accounting.
 It does not isolate codec memory. Complete bytes include the full stub, stored
 dictionary, frames, index and trailer. No C1 timings are included.
-See [disposition](../../codec-policy-results.md).
+See [disposition](../../research/codec-policy-results.md).
 
 | Family | Build / fixture | Setting | Complete bytes | Wall ms | CPU ms | Observed wait4 RSS KiB |
 | --- | --- | --- | ---: | ---: | ---: | ---: |

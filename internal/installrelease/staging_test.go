@@ -39,3 +39,16 @@ func TestStagingRequiresProtectedAncestors(t *testing.T) {
 	require.NoError(t, err)
 	require.NoError(t, os.Remove(dir))
 }
+
+func TestStagingImplicitTempDirTrailingSlash(t *testing.T) {
+	root := t.TempDir()
+	t.Setenv("TMPDIR", root+"/")
+
+	_, err := Staging(root + "/")
+	require.Error(t, err)
+
+	dir, err := Staging("")
+	require.NoError(t, err)
+	require.DirExists(t, dir)
+	require.NoError(t, os.Remove(dir))
+}

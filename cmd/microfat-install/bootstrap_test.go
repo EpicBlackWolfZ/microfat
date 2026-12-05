@@ -14,6 +14,8 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
+const scenarioImplicitTmpdirTrailingSlash = "implicit-tmpdir-trailing-slash"
+
 // Mocks exercise the shell trust boundary, not cryptography. The real signed
 // published fixtures are verified separately by installrelease's Cosign tests.
 func TestBootstrapTrustBoundary(t *testing.T) {
@@ -21,7 +23,7 @@ func TestBootstrapTrustBoundary(t *testing.T) {
 	for _, scenario := range []string{"success", "arm64", "verifier-tamper", "downloaded-verifier-tamper", "helper-tamper",
 		"signature", "missing-checksum", "duplicate-checksum", "invalid-checksum", "download-failure", "unsupported",
 		"relative-stage", "writable-stage", "symlink-stage", "symlink-stage-trailing-slash", "dir-stage-trailing-slash",
-		"writable-verifier", "hardlink-verifier", "noexec-staging"} {
+		scenarioImplicitTmpdirTrailingSlash, "writable-verifier", "hardlink-verifier", "noexec-staging"} {
 		t.Run(scenario, func(t *testing.T) {
 			t.Parallel()
 			root := t.TempDir()
@@ -117,16 +119,22 @@ esac
 			if scenario == "relative-stage" {
 				stage = "relative"
 			}
-			args := []string{"../../scripts/install.sh", "--version", "0.2.5", "--staging-dir", stage,
+			args := []string{"../../scripts/install.sh", "--version", "0.2.5",
 				"--bin-dir", "/custom bin", "--store-dir", "/custom store"}
+			if scenario != scenarioImplicitTmpdirTrailingSlash {
+				args = append(args, "--staging-dir", stage)
+			}
 			if scenario != "downloaded-verifier-tamper" {
 				args = append(args, "--cosign", filepath.Join(root, "verifier"), "--cosign-sha256", pin)
 			}
 			cmd := exec.CommandContext(t.Context(), "/bin/bash", args...)
 			cmd.Env = []string{"PATH=" + bin, "TEST_ROOT=" + root, "TEST_ARCH=" + uname, "TEST_SCENARIO=" + scenario,
 				"COSIGN_FAKE=do-not-inherit", "SIGSTORE_FAKE=do-not-inherit"}
+			if scenario == scenarioImplicitTmpdirTrailingSlash {
+				cmd.Env = append(cmd.Env, "TMPDIR="+root+"/")
+			}
 			output, err := cmd.CombinedOutput()
-			if scenario == "success" || scenario == "arm64" {
+			if scenario == "success" || scenario == "arm64" || scenario == scenarioImplicitTmpdirTrailingSlash {
 				require.NoError(t, err, "%s", output)
 				installed, err := os.ReadFile(filepath.Join(root, "installed"))
 				require.NoError(t, err)
@@ -162,6 +170,11 @@ esac
 			staging, err := filepath.Glob(filepath.Join(stage, "microfat-bootstrap.*"))
 			require.NoError(t, err)
 			assert.Empty(t, staging, "bootstrap cleans its private temporary directory")
+			if scenario == scenarioImplicitTmpdirTrailingSlash {
+				tmpDirs, globErr := filepath.Glob(filepath.Join(root, "tmp.*"))
+				require.NoError(t, globErr)
+				assert.Empty(t, tmpDirs, "bootstrap cleans implicit temporary directory")
+			}
 		})
 	}
 }

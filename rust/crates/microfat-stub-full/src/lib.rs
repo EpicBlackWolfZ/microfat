@@ -11,6 +11,7 @@ pub mod prewarm;
 pub mod trim;
 
 use alloc::string::String;
+use alloc::vec;
 use alloc::vec::Vec;
 
 pub(crate) fn join_strs(parts: &[&str]) -> String {
@@ -259,7 +260,7 @@ fn summarize_v3_variant<'a>(
     let mut has_block = false;
     let mut comp_size = 0u64;
     let mut comp_name: Option<&'static str> = None;
-    let mut seen: Vec<u32> = Vec::with_capacity(v.extent_count as usize);
+    let mut seen = vec![0u64; (parsed.block_count as usize).div_ceil(64)];
 
     for ext in v.extents(parsed.header.machine).flatten() {
         let Some(blk) = parsed.block_meta(ext.block_idx) else {
@@ -269,9 +270,14 @@ fn summarize_v3_variant<'a>(
             min_offset = blk.offset;
             has_block = true;
         }
-        if !seen.contains(&ext.block_idx) {
-            seen.push(ext.block_idx);
-            comp_size = comp_size.saturating_add(u64::from(blk.compressed_size));
+        let idx = ext.block_idx as usize;
+        let word = idx / 64;
+        let bit = 1u64 << (idx % 64);
+        if let Some(slot) = seen.get_mut(word) {
+            if (*slot & bit) == 0 {
+                *slot |= bit;
+                comp_size = comp_size.saturating_add(u64::from(blk.compressed_size));
+            }
         }
         let cname = blk.codec.as_str();
         comp_name = match comp_name {
@@ -766,5 +772,95 @@ pub unsafe fn run_full_launcher(argc: libc::c_int, argv: *const *const libc::c_c
             mapped: boot.mapped.as_ref(),
             validated: &validated,
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use microfat_stub_core::format_v3::{
+        V3BlockCodec, V3ValidatedHeader, V3_BLOCK_META_WIRE_SIZE, V3_MAX_BLOCKS,
+        V3_MAX_EXTENTS_PER_VARIANT,
+    };
+
+    #[test]
+    fn summarize_v3_variant_deduplicates_max_blocks_with_bitset() {
+        const BLOCK_COUNT: u32 = V3_MAX_BLOCKS as u32;
+        const EXTENT_COUNT: u32 = V3_MAX_EXTENTS_PER_VARIANT;
+        const RAW_SIZE: u32 = 4096;
+
+        let mut block_pool_bytes =
+            Vec::with_capacity((BLOCK_COUNT as usize) * V3_BLOCK_META_WIRE_SIZE);
+        let mut block_offset = 1024u64;
+        for i in 0..BLOCK_COUNT {
+            let comp_size = 100 + (i % 13);
+            block_pool_bytes.extend_from_slice(&block_offset.to_le_bytes());
+            block_pool_bytes.extend_from_slice(&comp_size.to_le_bytes());
+            block_pool_bytes.extend_from_slice(&RAW_SIZE.to_le_bytes());
+            block_pool_bytes.push(V3BlockCodec::Zstd.to_byte());
+            block_pool_bytes.extend_from_slice(&[i as u8; 32]);
+            block_offset += u64::from(comp_size);
+        }
+
+        // Reference every even block twice across 65,536 extents, plus swap the last
+        // extent to reference the highest valid block (65,535) to verify the tail bit
+        // of the 1,024-word bitset and deduplication across repeated blocks.
+        let mut extents_bytes = Vec::with_capacity((EXTENT_COUNT as usize) * 17);
+        let mut expected_compressed = 0u64;
+        let mut unique_seen = vec![false; BLOCK_COUNT as usize];
+        for ext_i in 0..EXTENT_COUNT {
+            let block_idx = if ext_i == EXTENT_COUNT - 1 {
+                BLOCK_COUNT - 1
+            } else {
+                (ext_i % (BLOCK_COUNT / 2)) * 2
+            };
+            let var_off = u64::from(ext_i) * u64::from(RAW_SIZE);
+            extents_bytes.extend_from_slice(&block_idx.to_le_bytes());
+            extents_bytes.extend_from_slice(&var_off.to_le_bytes());
+            extents_bytes.extend_from_slice(&RAW_SIZE.to_le_bytes());
+            extents_bytes.push(0);
+
+            if !unique_seen[block_idx as usize] {
+                unique_seen[block_idx as usize] = true;
+                expected_compressed += u64::from(100 + (block_idx % 13));
+            }
+        }
+
+        let parsed = V3ParsedIndex {
+            header: V3ValidatedHeader {
+                app_name: b"demo",
+                target_os: b"linux",
+                target_arch: b"amd64",
+                created_unix: 1,
+                machine: V3_MACHINE_X86_64,
+                has_dict: false,
+            },
+            dict: None,
+            block_count: BLOCK_COUNT,
+            block_pool_bytes: &block_pool_bytes,
+            variant_count: 1,
+        };
+        let variant = V3SelectedVariant {
+            level: b"v3",
+            filtered: false,
+            uncompressed_size: u64::from(EXTENT_COUNT) * u64::from(RAW_SIZE),
+            orig_sha256: [0xAB; 32],
+            exec_range_count: 0,
+            exec_ranges_bytes: b"",
+            extent_count: EXTENT_COUNT,
+            extents_bytes: &extents_bytes,
+            rank: 3,
+        };
+
+        let summary = summarize_v3_variant(&parsed, &variant);
+        assert_eq!(summary.level, b"v3");
+        assert_eq!(summary.offset, 1024);
+        assert_eq!(summary.compressed_size, expected_compressed);
+        assert_eq!(
+            summary.uncompressed_size,
+            u64::from(EXTENT_COUNT) * u64::from(RAW_SIZE)
+        );
+        assert_eq!(summary.sha256, [0xAB; 32]);
+        assert_eq!(summary.compression, "zstd");
     }
 }

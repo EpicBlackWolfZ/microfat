@@ -439,3 +439,40 @@ func TestPrintDoctorTuningPreview(t *testing.T) {
 		assert.Empty(t, output.String())
 	})
 }
+
+func TestProbeDoctorCgroupPreservesRawQuotaAcrossCPUPolicies(t *testing.T) {
+	origRead := readCgroupLimitsFunc
+	t.Cleanup(func() { readCgroupLimitsFunc = origRead })
+	readCgroupLimitsFunc = func() (cgroup.Limits, error) {
+		return cgroup.Limits{
+			CgroupVersion:    cgroup.VersionV2,
+			MemoryLimitBytes: doctorTuningGiB,
+			CPUQuota:         2.5,
+			CPUs:             2,
+		}, nil
+	}
+
+	for _, tc := range []struct {
+		name              string
+		policy            string
+		wantPreviewProcs  int
+		wantPreviewString string
+	}{
+		{name: "native policy", policy: string(cgroup.CPUPolicyNative), wantPreviewProcs: 0, wantPreviewString: ""},
+		{name: "static policy", policy: string(cgroup.CPUPolicyStatic), wantPreviewProcs: 2, wantPreviewString: "2"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Setenv(format.EnvCPUPolicy, tc.policy)
+			report, preview := probeDoctorCgroup(doctorTuningInputs{})
+			require.NotNil(t, report)
+			require.NotNil(t, preview)
+			assert.Equal(t, 2, report.GOMAXPROCS)
+			assert.Equal(t, tc.wantPreviewProcs, preview.Tuning.GOMAXPROCS)
+			assert.Equal(t, tc.wantPreviewString, preview.Tuning.GOMAXPROCSValue)
+
+			var text strings.Builder
+			printCgroupSection(&text, report)
+			assert.Contains(t, text.String(), "Auto GOMAXPROCS: 2 (raw cgroup quota)")
+		})
+	}
+}

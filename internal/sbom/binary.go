@@ -3,7 +3,6 @@ package sbom
 import (
 	"crypto/sha256"
 	"encoding/hex"
-	"encoding/json"
 	"fmt"
 	"net/url"
 	"path/filepath"
@@ -167,7 +166,10 @@ func generateBinaryCycloneDXCatalog(artifact BinaryArtifact, meta GeneratorMetad
 	dependencies = append(dependencies, stubDep)
 
 	for _, v := range artifact.Variants {
-		vComp, vDep := buildVariantComponent(artifact, v, modules)
+		vComp, vDep, err := buildVariantComponent(artifact, v, modules)
+		if err != nil {
+			return nil, nil, err
+		}
 		children = append(children, vComp)
 		dependencies = append(dependencies, vDep)
 	}
@@ -180,7 +182,10 @@ func generateBinaryCycloneDXCatalog(artifact BinaryArtifact, meta GeneratorMetad
 	bom.Components = &topComponents
 	bom.Dependencies = &dependencies
 
-	data, _ := json.MarshalIndent(bom, "", "  ")
+	data, err := marshalIndentJSONFunc(bom, "", "  ")
+	if err != nil {
+		return nil, nil, fmt.Errorf("marshaling CycloneDX 1.7 SBOM: %w", err)
+	}
 	catalog, err := readGeneratedCycloneDX(data)
 	if err != nil {
 		return nil, nil, fmt.Errorf("self-validating generated CycloneDX 1.7 SBOM: %w", err)
@@ -349,7 +354,7 @@ func buildVariantComponent(
 	artifact BinaryArtifact,
 	v VariantInventory,
 	libs map[string]cdx.Component,
-) (cdx.Component, cdx.Dependency) {
+) (cdx.Component, cdx.Dependency, error) {
 	name := "variant-" + v.Level
 	if artifact.AppName != "" {
 		name = artifact.AppName + "-variant-" + v.Level
@@ -372,7 +377,10 @@ func buildVariantComponent(
 		"microfat:goarm64", v.GOARM64,
 	)
 	if len(v.Settings) > 0 {
-		rawSettings, _ := json.Marshal(v.Settings)
+		rawSettings, err := marshalJSONFunc(v.Settings)
+		if err != nil {
+			return cdx.Component{}, cdx.Dependency{}, fmt.Errorf("marshaling variant %s build settings: %w", v.Level, err)
+		}
 		props = append(props, cdx.Property{Name: "microfat:build_settings", Value: string(rawSettings)})
 	}
 
@@ -396,7 +404,7 @@ func buildVariantComponent(
 		depSet[m.BOMRef] = struct{}{}
 	}
 	refs := sortedSetKeys(depSet)
-	return comp, cdx.Dependency{Ref: comp.BOMRef, Dependencies: &refs}
+	return comp, cdx.Dependency{Ref: comp.BOMRef, Dependencies: &refs}, nil
 }
 
 func cargoCrateComponent(crate CrateDep) cdx.Component {

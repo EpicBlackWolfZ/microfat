@@ -1,0 +1,23 @@
+{{- $rawTarget := .Params.redirect_to | default "/" -}}
+{{- $cleanTarget := strings.TrimPrefix "/" $rawTarget -}}
+{{- $targetRel := relURL $cleanTarget -}}
+{{- $targetAbs := absURL $cleanTarget -}}
+{{- $lookup := strings.TrimSuffix "/" $rawTarget -}}
+{{- if eq $lookup "" }}{{ $lookup = "/" }}{{ end -}}
+{{- with site.GetPage $lookup -}}
+  {{- $targetRel = .RelPermalink -}}
+  {{- $targetAbs = .Permalink -}}
+{{- end -}}
+<!doctype html>
+<html lang="{{ site.Language.Lang | default "en" }}">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="robots" content="noindex" />
+    <title>Redirecting to {{ $targetRel }}</title>
+    <link rel="canonical" href="{{ $targetAbs }}" />
+    <meta http-equiv="refresh" content="0; url={{ $targetRel }}" />
+  </head>
+  <body>
+    <p>This page has moved to <a href="{{ $targetRel }}">{{ $targetRel }}</a>.</p>
+  </body>
+</html>

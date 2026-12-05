@@ -413,9 +413,13 @@ func statementMatchesID(stmt Statement, f Finding) bool {
 
 func statementMatchesSubcomponent(stmt Statement, purl string) bool {
 	hasSubcomponents := false
+	productMatch := purl == ""
 	for _, prod := range stmt.Products {
 		if len(prod.Subcomponents) > 0 {
 			hasSubcomponents = true
+		}
+		if prod.Identifiers != nil && prod.Identifiers.PURL == purl {
+			productMatch = true
 		}
 		for _, sub := range prod.Subcomponents {
 			if sub.Identifiers != nil && sub.Identifiers.PURL == purl {
@@ -423,7 +427,10 @@ func statementMatchesSubcomponent(stmt Statement, purl string) bool {
 			}
 		}
 	}
-	return !hasSubcomponents
+	if hasSubcomponents {
+		return false
+	}
+	return productMatch
 }
 
 func statementFromFinding(docID, ts string, f Finding, extraProducts []Component) Statement {

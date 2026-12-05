@@ -13,142 +13,606 @@
 
         <noscript>
           <div class="mf-error-banner" role="alert">
-            JavaScript is disabled. Charts require JavaScript, while all verified benchmark TSV records remain directly accessible:
-            <a href="{{ "data/benchmarks/v050-paired-47335809560/shards.tsv" | relURL }}">shards.tsv</a>,
+            JavaScript is disabled. Interactive charts, run comparison, and local uploads require JavaScript, while all verified benchmark catalog and TSV artifacts remain directly accessible:
+            <a href="{{ "data/benchmarks/runs.json" | relURL }}">runs.json</a>,
+            <a href="{{ "data/benchmarks/v050-paired-47335809560/shards.tsv" | relURL }}">v0.5.0-main/shards.tsv</a>,
             <a href="{{ "data/benchmarks/v050-paired-47335809560/amd64/sizes.tsv" | relURL }}">amd64/sizes.tsv</a>,
             <a href="{{ "data/benchmarks/v050-paired-47335809560/arm64/sizes.tsv" | relURL }}">arm64/sizes.tsv</a>, and the
-            <a href="{{ "docs/benchmarks/v050-paired-results/" | relURL }}">narrative report</a>.
+            <a href="{{ "benchmarks/v050-paired-results/" | relURL }}">v0.5.0 paired report</a>.
           </div>
         </noscript>
 
-        <div id="mf-explorer-root" class="mf-explorer" data-base="{{ "data/benchmarks/v050-paired-47335809560/" | relURL }}">
-          <section class="mf-panel" aria-labelledby="mf-filters-heading">
-            <h2 id="mf-filters-heading" class="hx:text-lg hx:font-bold hx:mb-3">Benchmark Filters</h2>
-            <div class="mf-controls-grid">
-              <div class="mf-field">
-                <label for="mf-arch">Architecture</label>
-                <select id="mf-arch" class="mf-select">
-                  <option value="amd64" selected>amd64 (ubuntu-24.04)</option>
-                  <option value="arm64">arm64 (ubuntu-24.04-arm)</option>
-                </select>
-              </div>
-              <div class="mf-field">
-                <label for="mf-revision">Revision</label>
-                <select id="mf-revision" class="mf-select">
-                  <option value="all" selected>All (v0.5.0 &amp; v0.4.1)</option>
-                  <option value="v0.5.0">v0.5.0</option>
-                  <option value="v0.4.1">v0.4.1</option>
-                </select>
-              </div>
-              <div class="mf-field">
-                <label for="mf-format">Format</label>
-                <select id="mf-format" class="mf-select">
-                  <option value="all" selected>All Formats</option>
-                  <option value="2">Format v2 (default)</option>
-                  <option value="3">Format v3 (opt-in)</option>
-                </select>
-              </div>
-              <div class="mf-field">
-                <label for="mf-profile">Stub Profile</label>
-                <select id="mf-profile" class="mf-select">
-                  <option value="all" selected>All Profiles</option>
-                  <option value="minimal">minimal</option>
-                  <option value="full">full</option>
-                </select>
-              </div>
-              <div class="mf-field">
-                <label for="mf-codec">Codec</label>
-                <select id="mf-codec" class="mf-select">
-                  <option value="all" selected>All Codecs</option>
-                  <option value="none">none</option>
-                  <option value="lz4">lz4</option>
-                  <option value="zstd">zstd</option>
-                  <option value="zstd-dict">zstd-dict</option>
-                </select>
-              </div>
-              <div class="mf-field">
-                <label for="mf-mode">Startup Mode</label>
-                <select id="mf-mode" class="mf-select">
-                  <option value="cold_memfd" selected>cold_memfd</option>
-                  <option value="cold_cache">cold_cache</option>
-                  <option value="warm_auto">warm_auto</option>
-                </select>
-              </div>
-              <div class="mf-checkbox-row">
-                <input id="mf-pin-native" type="checkbox" checked>
-                <label for="mf-pin-native">Pin native baseline</label>
-              </div>
-              <div class="mf-field">
-                <button id="mf-reset" type="button" class="mf-button">Reset Filters</button>
-              </div>
-            </div>
-            <div id="mf-live-status" class="mf-status-bar" aria-live="polite" role="status">
-              Loading benchmark TSV datasets...
-            </div>
-          </section>
+        <div
+          id="mf-explorer-root"
+          class="mf-explorer"
+          data-catalog="{{ "data/benchmarks/runs.json" | relURL }}"
+          data-base="{{ "data/benchmarks/" | relURL }}"
+        >
+          <div id="mf-mode-tablist" class="mf-tablist" role="tablist" aria-label="Benchmark Explorer Modes">
+            <button
+              id="mf-tab-single"
+              class="mf-tab"
+              type="button"
+              role="tab"
+              aria-selected="true"
+              tabindex="0"
+              data-mode="single"
+            >Single Run</button>
+            <button
+              id="mf-tab-compare"
+              class="mf-tab"
+              type="button"
+              role="tab"
+              aria-selected="false"
+              tabindex="-1"
+              data-mode="compare"
+            >Compare Two Runs</button>
+            <button
+              id="mf-tab-trends"
+              class="mf-tab"
+              type="button"
+              role="tab"
+              aria-selected="false"
+              tabindex="-1"
+              data-mode="trends"
+            >Release Trends</button>
+            <button
+              id="mf-tab-upload"
+              class="mf-tab"
+              type="button"
+              role="tab"
+              aria-selected="false"
+              tabindex="-1"
+              data-mode="upload"
+            >Local Upload</button>
+          </div>
 
+          <div id="mf-live-status" class="mf-status-bar" aria-live="polite" role="status">
+            Loading benchmark catalog...
+          </div>
           <div id="mf-error-banner" class="mf-error-banner" role="alert" hidden></div>
 
-          <section class="mf-section" aria-labelledby="mf-sizes-heading">
-            <h2 id="mf-sizes-heading">1. Bundle Size &amp; Ratio vs Native (<code>sizes.tsv</code>)</h2>
-            <figure class="mf-chart-card">
-              <figcaption id="mf-sizes-chart-caption">Bundle size in MiB across selected arms</figcaption>
-              <div class="mf-canvas-box">
-                <canvas id="mf-sizes-chart" role="img" aria-labelledby="mf-sizes-chart-caption"></canvas>
+          <!-- MODE 1: SINGLE RUN DEEP-DIVE -->
+          <section
+            id="mf-panel-single"
+            class="mf-tabpanel"
+            role="tabpanel"
+            aria-labelledby="mf-tab-single"
+          >
+            <div class="mf-panel">
+              <h2 id="mf-filters-heading" class="hx:text-lg hx:font-bold hx:mb-3">Run Selection &amp; Filters</h2>
+              <div class="mf-controls-grid">
+                <div class="mf-field">
+                  <label for="mf-run-select">Benchmark Run</label>
+                  <select id="mf-run-select" class="mf-select">
+                    <option value="v050-paired-47335809560">v0.5.0-main Paired CLI Matrix (47335809560)</option>
+                  </select>
+                </div>
+                <div class="mf-field">
+                  <label for="mf-arch">Architecture</label>
+                  <select id="mf-arch" class="mf-select">
+                    <option value="amd64" selected>amd64</option>
+                    <option value="arm64">arm64</option>
+                  </select>
+                </div>
+                <div class="mf-field" data-filter-scope="paired">
+                  <label for="mf-revision">Revision</label>
+                  <select id="mf-revision" class="mf-select">
+                    <option value="all" selected>All (v0.5.0 &amp; v0.4.1)</option>
+                    <option value="v0.5.0">v0.5.0</option>
+                    <option value="v0.4.1">v0.4.1</option>
+                  </select>
+                </div>
+                <div class="mf-field" data-filter-scope="paired">
+                  <label for="mf-format">Format</label>
+                  <select id="mf-format" class="mf-select">
+                    <option value="all" selected>All Formats</option>
+                    <option value="2">Format v2 (default)</option>
+                    <option value="3">Format v3 (opt-in)</option>
+                  </select>
+                </div>
+                <div class="mf-field" data-filter-scope="paired">
+                  <label for="mf-profile">Stub Profile</label>
+                  <select id="mf-profile" class="mf-select">
+                    <option value="all" selected>All Profiles</option>
+                    <option value="minimal">minimal</option>
+                    <option value="full">full</option>
+                  </select>
+                </div>
+                <div class="mf-field" data-filter-scope="paired">
+                  <label for="mf-codec">Codec</label>
+                  <select id="mf-codec" class="mf-select">
+                    <option value="all" selected>All Codecs</option>
+                    <option value="none">none</option>
+                    <option value="lz4">lz4</option>
+                    <option value="zstd">zstd</option>
+                    <option value="zstd-dict">zstd-dict</option>
+                  </select>
+                </div>
+                <div class="mf-field" data-filter-scope="paired">
+                  <label for="mf-mode">Startup Mode</label>
+                  <select id="mf-mode" class="mf-select">
+                    <option value="cold_memfd" selected>cold_memfd</option>
+                    <option value="cold_cache">cold_cache</option>
+                    <option value="warm_auto">warm_auto</option>
+                  </select>
+                </div>
+                <div class="mf-field">
+                  <label for="mf-search">Search Rows</label>
+                  <input id="mf-search" type="search" class="mf-input" placeholder="arm, workload, config...">
+                </div>
               </div>
-            </figure>
-            <div class="mf-table-wrap" tabindex="0" role="region" aria-labelledby="mf-sizes-table-caption">
-              <table class="mf-table" id="mf-sizes-table">
-                <caption id="mf-sizes-table-caption">Filtered artifact sizes, stub overhead, dictionary size, and ratio relative to native ELF</caption>
-                <thead>
-                  <tr>
-                    <th scope="col">Arm</th>
-                    <th scope="col">Revision</th>
-                    <th scope="col">Format</th>
-                    <th scope="col">Profile</th>
-                    <th scope="col">Codec</th>
-                    <th scope="col" class="mf-num">Total (MiB)</th>
-                    <th scope="col" class="mf-num">Stub (KiB)</th>
-                    <th scope="col" class="mf-num">Dict (KiB)</th>
-                    <th scope="col" class="mf-num">Ratio vs Native</th>
-                  </tr>
-                </thead>
-                <tbody></tbody>
-              </table>
+
+              <div class="mf-toolbar-row">
+                <div class="mf-checkbox-row" data-filter-scope="paired">
+                  <input id="mf-pin-native" type="checkbox" checked>
+                  <label for="mf-pin-native">Pin native baseline</label>
+                </div>
+                <div class="mf-export-group">
+                  <button id="mf-reset" type="button" class="mf-button">Reset Filters</button>
+                  <button id="mf-export-csv" type="button" class="mf-button">Export CSV</button>
+                  <button id="mf-export-tsv" type="button" class="mf-button">Export TSV</button>
+                </div>
+              </div>
+
+              <div id="mf-run-provenance" class="mf-provenance-bar" aria-label="Selected run provenance"></div>
+            </div>
+
+            <div id="mf-single-kpis" class="mf-summary-strip" aria-label="Run summary KPIs"></div>
+
+            <!-- Suite A: paired-cli-matrix -->
+            <div id="mf-paired-sections" class="mf-tabpanel">
+              <section id="mf-sizes-section" class="mf-section" aria-labelledby="mf-sizes-heading">
+                <h2 id="mf-sizes-heading">1. Bundle Size &amp; Ratio vs Native (<code>sizes.tsv</code>)</h2>
+                <figure class="mf-chart-card">
+                  <figcaption id="mf-sizes-chart-caption">Bundle size in MiB across selected arms</figcaption>
+                  <div class="mf-canvas-box">
+                    <canvas id="mf-sizes-chart" role="img" aria-labelledby="mf-sizes-chart-caption"></canvas>
+                  </div>
+                </figure>
+                <div class="mf-table-wrap" tabindex="0" role="region" aria-labelledby="mf-sizes-table-caption">
+                  <table class="mf-table" id="mf-sizes-table" data-sortable="true">
+                    <caption id="mf-sizes-table-caption">Filtered artifact sizes, stub overhead, dictionary size, and ratio relative to native ELF</caption>
+                    <thead>
+                      <tr>
+                        <th scope="col" data-type="string"><button type="button" class="mf-sort-btn" aria-description="Sortable">Arm</button></th>
+                        <th scope="col" data-type="string"><button type="button" class="mf-sort-btn" aria-description="Sortable">Revision</button></th>
+                        <th scope="col" data-type="string"><button type="button" class="mf-sort-btn" aria-description="Sortable">Format</button></th>
+                        <th scope="col" data-type="string"><button type="button" class="mf-sort-btn" aria-description="Sortable">Profile</button></th>
+                        <th scope="col" data-type="string"><button type="button" class="mf-sort-btn" aria-description="Sortable">Codec</button></th>
+                        <th scope="col" class="mf-num" data-type="number"><button type="button" class="mf-sort-btn" aria-description="Sortable">Total (MiB)</button></th>
+                        <th scope="col" class="mf-num" data-type="number"><button type="button" class="mf-sort-btn" aria-description="Sortable">Stub (KiB)</button></th>
+                        <th scope="col" class="mf-num" data-type="number"><button type="button" class="mf-sort-btn" aria-description="Sortable">Dict (KiB)</button></th>
+                        <th scope="col" class="mf-num" data-type="number"><button type="button" class="mf-sort-btn" aria-description="Sortable">Ratio vs Native</button></th>
+                      </tr>
+                    </thead>
+                    <tbody></tbody>
+                  </table>
+                </div>
+              </section>
+
+              <section id="mf-startup-section" class="mf-section" aria-labelledby="mf-startup-heading">
+                <h2 id="mf-startup-heading">2. Startup Latency p50/p99 &amp; RSS (<code>startup.tsv</code>)</h2>
+                <div class="mf-charts-grid">
+                  <figure class="mf-chart-card">
+                    <figcaption id="mf-startup-lat-caption">Startup p50 and p99 latency (ms)</figcaption>
+                    <div class="mf-canvas-box">
+                      <canvas id="mf-startup-lat-chart" role="img" aria-labelledby="mf-startup-lat-caption"></canvas>
+                    </div>
+                  </figure>
+                  <figure class="mf-chart-card">
+                    <figcaption id="mf-startup-rss-caption">Startup p50 and max RSS (MiB)</figcaption>
+                    <div class="mf-canvas-box">
+                      <canvas id="mf-startup-rss-chart" role="img" aria-labelledby="mf-startup-rss-caption"></canvas>
+                    </div>
+                  </figure>
+                </div>
+                <div class="mf-table-wrap" tabindex="0" role="region" aria-labelledby="mf-startup-table-caption">
+                  <table class="mf-table" id="mf-startup-table" data-sortable="true">
+                    <caption id="mf-startup-table-caption">Startup timing quantiles (ms) and memory footprint (MiB) for the selected execution mode</caption>
+                    <thead>
+                      <tr>
+                        <th scope="col" data-type="string"><button type="button" class="mf-sort-btn" aria-description="Sortable">Arm</button></th>
+                        <th scope="col" data-type="string"><button type="button" class="mf-sort-btn" aria-description="Sortable">Mode</button></th>
+                        <th scope="col" class="mf-num" data-type="number"><button type="button" class="mf-sort-btn" aria-description="Sortable">N</button></th>
+                        <th scope="col" class="mf-num" data-type="number"><button type="button" class="mf-sort-btn" aria-description="Sortable">Min (ms)</button></th>
+                        <th scope="col" class="mf-num" data-type="number"><button type="button" class="mf-sort-btn" aria-description="Sortable">p50 (ms)</button></th>
+                        <th scope="col" class="mf-num" data-type="number"><button type="button" class="mf-sort-btn" aria-description="Sortable">p95 (ms)</button></th>
+                        <th scope="col" class="mf-num" data-type="number"><button type="button" class="mf-sort-btn" aria-description="Sortable">p99 (ms)</button></th>
+                        <th scope="col" class="mf-num" data-type="number"><button type="button" class="mf-sort-btn" aria-description="Sortable">Max (ms)</button></th>
+                        <th scope="col" class="mf-num" data-type="number"><button type="button" class="mf-sort-btn" aria-description="Sortable">p50 RSS (MiB)</button></th>
+                        <th scope="col" class="mf-num" data-type="number"><button type="button" class="mf-sort-btn" aria-description="Sortable">Max RSS (MiB)</button></th>
+                      </tr>
+                    </thead>
+                    <tbody></tbody>
+                  </table>
+                </div>
+              </section>
+
+              <section id="mf-pack-section" class="mf-section" aria-labelledby="mf-pack-heading">
+                <h2 id="mf-pack-heading">3. Pack Wall Time &amp; Peak RSS (<code>pack.tsv</code>)</h2>
+                <figure class="mf-chart-card">
+                  <figcaption id="mf-pack-chart-caption">Pack wall time p50 and p95 (ms)</figcaption>
+                  <div class="mf-canvas-box">
+                    <canvas id="mf-pack-chart" role="img" aria-labelledby="mf-pack-chart-caption"></canvas>
+                  </div>
+                </figure>
+                <div class="mf-table-wrap" tabindex="0" role="region" aria-labelledby="mf-pack-table-caption">
+                  <table class="mf-table" id="mf-pack-table" data-sortable="true">
+                    <caption id="mf-pack-table-caption">Pack command wall-clock duration and peak RSS across arms</caption>
+                    <thead>
+                      <tr>
+                        <th scope="col" data-type="string"><button type="button" class="mf-sort-btn" aria-description="Sortable">Arm</button></th>
+                        <th scope="col" data-type="string"><button type="button" class="mf-sort-btn" aria-description="Sortable">Revision</button></th>
+                        <th scope="col" data-type="string"><button type="button" class="mf-sort-btn" aria-description="Sortable">Format</button></th>
+                        <th scope="col" data-type="string"><button type="button" class="mf-sort-btn" aria-description="Sortable">Codec</button></th>
+                        <th scope="col" class="mf-num" data-type="number"><button type="button" class="mf-sort-btn" aria-description="Sortable">N</button></th>
+                        <th scope="col" class="mf-num" data-type="number"><button type="button" class="mf-sort-btn" aria-description="Sortable">Min (ms)</button></th>
+                        <th scope="col" class="mf-num" data-type="number"><button type="button" class="mf-sort-btn" aria-description="Sortable">p50 (ms)</button></th>
+                        <th scope="col" class="mf-num" data-type="number"><button type="button" class="mf-sort-btn" aria-description="Sortable">p95 (ms)</button></th>
+                        <th scope="col" class="mf-num" data-type="number"><button type="button" class="mf-sort-btn" aria-description="Sortable">Max (ms)</button></th>
+                        <th scope="col" class="mf-num" data-type="number"><button type="button" class="mf-sort-btn" aria-description="Sortable">p50 RSS (MiB)</button></th>
+                        <th scope="col" class="mf-num" data-type="number"><button type="button" class="mf-sort-btn" aria-description="Sortable">Max RSS (MiB)</button></th>
+                      </tr>
+                    </thead>
+                    <tbody></tbody>
+                  </table>
+                </div>
+              </section>
+
+              <section id="mf-envelopes-section" class="mf-section" aria-labelledby="mf-envelopes-heading">
+                <h2 id="mf-envelopes-heading">4. Cgroup Memory Envelopes: 128 / 256 / 512 MiB (<code>envelopes.tsv</code>)</h2>
+                <div class="mf-controls-grid">
+                  <div class="mf-field">
+                    <label for="mf-budget">Cgroup Budget Filter</label>
+                    <select id="mf-budget" class="mf-select">
+                      <option value="128" selected>128 MiB (strictest constrained)</option>
+                      <option value="256">256 MiB</option>
+                      <option value="512">512 MiB</option>
+                      <option value="0">0 MiB (unlimited control)</option>
+                      <option value="all">All Budgets</option>
+                    </select>
+                  </div>
+                </div>
+                <div id="mf-envelope-kpis" class="mf-summary-strip"></div>
+                <figure class="mf-chart-card">
+                  <figcaption id="mf-envelopes-chart-caption">Cgroup memory envelope peak RSS (MiB) for selected budget</figcaption>
+                  <div class="mf-canvas-box">
+                    <canvas id="mf-envelopes-chart" role="img" aria-labelledby="mf-envelopes-chart-caption"></canvas>
+                  </div>
+                </figure>
+                <div class="mf-table-wrap" tabindex="0" role="region" aria-labelledby="mf-envelopes-table-caption">
+                  <table class="mf-table" id="mf-envelopes-table" data-sortable="true">
+                    <caption id="mf-envelopes-table-caption">Cgroup v2 memory envelope execution status, peak RSS, OOM kills, and failure diagnostics</caption>
+                    <thead>
+                      <tr>
+                        <th scope="col" data-type="string"><button type="button" class="mf-sort-btn" aria-description="Sortable">Arm</button></th>
+                        <th scope="col" class="mf-num" data-type="number"><button type="button" class="mf-sort-btn" aria-description="Sortable">Budget (MiB)</button></th>
+                        <th scope="col" data-type="string"><button type="button" class="mf-sort-btn" aria-description="Sortable">Mode</button></th>
+                        <th scope="col" data-type="string"><button type="button" class="mf-sort-btn" aria-description="Sortable">Status</button></th>
+                        <th scope="col" class="mf-num" data-type="number"><button type="button" class="mf-sort-btn" aria-description="Sortable">Peak RSS (MiB)</button></th>
+                        <th scope="col" class="mf-num" data-type="number"><button type="button" class="mf-sort-btn" aria-description="Sortable">Wall (ms)</button></th>
+                        <th scope="col" class="mf-num" data-type="number"><button type="button" class="mf-sort-btn" aria-description="Sortable">Exit</button></th>
+                        <th scope="col" class="mf-num" data-type="number"><button type="button" class="mf-sort-btn" aria-description="Sortable">OOM Kills</button></th>
+                        <th scope="col">Diagnostics</th>
+                      </tr>
+                    </thead>
+                    <tbody></tbody>
+                  </table>
+                </div>
+              </section>
+
+              <section id="mf-comparisons-section" class="mf-section" aria-labelledby="mf-comparisons-heading">
+                <h2 id="mf-comparisons-heading">5. Paired Hodges-Lehmann Comparisons (<code>comparisons.tsv</code>)</h2>
+                <div class="mf-controls-grid">
+                  <div class="mf-field">
+                    <label for="mf-comp-family">Comparison Family</label>
+                    <select id="mf-comp-family" class="mf-select">
+                      <option value="v050-vs-v041" selected>v050-vs-v041</option>
+                      <option value="v3-vs-v2">v3-vs-v2</option>
+                      <option value="vs-native">vs-native</option>
+                      <option value="all">All Families</option>
+                    </select>
+                  </div>
+                  <div class="mf-field">
+                    <label for="mf-comp-metric">Metric</label>
+                    <select id="mf-comp-metric" class="mf-select">
+                      <option value="all" selected>All Metrics</option>
+                      <option value="bundle_bytes">bundle_bytes</option>
+                      <option value="cold_memfd_ns">cold_memfd_ns</option>
+                      <option value="cold_cache_ns">cold_cache_ns</option>
+                      <option value="warm_auto_ns">warm_auto_ns</option>
+                      <option value="cold_memfd_rss_bytes">cold_memfd_rss_bytes</option>
+                      <option value="cold_cache_rss_bytes">cold_cache_rss_bytes</option>
+                      <option value="pack_wall_ns">pack_wall_ns</option>
+                      <option value="pack_rss_bytes">pack_rss_bytes</option>
+                    </select>
+                  </div>
+                </div>
+                <div class="mf-table-wrap" tabindex="0" role="region" aria-labelledby="mf-comparisons-table-caption">
+                  <table class="mf-table" id="mf-comparisons-table" data-sortable="true">
+                    <caption id="mf-comparisons-table-caption">Paired Hodges-Lehmann median differences, relative percent change, and 95% confidence intervals</caption>
+                    <thead>
+                      <tr>
+                        <th scope="col" data-type="string"><button type="button" class="mf-sort-btn" aria-description="Sortable">Family</button></th>
+                        <th scope="col" data-type="string"><button type="button" class="mf-sort-btn" aria-description="Sortable">Baseline</button></th>
+                        <th scope="col" data-type="string"><button type="button" class="mf-sort-btn" aria-description="Sortable">Candidate</button></th>
+                        <th scope="col" data-type="string"><button type="button" class="mf-sort-btn" aria-description="Sortable">Metric</button></th>
+                        <th scope="col" class="mf-num" data-type="number"><button type="button" class="mf-sort-btn" aria-description="Sortable">Pairs</button></th>
+                        <th scope="col" class="mf-num" data-type="number"><button type="button" class="mf-sort-btn" aria-description="Sortable">Median Diff</button></th>
+                        <th scope="col" class="mf-num" data-type="number"><button type="button" class="mf-sort-btn" aria-description="Sortable">Relative %</button></th>
+                        <th scope="col" class="mf-num">95% CI</th>
+                        <th scope="col">Significance</th>
+                        <th scope="col">Status</th>
+                      </tr>
+                    </thead>
+                    <tbody></tbody>
+                  </table>
+                </div>
+              </section>
+
+              <footer id="mf-shards-section" class="mf-section" aria-labelledby="mf-provenance-heading">
+                <h2 id="mf-provenance-heading">6. Campaign Provenance &amp; Raw TSVs (<code>shards.tsv</code>)</h2>
+                <div class="mf-table-wrap" tabindex="0" role="region" aria-labelledby="mf-shards-table-caption">
+                  <table class="mf-table" id="mf-shards-table">
+                    <caption id="mf-shards-table-caption">Archived GitHub Actions workflow runs, commit SHAs, artifact SHA-256 digests, and verdicts</caption>
+                    <thead>
+                      <tr>
+                        <th scope="col">Suite</th>
+                        <th scope="col">Arch</th>
+                        <th scope="col">Runner</th>
+                        <th scope="col">Run</th>
+                        <th scope="col">Head Commit</th>
+                        <th scope="col" class="mf-num">Archive (MiB)</th>
+                        <th scope="col">Archive SHA-256</th>
+                        <th scope="col">Verdict</th>
+                        <th scope="col" class="mf-num">OOM Kills</th>
+                        <th scope="col">Notes</th>
+                      </tr>
+                    </thead>
+                    <tbody></tbody>
+                  </table>
+                </div>
+              </footer>
+            </div>
+
+            <!-- Suite B: release-server-suite (v0.3.0..v0.4.1 & local ExperimentV2) -->
+            <div id="mf-server-sections" class="mf-tabpanel" hidden>
+              <section class="mf-section" aria-labelledby="mf-server-heading">
+                <h2 id="mf-server-heading">1. Server Suite Configurations &amp; Latencies</h2>
+                <div class="mf-charts-grid">
+                  <figure class="mf-chart-card">
+                    <figcaption id="mf-server-lat-caption">Startup p50 &amp; p99 latency (ms)</figcaption>
+                    <div class="mf-canvas-box">
+                      <canvas id="mf-server-chart" role="img" aria-labelledby="mf-server-lat-caption"></canvas>
+                    </div>
+                  </figure>
+                  <figure class="mf-chart-card">
+                    <figcaption id="mf-server-http-caption">HTTP load p50 / p99 (ms) &amp; QPS</figcaption>
+                    <div class="mf-canvas-box">
+                      <canvas id="mf-server-http-chart" role="img" aria-labelledby="mf-server-http-caption"></canvas>
+                    </div>
+                  </figure>
+                </div>
+                <div class="mf-table-wrap" tabindex="0" role="region" aria-labelledby="mf-server-table-caption">
+                  <table class="mf-table" id="mf-server-table" data-sortable="true">
+                    <caption id="mf-server-table-caption">Normalized summary metrics across workloads, intensities, and launch configurations</caption>
+                    <thead>
+                      <tr>
+                        <th scope="col" data-type="string"><button type="button" class="mf-sort-btn" aria-description="Sortable">Bundle</button></th>
+                        <th scope="col" data-type="string"><button type="button" class="mf-sort-btn" aria-description="Sortable">Workload</button></th>
+                        <th scope="col" data-type="string"><button type="button" class="mf-sort-btn" aria-description="Sortable">Intensity</button></th>
+                        <th scope="col" data-type="string"><button type="button" class="mf-sort-btn" aria-description="Sortable">Config</button></th>
+                        <th scope="col" data-type="string"><button type="button" class="mf-sort-btn" aria-description="Sortable">Mode / Cache</button></th>
+                        <th scope="col" class="mf-num" data-type="number"><button type="button" class="mf-sort-btn" aria-description="Sortable">Size (MiB)</button></th>
+                        <th scope="col" class="mf-num" data-type="number"><button type="button" class="mf-sort-btn" aria-description="Sortable">Startup p50 (ms)</button></th>
+                        <th scope="col" class="mf-num" data-type="number"><button type="button" class="mf-sort-btn" aria-description="Sortable">Startup p99 (ms)</button></th>
+                        <th scope="col" class="mf-num" data-type="number"><button type="button" class="mf-sort-btn" aria-description="Sortable">Max RSS (MiB)</button></th>
+                        <th scope="col" class="mf-num" data-type="number"><button type="button" class="mf-sort-btn" aria-description="Sortable">HTTP p99 (ms)</button></th>
+                        <th scope="col" class="mf-num" data-type="number"><button type="button" class="mf-sort-btn" aria-description="Sortable">HTTP QPS</button></th>
+                      </tr>
+                    </thead>
+                    <tbody></tbody>
+                  </table>
+                </div>
+              </section>
+
+              <section class="mf-section" aria-labelledby="mf-server-comp-heading">
+                <h2 id="mf-server-comp-heading">2. Within-Bundle Statistical Comparisons</h2>
+                <div class="mf-table-wrap" tabindex="0" role="region" aria-labelledby="mf-server-comp-caption">
+                  <table class="mf-table" id="mf-server-comp-table" data-sortable="true">
+                    <caption id="mf-server-comp-caption">Paired comparison estimates recorded inside the release archive</caption>
+                    <thead>
+                      <tr>
+                        <th scope="col" data-type="string"><button type="button" class="mf-sort-btn" aria-description="Sortable">Bundle</button></th>
+                        <th scope="col" data-type="string"><button type="button" class="mf-sort-btn" aria-description="Sortable">Baseline</button></th>
+                        <th scope="col" data-type="string"><button type="button" class="mf-sort-btn" aria-description="Sortable">Candidate</button></th>
+                        <th scope="col" data-type="string"><button type="button" class="mf-sort-btn" aria-description="Sortable">Metric</button></th>
+                        <th scope="col" class="mf-num" data-type="number"><button type="button" class="mf-sort-btn" aria-description="Sortable">Pairs</button></th>
+                        <th scope="col" class="mf-num" data-type="number"><button type="button" class="mf-sort-btn" aria-description="Sortable">Median Diff</button></th>
+                        <th scope="col" class="mf-num" data-type="number"><button type="button" class="mf-sort-btn" aria-description="Sortable">Relative %</button></th>
+                        <th scope="col" class="mf-num">95% CI</th>
+                        <th scope="col">Significance</th>
+                        <th scope="col">Status</th>
+                      </tr>
+                    </thead>
+                    <tbody></tbody>
+                  </table>
+                </div>
+              </section>
+
+              <section class="mf-section" aria-labelledby="mf-server-prov-heading">
+                <h2 id="mf-server-prov-heading">3. Bundle Provenance</h2>
+                <div class="mf-table-wrap" tabindex="0" role="region" aria-labelledby="mf-server-prov-caption">
+                  <table class="mf-table" id="mf-server-prov-table">
+                    <caption id="mf-server-prov-caption">Bundle source SHA, checksum manifest, completeness, and qualification warnings</caption>
+                    <thead>
+                      <tr>
+                        <th scope="col">Bundle</th>
+                        <th scope="col">Arch</th>
+                        <th scope="col">Workload</th>
+                        <th scope="col">Intensity</th>
+                        <th scope="col">Source SHA</th>
+                        <th scope="col">Complete</th>
+                        <th scope="col">Eligible</th>
+                        <th scope="col">Warnings</th>
+                      </tr>
+                    </thead>
+                    <tbody></tbody>
+                  </table>
+                </div>
+              </section>
+            </div>
+
+            <!-- Suite C: parallel-pack-matrix -->
+            <div id="mf-parallel-sections" class="mf-tabpanel" hidden>
+              <section class="mf-section" aria-labelledby="mf-parallel-heading">
+                <h2 id="mf-parallel-heading">1. Parallel Pack Cell Matrix</h2>
+                <figure class="mf-chart-card">
+                  <figcaption id="mf-parallel-chart-caption">Median pack wall-time ratio (&lt; 1.0 indicates faster parallel packing)</figcaption>
+                  <div class="mf-canvas-box">
+                    <canvas id="mf-parallel-chart" role="img" aria-labelledby="mf-parallel-chart-caption"></canvas>
+                  </div>
+                </figure>
+                <div class="mf-table-wrap" tabindex="0" role="region" aria-labelledby="mf-parallel-table-caption">
+                  <table class="mf-table" id="mf-parallel-table" data-sortable="true">
+                    <caption id="mf-parallel-table-caption">Parallel pack cell outcomes across binary profiles, pack profiles, CPU budgets, and memory ceilings</caption>
+                    <thead>
+                      <tr>
+                        <th scope="col" data-type="string"><button type="button" class="mf-sort-btn" aria-description="Sortable">Shard</button></th>
+                        <th scope="col" data-type="string"><button type="button" class="mf-sort-btn" aria-description="Sortable">Binary Profile</button></th>
+                        <th scope="col" data-type="string"><button type="button" class="mf-sort-btn" aria-description="Sortable">Pack Profile</button></th>
+                        <th scope="col" class="mf-num" data-type="number"><button type="button" class="mf-sort-btn" aria-description="Sortable">CPUs</button></th>
+                        <th scope="col" class="mf-num" data-type="number"><button type="button" class="mf-sort-btn" aria-description="Sortable">Memory (MiB)</button></th>
+                        <th scope="col" data-type="string"><button type="button" class="mf-sort-btn" aria-description="Sortable">Decision</button></th>
+                        <th scope="col" class="mf-num" data-type="number"><button type="button" class="mf-sort-btn" aria-description="Sortable">Median Ratio</button></th>
+                        <th scope="col" class="mf-num">95% CI</th>
+                        <th scope="col" class="mf-num" data-type="number"><button type="button" class="mf-sort-btn" aria-description="Sortable">Parallel Pairs</button></th>
+                        <th scope="col" class="mf-num" data-type="number"><button type="button" class="mf-sort-btn" aria-description="Sortable">OOM Overshoots</button></th>
+                      </tr>
+                    </thead>
+                    <tbody></tbody>
+                  </table>
+                </div>
+              </section>
+
+              <section class="mf-section" aria-labelledby="mf-parallel-prov-heading">
+                <h2 id="mf-parallel-prov-heading">2. Shard Provenance</h2>
+                <div class="mf-table-wrap" tabindex="0" role="region" aria-labelledby="mf-parallel-prov-caption">
+                  <table class="mf-table" id="mf-parallel-prov-table">
+                    <caption id="mf-parallel-prov-caption">Parallel pack shard verdicts, artifact SHA-256 digests, and OOM diagnostics</caption>
+                    <thead>
+                      <tr>
+                        <th scope="col">Shard</th>
+                        <th scope="col">Decision</th>
+                        <th scope="col" class="mf-num">Complete Pairs</th>
+                        <th scope="col" class="mf-num">Failed Pairs</th>
+                        <th scope="col" class="mf-num">Faster Cells</th>
+                        <th scope="col">Archive SHA-256</th>
+                      </tr>
+                    </thead>
+                    <tbody></tbody>
+                  </table>
+                </div>
+              </section>
             </div>
           </section>
 
-          <section class="mf-section" aria-labelledby="mf-startup-heading">
-            <h2 id="mf-startup-heading">2. Startup Latency p50/p99 &amp; RSS (<code>startup.tsv</code>)</h2>
+          <!-- MODE 2: COMPARE TWO RUNS -->
+          <section
+            id="mf-panel-compare"
+            class="mf-tabpanel"
+            role="tabpanel"
+            aria-labelledby="mf-tab-compare"
+            hidden
+          >
+            <div class="mf-panel">
+              <h2 class="hx:text-lg hx:font-bold hx:mb-3">Run A vs. Run B Comparator</h2>
+              <div class="mf-controls-grid">
+                <div class="mf-field">
+                  <label for="mf-compare-run-a">Run A (Baseline)</label>
+                  <select id="mf-compare-run-a" class="mf-select"></select>
+                </div>
+                <div class="mf-field">
+                  <label for="mf-compare-run-b">Run B (Candidate)</label>
+                  <select id="mf-compare-run-b" class="mf-select"></select>
+                </div>
+                <div class="mf-field">
+                  <label for="mf-compare-arch">Architecture</label>
+                  <select id="mf-compare-arch" class="mf-select">
+                    <option value="amd64" selected>amd64</option>
+                    <option value="arm64">arm64</option>
+                  </select>
+                </div>
+                <div class="mf-field">
+                  <label for="mf-compare-workload">Workload / Family Filter</label>
+                  <select id="mf-compare-workload" class="mf-select">
+                    <option value="all" selected>All Matched Entries</option>
+                  </select>
+                </div>
+                <div class="mf-field">
+                  <label for="mf-compare-metric">Comparison Metric</label>
+                  <select id="mf-compare-metric" class="mf-select">
+                    <option value="startup_p50_ms" selected>Startup p50 (ms)</option>
+                    <option value="startup_p99_ms">Startup p99 (ms)</option>
+                    <option value="max_rss_mib">Max RSS (MiB)</option>
+                    <option value="artifact_mib">Bundle Size (MiB)</option>
+                    <option value="http_p99_ms">HTTP Load p99 (ms)</option>
+                    <option value="http_qps">HTTP QPS</option>
+                  </select>
+                </div>
+              </div>
+              <div class="mf-toolbar-row">
+                <div class="mf-export-group">
+                  <button id="mf-compare-swap" type="button" class="mf-button">Swap A / B</button>
+                </div>
+                <div class="mf-export-group">
+                  <button id="mf-compare-export-csv" type="button" class="mf-button">Export Comparison CSV</button>
+                  <button id="mf-compare-export-tsv" type="button" class="mf-button">Export Comparison TSV</button>
+                </div>
+              </div>
+            </div>
+
+            <div
+              id="mf-comparability-banner"
+              class="mf-compare-banner"
+              role="region"
+              aria-live="polite"
+              aria-label="Methodology and comparability assessment"
+              data-tier="cross-run-matched-protocol"
+            >
+              <p class="mf-compare-banner-title" id="mf-comparability-title">Comparability Guardrail</p>
+              <p class="mf-compare-banner-detail" id="mf-comparability-detail">Select two runs to evaluate protocol and environment comparability.</p>
+            </div>
+
+            <div id="mf-compare-kpis" class="mf-summary-strip" aria-label="Comparison KPI deltas"></div>
+
             <div class="mf-charts-grid">
               <figure class="mf-chart-card">
-                <figcaption id="mf-startup-lat-caption">Startup p50 and p99 latency (ms)</figcaption>
+                <figcaption id="mf-compare-grouped-caption">Baseline (Run A) vs Candidate (Run B)</figcaption>
                 <div class="mf-canvas-box">
-                  <canvas id="mf-startup-lat-chart" role="img" aria-labelledby="mf-startup-lat-caption"></canvas>
+                  <canvas id="mf-compare-grouped-chart" role="img" aria-labelledby="mf-compare-grouped-caption"></canvas>
                 </div>
               </figure>
-              <figure class="mf-chart-card">
-                <figcaption id="mf-startup-rss-caption">Startup p50 and max RSS (MiB)</figcaption>
+              <figure class="mf-chart-card" id="mf-compare-delta-card">
+                <figcaption id="mf-compare-delta-caption">Relative % Change (Candidate vs Baseline)</figcaption>
                 <div class="mf-canvas-box">
-                  <canvas id="mf-startup-rss-chart" role="img" aria-labelledby="mf-startup-rss-caption"></canvas>
+                  <canvas id="mf-compare-delta-chart" role="img" aria-labelledby="mf-compare-delta-caption"></canvas>
                 </div>
               </figure>
             </div>
-            <div class="mf-table-wrap" tabindex="0" role="region" aria-labelledby="mf-startup-table-caption">
-              <table class="mf-table" id="mf-startup-table">
-                <caption id="mf-startup-table-caption">Startup timing quantiles (ms) and memory footprint (MiB) for the selected execution mode</caption>
+
+            <div class="mf-table-wrap" tabindex="0" role="region" aria-labelledby="mf-compare-table-caption">
+              <table class="mf-table" id="mf-compare-table" data-sortable="true">
+                <caption id="mf-compare-table-caption">Side-by-side metric comparison matrix across matched configurations</caption>
                 <thead>
                   <tr>
-                    <th scope="col">Arm</th>
-                    <th scope="col">Mode</th>
-                    <th scope="col" class="mf-num">N</th>
-                    <th scope="col" class="mf-num">Min (ms)</th>
-                    <th scope="col" class="mf-num">p50 (ms)</th>
-                    <th scope="col" class="mf-num">p95 (ms)</th>
-                    <th scope="col" class="mf-num">p99 (ms)</th>
-                    <th scope="col" class="mf-num">Max (ms)</th>
-                    <th scope="col" class="mf-num">p50 RSS (MiB)</th>
-                    <th scope="col" class="mf-num">Max RSS (MiB)</th>
+                    <th scope="col" data-type="string"><button type="button" class="mf-sort-btn" aria-description="Sortable">Key / Configuration</button></th>
+                    <th scope="col" class="mf-num" data-type="number"><button type="button" class="mf-sort-btn" aria-description="Sortable">Run A</button></th>
+                    <th scope="col" class="mf-num" data-type="number"><button type="button" class="mf-sort-btn" aria-description="Sortable">Run B</button></th>
+                    <th scope="col" class="mf-num" data-type="number"><button type="button" class="mf-sort-btn" aria-description="Sortable">Abs Delta</button></th>
+                    <th scope="col" class="mf-num" data-type="number"><button type="button" class="mf-sort-btn" aria-description="Sortable">Relative %</button></th>
+                    <th scope="col">Assessment</th>
                   </tr>
                 </thead>
                 <tbody></tbody>
@@ -156,120 +620,74 @@
             </div>
           </section>
 
-          <section class="mf-section" aria-labelledby="mf-pack-heading">
-            <h2 id="mf-pack-heading">3. Pack Wall Time &amp; Peak RSS (<code>pack.tsv</code>)</h2>
+          <!-- MODE 3: RELEASE TRENDS -->
+          <section
+            id="mf-panel-trends"
+            class="mf-tabpanel"
+            role="tabpanel"
+            aria-labelledby="mf-tab-trends"
+            hidden
+          >
+            <div class="mf-panel">
+              <h2 class="hx:text-lg hx:font-bold hx:mb-3">Release Trajectory Controls</h2>
+              <div class="mf-controls-grid">
+                <div class="mf-field">
+                  <label for="mf-trend-arch">Architecture</label>
+                  <select id="mf-trend-arch" class="mf-select">
+                    <option value="amd64" selected>amd64</option>
+                    <option value="arm64">arm64</option>
+                  </select>
+                </div>
+                <div class="mf-field">
+                  <label for="mf-trend-metric">Trend Metric</label>
+                  <select id="mf-trend-metric" class="mf-select">
+                    <option value="cold_memfd_startup_p50_ms" selected>Cold Memfd Startup p50 (ms)</option>
+                    <option value="cold_cache_startup_p50_ms">Cold Cache Startup p50 (ms)</option>
+                    <option value="warm_auto_startup_p50_ms">Warm Auto Startup p50 (ms)</option>
+                    <option value="max_rss_mib">Max RSS Footprint (MiB)</option>
+                    <option value="artifact_mib">Bundle Size (MiB)</option>
+                    <option value="http_p50_ms">HTTP Load p50 Latency (ms)</option>
+                    <option value="http_p99_ms">HTTP Load p99 Latency (ms)</option>
+                    <option value="http_qps">HTTP Throughput (QPS)</option>
+                  </select>
+                </div>
+              </div>
+              <div class="mf-toolbar-row">
+                <span>Interactive pure-DOM SVG chart with distinct markers per series</span>
+                <div class="mf-export-group">
+                  <button id="mf-trend-export-csv" type="button" class="mf-button">Export Trends CSV</button>
+                  <button id="mf-trend-export-tsv" type="button" class="mf-button">Export Trends TSV</button>
+                </div>
+              </div>
+            </div>
+
+            <div id="mf-trend-callout" class="mf-trend-callout">
+              <strong>Methodology Boundary:</strong> <code>v0.3.0</code> through <code>v0.4.1</code> measure the published <code>release-server-suite</code>, whereas <code>v0.5.0-main</code> reflects pre-publication <code>paired-cli-matrix</code> measurements (marked with a dashed boundary and diamond/triangle indicators).
+            </div>
+
             <figure class="mf-chart-card">
-              <figcaption id="mf-pack-chart-caption">Pack wall time p50 and p95 (ms)</figcaption>
-              <div class="mf-canvas-box">
-                <canvas id="mf-pack-chart" role="img" aria-labelledby="mf-pack-chart-caption"></canvas>
+              <figcaption id="mf-trend-chart-caption">Release trajectory across microfat versions</figcaption>
+              <div id="mf-trend-svg-wrap" class="mf-trend-svg-wrap">
+                <svg id="mf-trend-svg" class="mf-trend-svg" viewBox="0 0 820 340" role="img" aria-labelledby="mf-trend-chart-caption"></svg>
+              </div>
+              <div id="mf-trend-legend" class="mf-trend-legend" aria-label="Chart series legend"></div>
+              <div id="mf-trend-readout" class="mf-trend-readout" aria-live="polite">
+                Focus or click a data point to inspect exact release provenance and values.
               </div>
             </figure>
-            <div class="mf-table-wrap" tabindex="0" role="region" aria-labelledby="mf-pack-table-caption">
-              <table class="mf-table" id="mf-pack-table">
-                <caption id="mf-pack-table-caption">Pack command wall-clock duration and peak RSS across arms</caption>
-                <thead>
-                  <tr>
-                    <th scope="col">Arm</th>
-                    <th scope="col">Revision</th>
-                    <th scope="col">Format</th>
-                    <th scope="col">Codec</th>
-                    <th scope="col" class="mf-num">N</th>
-                    <th scope="col" class="mf-num">Min (ms)</th>
-                    <th scope="col" class="mf-num">p50 (ms)</th>
-                    <th scope="col" class="mf-num">p95 (ms)</th>
-                    <th scope="col" class="mf-num">Max (ms)</th>
-                    <th scope="col" class="mf-num">p50 RSS (MiB)</th>
-                    <th scope="col" class="mf-num">Max RSS (MiB)</th>
-                  </tr>
-                </thead>
-                <tbody></tbody>
-              </table>
-            </div>
-          </section>
 
-          <section class="mf-section" aria-labelledby="mf-envelopes-heading">
-            <h2 id="mf-envelopes-heading">4. Cgroup Memory Envelopes: 128 / 256 / 512 MiB (<code>envelopes.tsv</code>)</h2>
-            <div class="mf-controls-grid">
-              <div class="mf-field">
-                <label for="mf-budget">Cgroup Budget Filter</label>
-                <select id="mf-budget" class="mf-select">
-                  <option value="128" selected>128 MiB (strictest constrained)</option>
-                  <option value="256">256 MiB</option>
-                  <option value="512">512 MiB</option>
-                  <option value="0">0 MiB (unlimited control)</option>
-                  <option value="all">All Budgets</option>
-                </select>
-              </div>
-            </div>
-            <div id="mf-envelope-kpis" class="mf-summary-strip"></div>
-            <figure class="mf-chart-card">
-              <figcaption id="mf-envelopes-chart-caption">Cgroup memory envelope peak RSS (MiB) for selected budget</figcaption>
-              <div class="mf-canvas-box">
-                <canvas id="mf-envelopes-chart" role="img" aria-labelledby="mf-envelopes-chart-caption"></canvas>
-              </div>
-            </figure>
-            <div class="mf-table-wrap" tabindex="0" role="region" aria-labelledby="mf-envelopes-table-caption">
-              <table class="mf-table" id="mf-envelopes-table">
-                <caption id="mf-envelopes-table-caption">Cgroup v2 memory envelope execution status, peak RSS, OOM kills, and failure diagnostics</caption>
+            <div class="mf-table-wrap" tabindex="0" role="region" aria-labelledby="mf-trend-table-caption">
+              <table class="mf-table" id="mf-trend-table" data-sortable="true">
+                <caption id="mf-trend-table-caption">Release trend summary metrics and provenance across cataloged versions</caption>
                 <thead>
                   <tr>
-                    <th scope="col">Arm</th>
-                    <th scope="col" class="mf-num">Budget (MiB)</th>
-                    <th scope="col">Mode</th>
-                    <th scope="col">Status</th>
-                    <th scope="col" class="mf-num">Peak RSS (MiB)</th>
-                    <th scope="col" class="mf-num">Wall (ms)</th>
-                    <th scope="col" class="mf-num">Exit</th>
-                    <th scope="col" class="mf-num">OOM Kills</th>
-                    <th scope="col">Diagnostics</th>
-                  </tr>
-                </thead>
-                <tbody></tbody>
-              </table>
-            </div>
-          </section>
-
-          <section class="mf-section" aria-labelledby="mf-comparisons-heading">
-            <h2 id="mf-comparisons-heading">5. Paired Hodges-Lehmann Comparisons (<code>comparisons.tsv</code>)</h2>
-            <div class="mf-controls-grid">
-              <div class="mf-field">
-                <label for="mf-comp-family">Comparison Family</label>
-                <select id="mf-comp-family" class="mf-select">
-                  <option value="v050-vs-v041" selected>v050-vs-v041</option>
-                  <option value="v3-vs-v2">v3-vs-v2</option>
-                  <option value="vs-native">vs-native</option>
-                  <option value="all">All Families</option>
-                </select>
-              </div>
-              <div class="mf-field">
-                <label for="mf-comp-metric">Metric</label>
-                <select id="mf-comp-metric" class="mf-select">
-                  <option value="all" selected>All Metrics</option>
-                  <option value="bundle_bytes">bundle_bytes</option>
-                  <option value="cold_memfd_ns">cold_memfd_ns</option>
-                  <option value="cold_cache_ns">cold_cache_ns</option>
-                  <option value="warm_auto_ns">warm_auto_ns</option>
-                  <option value="cold_memfd_rss_bytes">cold_memfd_rss_bytes</option>
-                  <option value="cold_cache_rss_bytes">cold_cache_rss_bytes</option>
-                  <option value="pack_wall_ns">pack_wall_ns</option>
-                  <option value="pack_rss_bytes">pack_rss_bytes</option>
-                </select>
-              </div>
-            </div>
-            <div class="mf-table-wrap" tabindex="0" role="region" aria-labelledby="mf-comparisons-table-caption">
-              <table class="mf-table" id="mf-comparisons-table">
-                <caption id="mf-comparisons-table-caption">Paired Hodges-Lehmann median differences, relative percent change, and 95% confidence intervals</caption>
-                <thead>
-                  <tr>
-                    <th scope="col">Family</th>
-                    <th scope="col">Baseline</th>
-                    <th scope="col">Candidate</th>
-                    <th scope="col">Metric</th>
-                    <th scope="col" class="mf-num">Pairs</th>
-                    <th scope="col" class="mf-num">Median Diff</th>
-                    <th scope="col" class="mf-num">Relative %</th>
-                    <th scope="col" class="mf-num">95% CI</th>
-                    <th scope="col">Significance</th>
+                    <th scope="col" data-type="string"><button type="button" class="mf-sort-btn" aria-description="Sortable">Release</button></th>
+                    <th scope="col" data-type="string"><button type="button" class="mf-sort-btn" aria-description="Sortable">Suite Kind</button></th>
+                    <th scope="col" data-type="string"><button type="button" class="mf-sort-btn" aria-description="Sortable">Arch</button></th>
+                    <th scope="col" class="mf-num" data-type="number"><button type="button" class="mf-sort-btn" aria-description="Sortable">Value</button></th>
+                    <th scope="col" data-type="string"><button type="button" class="mf-sort-btn" aria-description="Sortable">Protocol</button></th>
+                    <th scope="col" data-type="string"><button type="button" class="mf-sort-btn" aria-description="Sortable">Runner</button></th>
+                    <th scope="col" data-type="string"><button type="button" class="mf-sort-btn" aria-description="Sortable">Commit</button></th>
                     <th scope="col">Status</th>
                   </tr>
                 </thead>
@@ -278,31 +696,66 @@
             </div>
           </section>
 
-          <footer class="mf-section" aria-labelledby="mf-provenance-heading">
-            <h2 id="mf-provenance-heading">6. Campaign Provenance &amp; Raw TSVs (<code>shards.tsv</code>)</h2>
-            <div class="mf-table-wrap" tabindex="0" role="region" aria-labelledby="mf-shards-table-caption">
-              <table class="mf-table" id="mf-shards-table">
-                <caption id="mf-shards-table-caption">Archived GitHub Actions workflow runs, commit SHAs, artifact SHA-256 digests, and verdicts</caption>
+          <!-- MODE 4: LOCAL UPLOAD -->
+          <section
+            id="mf-panel-upload"
+            class="mf-tabpanel"
+            role="tabpanel"
+            aria-labelledby="mf-tab-upload"
+            hidden
+          >
+            <div class="mf-panel">
+              <h2 class="hx:text-lg hx:font-bold hx:mb-3">Browser-Local Benchmark Upload (Zero Network Transfer)</h2>
+              <div
+                id="mf-dropzone"
+                class="mf-dropzone"
+                tabindex="0"
+                role="region"
+                aria-label="Drop microfat benchmark JSON or TSV files here, or activate Choose File"
+              >
+                <p class="hx:m-0 hx:font-semibold">Drop <code>report.json</code>, <code>raw.json</code> (schema v2), or benchmark <code>.tsv</code> files here</p>
+                <p class="hx:m-0 hx:text-sm" style="color: var(--mf-muted)">Parsed strictly in-browser (16 MiB file cap). Uploaded runs are added immediately to Single Run &amp; Compare Two Runs.</p>
+                <div class="mf-dropzone-actions">
+                  <button id="mf-upload-pick-btn" type="button" class="mf-button mf-button-primary">Choose File</button>
+                  <button id="mf-upload-clear" type="button" class="mf-button">Clear Local Runs</button>
+                </div>
+                <label for="mf-local-file" class="mf-visually-hidden">Choose benchmark JSON or TSV file</label>
+                <input
+                  id="mf-local-file"
+                  class="mf-visually-hidden"
+                  type="file"
+                  accept=".json,.tsv,application/json,text/tab-separated-values,text/plain"
+                >
+              </div>
+              <div id="mf-upload-preview" class="mf-provenance-bar" aria-live="polite">
+                No local files loaded yet. Supported formats: ExperimentV2 <code>raw.json</code>, <code>report.json</code>, and <code>summary.tsv</code> / <code>sizes.tsv</code> / <code>startup.tsv</code> / <code>comparisons.tsv</code> / <code>cells.tsv</code>.
+              </div>
+            </div>
+
+            <div class="mf-table-wrap" tabindex="0" role="region" aria-labelledby="mf-upload-table-caption">
+              <table class="mf-table" id="mf-upload-table" data-sortable="true">
+                <caption id="mf-upload-table-caption">Locally loaded benchmark runs and parsed summary rows</caption>
                 <thead>
                   <tr>
-                    <th scope="col">Suite</th>
-                    <th scope="col">Arch</th>
-                    <th scope="col">Runner</th>
-                    <th scope="col">Run</th>
-                    <th scope="col">Head Commit</th>
-                    <th scope="col" class="mf-num">Archive (MiB)</th>
-                    <th scope="col">Archive SHA-256</th>
-                    <th scope="col">Verdict</th>
-                    <th scope="col" class="mf-num">OOM Kills</th>
-                    <th scope="col">Notes</th>
+                    <th scope="col" data-type="string"><button type="button" class="mf-sort-btn" aria-description="Sortable">Local Run ID</button></th>
+                    <th scope="col" data-type="string"><button type="button" class="mf-sort-btn" aria-description="Sortable">Format</button></th>
+                    <th scope="col" data-type="string"><button type="button" class="mf-sort-btn" aria-description="Sortable">Arch</button></th>
+                    <th scope="col" data-type="string"><button type="button" class="mf-sort-btn" aria-description="Sortable">Protocol</button></th>
+                    <th scope="col" class="mf-num" data-type="number"><button type="button" class="mf-sort-btn" aria-description="Sortable">Rows</button></th>
+                    <th scope="col">Action</th>
                   </tr>
                 </thead>
                 <tbody></tbody>
               </table>
             </div>
-            <nav class="mf-downloads" aria-label="Raw benchmark TSV downloads">
-              <span>Raw TSV sources:</span>
-              <a href="{{ "data/benchmarks/v050-paired-47335809560/shards.tsv" | relURL }}">shards.tsv</a>
+          </section>
+
+          <footer class="mf-section" aria-labelledby="mf-downloads-heading">
+            <h2 id="mf-downloads-heading">Catalog &amp; Verified Static Sources</h2>
+            <nav id="mf-raw-downloads" class="mf-downloads" aria-label="Raw benchmark catalog and TSV downloads">
+              <span>Sources:</span>
+              <a href="{{ "data/benchmarks/runs.json" | relURL }}">runs.json</a>
+              <a href="{{ "data/benchmarks/v050-paired-47335809560/shards.tsv" | relURL }}">v050-paired/shards.tsv</a>
               <a href="{{ "data/benchmarks/v050-paired-47335809560/amd64/sizes.tsv" | relURL }}">amd64/sizes.tsv</a>
               <a href="{{ "data/benchmarks/v050-paired-47335809560/amd64/startup.tsv" | relURL }}">amd64/startup.tsv</a>
               <a href="{{ "data/benchmarks/v050-paired-47335809560/amd64/pack.tsv" | relURL }}">amd64/pack.tsv</a>
@@ -324,118 +777,284 @@
             if (!root) {
               return;
             }
-            const base = root.dataset.base;
+            const catalogUrl = root.dataset.catalog || "";
+            const base = root.dataset.base || "";
             const statusEl = document.getElementById("mf-live-status");
             const errorEl = document.getElementById("mf-error-banner");
 
+            const MAX_UPLOAD_BYTES = 16 * 1024 * 1024;
+            const SVG_NS = "http://www.w3.org/2000/svg";
+            const FORMULA_PREFIX_RE = /^[=+\-@\t\r]/;
+            const TEXT_COLLATOR = new Intl.Collator(undefined, { numeric: true, sensitivity: "base" });
+            const reduceMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+            const tablist = document.getElementById("mf-mode-tablist");
+            const tabs = Array.from(tablist ? tablist.querySelectorAll('[role="tab"]') : []);
+            const panels = {
+              single: document.getElementById("mf-panel-single"),
+              compare: document.getElementById("mf-panel-compare"),
+              trends: document.getElementById("mf-panel-trends"),
+              upload: document.getElementById("mf-panel-upload"),
+            };
+
             const controls = {
+              runSelect: document.getElementById("mf-run-select"),
               arch: document.getElementById("mf-arch"),
               revision: document.getElementById("mf-revision"),
               format: document.getElementById("mf-format"),
               profile: document.getElementById("mf-profile"),
               codec: document.getElementById("mf-codec"),
               mode: document.getElementById("mf-mode"),
+              search: document.getElementById("mf-search"),
               pinNative: document.getElementById("mf-pin-native"),
               budget: document.getElementById("mf-budget"),
               compFamily: document.getElementById("mf-comp-family"),
               compMetric: document.getElementById("mf-comp-metric"),
               reset: document.getElementById("mf-reset"),
+              exportCsv: document.getElementById("mf-export-csv"),
+              exportTsv: document.getElementById("mf-export-tsv"),
+              compareRunA: document.getElementById("mf-compare-run-a"),
+              compareRunB: document.getElementById("mf-compare-run-b"),
+              compareArch: document.getElementById("mf-compare-arch"),
+              compareWorkload: document.getElementById("mf-compare-workload"),
+              compareMetric: document.getElementById("mf-compare-metric"),
+              compareSwap: document.getElementById("mf-compare-swap"),
+              compareExportCsv: document.getElementById("mf-compare-export-csv"),
+              compareExportTsv: document.getElementById("mf-compare-export-tsv"),
+              trendArch: document.getElementById("mf-trend-arch"),
+              trendMetric: document.getElementById("mf-trend-metric"),
+              trendExportCsv: document.getElementById("mf-trend-export-csv"),
+              trendExportTsv: document.getElementById("mf-trend-export-tsv"),
+              dropzone: document.getElementById("mf-dropzone"),
+              localFile: document.getElementById("mf-local-file"),
+              uploadPickBtn: document.getElementById("mf-upload-pick-btn"),
+              uploadClear: document.getElementById("mf-upload-clear"),
             };
 
-            const cache = new Map();
+            const tsvCache = new Map();
             const charts = {};
-            const reduceMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+            const state = {
+              activeMode: "single",
+              catalog: null,
+              runs: [],
+              localRuns: [],
+              pendingWorkload: "",
+              activeSingleExport: { filename: "microfat-benchmark", columns: [], rows: [] },
+              activeCompareExport: { filename: "microfat-compare", columns: [], rows: [] },
+              activeTrendExport: { filename: "microfat-trends", columns: [], rows: [] },
+            };
+
+            function showError(msg) {
+              if (!errorEl) {
+                return;
+              }
+              errorEl.textContent = msg;
+              errorEl.hidden = false;
+            }
+
+            function clearError() {
+              if (!errorEl) {
+                return;
+              }
+              errorEl.textContent = "";
+              errorEl.hidden = true;
+            }
+
+            function setStatus(msg) {
+              if (statusEl) {
+                statusEl.textContent = msg;
+              }
+            }
+
+            function safeHref(urlStr) {
+              try {
+                const parsed = new URL(urlStr, window.location.origin);
+                if (parsed.protocol === "https:" || parsed.protocol === "http:") {
+                  return parsed.href;
+                }
+              } catch {
+                // Ignore invalid URLs.
+              }
+              return "#";
+            }
+
+            function resolveDataPath(relPath) {
+              if (!relPath || typeof relPath !== "string") {
+                return "";
+              }
+              const trimmed = relPath.trim();
+              if (
+                trimmed === "" ||
+                trimmed.includes("..") ||
+                trimmed.includes("\\") ||
+                trimmed.startsWith("//") ||
+                /^[a-zA-Z][a-zA-Z0-9+.-]*:/.test(trimmed)
+              ) {
+                return "";
+              }
+              let rel = trimmed.replace(/^\/+/, "");
+              if (rel.startsWith("data/benchmarks/")) {
+                rel = rel.slice("data/benchmarks/".length);
+              }
+              return base + rel;
+            }
 
             function parseTSV(text) {
-              const lines = text.trim().split(/\r?\n/);
-              if (lines.length < 2) {
-                return [];
+              const cleaned = text.replace(/^\uFEFF/, "").trim();
+              if (!cleaned) {
+                return { headers: [], rows: [] };
               }
-              const headers = lines[0].split("\t");
-              return lines.slice(1).filter((l) => l.length > 0).map((line) => {
+              const lines = cleaned.split(/\r?\n/);
+              if (lines.length < 1) {
+                return { headers: [], rows: [] };
+              }
+              const headers = lines[0].split("\t").map((h) => h.trim());
+              if (headers.length < 2 || headers.some((h) => h === "")) {
+                throw new Error("Invalid TSV header: expected at least 2 non-empty tab-separated columns.");
+              }
+              const rows = [];
+              for (let idx = 1; idx < lines.length; idx++) {
+                const line = lines[idx];
+                if (!line.trim()) {
+                  continue;
+                }
                 const cols = line.split("\t");
                 const obj = {};
                 headers.forEach((h, i) => {
                   obj[h] = cols[i] !== undefined ? cols[i] : "";
                 });
-                return obj;
-              });
+                rows.push(obj);
+              }
+              return { headers, rows };
             }
 
             async function fetchTSV(relPath) {
-              if (cache.has(relPath)) {
-                return cache.get(relPath);
+              const resolved = resolveDataPath(relPath);
+              if (!resolved) {
+                throw new Error("Invalid benchmark data path: " + String(relPath));
               }
-              const resp = await fetch(base + relPath, { cache: "no-cache" });
+              if (tsvCache.has(resolved)) {
+                return tsvCache.get(resolved);
+              }
+              const resp = await fetch(resolved, { cache: "no-cache" });
               if (!resp.ok) {
                 throw new Error("HTTP " + resp.status + " loading " + relPath);
               }
-              const rows = parseTSV(await resp.text());
-              cache.set(relPath, rows);
-              return rows;
+              const parsed = parseTSV(await resp.text());
+              tsvCache.set(resolved, parsed.rows);
+              return parsed.rows;
             }
 
-            function effectiveCodec(row) {
-              if (row.codec === "zstd" && row.dict === "true") {
-                return "zstd-dict";
+            function collectFilePaths(node, prefix, out) {
+              if (typeof node === "string") {
+                out[prefix || "file"] = node;
+                return;
               }
-              return row.codec;
+              if (node && typeof node === "object" && !Array.isArray(node)) {
+                Object.keys(node).forEach((k) => {
+                  const nextKey = prefix ? prefix + "." + k : k;
+                  collectFilePaths(node[k], nextKey, out);
+                });
+              }
             }
 
-            function parseArmMeta(arm) {
-              if (arm === "native-selected") {
-                return { revision: "v0.5.0", format: "0", profile: "native", codec: "none", isNative: true };
+            function findRunFile(run, candidates) {
+              if (!run || !run.files) {
+                return "";
               }
-              const m = arm.match(/^(v\d+\.\d+\.\d+)-f(\d+)-(full|minimal)-(none|lz4|zstd(?:-dict)?)$/);
-              if (!m) {
-                return { revision: "", format: "", profile: "", codec: "", isNative: false };
+              const flat = {};
+              collectFilePaths(run.files, "", flat);
+              for (const cand of candidates) {
+                if (flat[cand]) {
+                  return flat[cand];
+                }
               }
-              return { revision: m[1], format: m[2], profile: m[3], codec: m[4], isNative: false };
+              const keys = Object.keys(flat);
+              for (const cand of candidates) {
+                const found = keys.find((k) => k === cand || k.endsWith("." + cand) || k.endsWith("/" + cand));
+                if (found) {
+                  return flat[found];
+                }
+              }
+              return "";
             }
 
-            function matchesArmFilters(meta) {
-              if (meta.isNative) {
-                return controls.pinNative.checked;
-              }
-              if (controls.revision.value !== "all" && meta.revision !== controls.revision.value) {
-                return false;
-              }
-              if (controls.format.value !== "all" && meta.format !== controls.format.value) {
-                return false;
-              }
-              if (controls.profile.value !== "all" && meta.profile !== controls.profile.value) {
-                return false;
-              }
-              if (controls.codec.value !== "all" && meta.codec !== controls.codec.value) {
-                return false;
-              }
-              return true;
+            function defaultCatalogFallback() {
+              return {
+                schema_version: 1,
+                runs: [
+                  {
+                    run_id: "v050-paired-47335809560",
+                    title: "v0.5.0-main Paired CLI Matrix (Pre-Publication)",
+                    suite_kind: "paired-cli-matrix",
+                    release_tag: "v0.5.0-main",
+                    is_pre_publication: true,
+                    commit: "c8e0b1f73eea7028672e956dd0fabef18998273d",
+                    base_commit: "118fd760d22db272b9e35883928906a2f1705a56",
+                    workflow_run_id: "47335809560",
+                    workflow_attempt: "1",
+                    startup_protocol: "cli-detect-paired-v1",
+                    workload: "detect --json CLI matrix",
+                    runner_class: "github-hosted (ubuntu-24.04, ubuntu-24.04-arm)",
+                    kernels: { amd64: "7.0.0-1018-aws", arm64: "7.0.0-1020-azure" },
+                    architectures: ["amd64", "arm64"],
+                    archive_sha256: "per-shard (see shards/provenance TSV)",
+                    verdict: "opt-in",
+                    trend_summary: {
+                      order: 6,
+                      payload_scope: "cli-detect-zstd-full-f2",
+                      by_arch: {},
+                    },
+                    files: {
+                      shards: "v050-paired-47335809560/shards.tsv",
+                      amd64_sizes: "v050-paired-47335809560/amd64/sizes.tsv",
+                      amd64_startup: "v050-paired-47335809560/amd64/startup.tsv",
+                      amd64_pack: "v050-paired-47335809560/amd64/pack.tsv",
+                      amd64_envelopes: "v050-paired-47335809560/amd64/envelopes.tsv",
+                      amd64_comparisons: "v050-paired-47335809560/amd64/comparisons.tsv",
+                      arm64_sizes: "v050-paired-47335809560/arm64/sizes.tsv",
+                      arm64_startup: "v050-paired-47335809560/arm64/startup.tsv",
+                      arm64_pack: "v050-paired-47335809560/arm64/pack.tsv",
+                      arm64_envelopes: "v050-paired-47335809560/arm64/envelopes.tsv",
+                      arm64_comparisons: "v050-paired-47335809560/arm64/comparisons.tsv",
+                    },
+                  },
+                ],
+              };
             }
 
-            function matchesRowFilters(row) {
-              if (row.arm === "native-selected") {
-                return controls.pinNative.checked;
+            async function loadCatalog() {
+              try {
+                const resp = await fetch(catalogUrl, { cache: "no-cache" });
+                if (!resp.ok) {
+                  throw new Error("HTTP " + resp.status + " loading runs.json");
+                }
+                const data = await resp.json();
+                if (!data || data.schema_version !== 1 || !Array.isArray(data.runs) || data.runs.length === 0) {
+                  throw new Error("Invalid benchmark catalog schema in runs.json");
+                }
+                state.catalog = data;
+                state.runs = data.runs.slice();
+              } catch (err) {
+                state.catalog = defaultCatalogFallback();
+                state.runs = state.catalog.runs.slice();
+                showError("Could not load runs.json (" + (err && err.message ? err.message : String(err)) + "); showing fallback v0.5.0-main run.");
               }
-              const codec = effectiveCodec(row);
-              if (controls.revision.value !== "all" && row.revision !== controls.revision.value) {
-                return false;
-              }
-              if (controls.format.value !== "all" && row.format !== controls.format.value) {
-                return false;
-              }
-              if (controls.profile.value !== "all" && row.profile !== controls.profile.value) {
-                return false;
-              }
-              if (controls.codec.value !== "all" && codec !== controls.codec.value) {
-                return false;
-              }
-              return true;
+            }
+
+            function allRuns() {
+              return [...state.runs, ...state.localRuns];
+            }
+
+            function findRun(runId) {
+              return allRuns().find((r) => r.run_id === runId) || allRuns()[0];
             }
 
             function themePalette() {
               const dark = document.documentElement.classList.contains("dark");
               return {
                 text: dark ? "#f8fafc" : "#0f172a",
+                muted: dark ? "#cbd5e1" : "#475569",
                 grid: dark ? "rgba(148, 163, 184, 0.25)" : "rgba(100, 116, 139, 0.25)",
                 primary: dark ? "#60a5fa" : "#1d4ed8",
                 secondary: dark ? "#34d399" : "#047857",
@@ -494,7 +1113,10 @@
               if (opts && opts.num) {
                 el.className = "mf-num";
               }
-              el.textContent = text;
+              if (opts && opts.rawValue !== undefined && opts.rawValue !== null && opts.rawValue !== "") {
+                el.dataset.value = String(opts.rawValue);
+              }
+              el.textContent = text === undefined || text === null ? "" : String(text);
               tr.appendChild(el);
               return el;
             }
@@ -506,23 +1128,347 @@
               return span;
             }
 
+            function parseFiniteNum(val) {
+              if (val === "" || val === null || val === undefined || typeof val === "boolean") {
+                return NaN;
+              }
+              const num = Number(val);
+              return Number.isFinite(num) ? num : NaN;
+            }
+
             function fmtMiB(bytes) {
-              return (Number(bytes) / (1024 * 1024)).toFixed(2);
+              const num = parseFiniteNum(bytes);
+              return Number.isFinite(num) ? (num / (1024 * 1024)).toFixed(2) : "n/a";
             }
 
             function fmtKiB(bytes) {
-              return (Number(bytes) / 1024).toFixed(1);
+              const num = parseFiniteNum(bytes);
+              return Number.isFinite(num) ? (num / 1024).toFixed(1) : "n/a";
+            }
+
+            function fmtFixed(val, digits) {
+              const num = parseFiniteNum(val);
+              return Number.isFinite(num) ? num.toFixed(digits) : "n/a";
             }
 
             function fmtMetricDiff(valStr, unit) {
-              const v = Number(valStr);
+              const v = parseFiniteNum(valStr);
+              if (!Number.isFinite(v)) {
+                return "n/a";
+              }
               if (unit === "ns") {
                 return (v / 1e6).toFixed(2) + " ms";
               }
               if (unit === "bytes") {
                 return (v / (1024 * 1024)).toFixed(2) + " MiB";
               }
-              return v.toFixed(2) + " " + unit;
+              return v.toFixed(2) + (unit ? " " + unit : "");
+            }
+
+            // RFC 4180 CSV/TSV export with strict string-only formula injection neutralization.
+            function formatExportCell(value, type, delimiter) {
+              let out;
+              if (type === "number") {
+                const num = typeof value === "number" ? value : Number(value);
+                if (typeof value !== "boolean" && value !== "" && value !== null && value !== undefined && Number.isFinite(num)) {
+                  out = String(value);
+                } else {
+                  out = "n/a";
+                }
+              } else {
+                out = value === undefined || value === null ? "" : String(value);
+                if (FORMULA_PREFIX_RE.test(out)) {
+                  out = "'" + out;
+                }
+              }
+              const mustQuote =
+                out.includes(delimiter) ||
+                out.includes('"') ||
+                out.includes("\n") ||
+                out.includes("\r");
+              if (!mustQuote) {
+                return out;
+              }
+              return '"' + out.replace(/"/g, '""') + '"';
+            }
+
+            function triggerExport(exportSpec, format) {
+              if (!exportSpec || !Array.isArray(exportSpec.columns) || exportSpec.columns.length === 0) {
+                setStatus("No active table rows available to export.");
+                return;
+              }
+              const delimiter = format === "tsv" ? "\t" : ",";
+              const mime = format === "tsv" ? "text/tab-separated-values;charset=utf-8" : "text/csv;charset=utf-8";
+              const lines = [];
+              lines.push(
+                exportSpec.columns.map((c) => formatExportCell(c.label, "string", delimiter)).join(delimiter)
+              );
+              exportSpec.rows.forEach((row) => {
+                lines.push(
+                  exportSpec.columns
+                    .map((c) => formatExportCell(row[c.key], c.type || "string", delimiter))
+                    .join(delimiter)
+                );
+              });
+              const payload = lines.join("\r\n") + "\r\n";
+              const blob = new Blob([payload], { type: mime });
+              const url = URL.createObjectURL(blob);
+              const link = document.createElement("a");
+              link.href = url;
+              link.download = (exportSpec.filename || "microfat-export") + "." + format;
+              document.body.append(link);
+              link.click();
+              link.remove();
+              window.setTimeout(() => URL.revokeObjectURL(url), 10000);
+              setStatus("Exported " + exportSpec.rows.length + " row(s) as " + format.toUpperCase() + ".");
+            }
+
+            // Sortable table wiring (Modern Web Guidance pattern).
+            function wireSortableTables() {
+              document.querySelectorAll('table[data-sortable="true"]').forEach((table) => {
+                const tbody = table.tBodies[0];
+                if (!tbody || !table.tHead || !table.tHead.rows[0]) {
+                  return;
+                }
+                const headerCells = Array.from(table.tHead.rows[0].cells);
+                headerCells.forEach((th) => {
+                  const btn = th.querySelector(".mf-sort-btn");
+                  if (!btn) {
+                    return;
+                  }
+                  btn.addEventListener("click", () => {
+                    const current = th.getAttribute("aria-sort");
+                    const direction = current === "ascending" ? "descending" : "ascending";
+                    headerCells.forEach((h) => h.removeAttribute("aria-sort"));
+                    th.setAttribute("aria-sort", direction);
+
+                    const colIdx = th.cellIndex;
+                    const dataType = th.dataset.type || "string";
+                    const factor = direction === "ascending" ? 1 : -1;
+                    const rows = Array.from(tbody.rows);
+                    rows.sort((a, b) => {
+                      const ca = a.cells[colIdx];
+                      const cb = b.cells[colIdx];
+                      const va = ca ? (ca.dataset.value !== undefined ? ca.dataset.value : ca.textContent.trim()) : "";
+                      const vb = cb ? (cb.dataset.value !== undefined ? cb.dataset.value : cb.textContent.trim()) : "";
+                      if (dataType === "number") {
+                        const na = Number(va);
+                        const nb = Number(vb);
+                        const fa = Number.isFinite(na) ? na : Number.NEGATIVE_INFINITY;
+                        const fb = Number.isFinite(nb) ? nb : Number.NEGATIVE_INFINITY;
+                        return factor * (fa - fb);
+                      }
+                      return factor * TEXT_COLLATOR.compare(va, vb);
+                    });
+                    rows.forEach((r) => tbody.appendChild(r));
+                    setStatus("Sorted " + btn.textContent.trim() + " (" + direction + ", " + rows.length + " rows).");
+                  });
+                });
+              });
+            }
+
+            function effectiveCodec(row) {
+              if (row.codec === "zstd" && row.dict === "true") {
+                return "zstd-dict";
+              }
+              return row.codec || "";
+            }
+
+            function parseArmMeta(arm) {
+              if (arm === "native-selected") {
+                return { revision: "v0.5.0", format: "0", profile: "native", codec: "none", isNative: true };
+              }
+              const m = String(arm || "").match(/^(v\d+\.\d+\.\d+)-f(\d+)-(full|minimal)-(none|lz4|zstd(?:-dict)?)$/);
+              if (!m) {
+                return { revision: "", format: "", profile: "", codec: "", isNative: false };
+              }
+              return { revision: m[1], format: m[2], profile: m[3], codec: m[4], isNative: false };
+            }
+
+            function matchesSearchText(obj, query) {
+              if (!query) {
+                return true;
+              }
+              const q = query.toLowerCase();
+              return Object.values(obj).some((v) => String(v || "").toLowerCase().includes(q));
+            }
+
+            function matchesArmFilters(meta) {
+              if (meta.isNative) {
+                return controls.pinNative.checked;
+              }
+              if (controls.revision.value !== "all" && meta.revision !== controls.revision.value) {
+                return false;
+              }
+              if (controls.format.value !== "all" && meta.format !== controls.format.value) {
+                return false;
+              }
+              if (controls.profile.value !== "all" && meta.profile !== controls.profile.value) {
+                return false;
+              }
+              if (controls.codec.value !== "all" && meta.codec !== controls.codec.value) {
+                return false;
+              }
+              return true;
+            }
+
+            function matchesRowFilters(row) {
+              const query = controls.search.value.trim();
+              if (!matchesSearchText(row, query)) {
+                return false;
+              }
+              if (row.arm === "native-selected") {
+                return controls.pinNative.checked;
+              }
+              const codec = effectiveCodec(row);
+              if (controls.revision.value !== "all" && row.revision !== controls.revision.value) {
+                return false;
+              }
+              if (controls.format.value !== "all" && row.format !== controls.format.value) {
+                return false;
+              }
+              if (controls.profile.value !== "all" && row.profile !== controls.profile.value) {
+                return false;
+              }
+              if (controls.codec.value !== "all" && codec !== controls.codec.value) {
+                return false;
+              }
+              return true;
+            }
+
+            function populateRunSelectors() {
+              const runs = allRuns();
+              const selValues = [
+                { el: controls.runSelect, def: runs[0] ? runs[0].run_id : "" },
+                { el: controls.compareRunA, def: runs.length > 1 ? runs[1].run_id : (runs[0] ? runs[0].run_id : "") },
+                { el: controls.compareRunB, def: runs[0] ? runs[0].run_id : "" },
+              ];
+              selValues.forEach(({ el, def }) => {
+                if (!el) {
+                  return;
+                }
+                const prev = el.value;
+                el.replaceChildren();
+                runs.forEach((run) => {
+                  const opt = document.createElement("option");
+                  opt.value = run.run_id;
+                  const tag = run.release_tag || run.run_id;
+                  const suffix = run.is_local ? " [Local]" : (run.is_pre_publication ? " [Pre-Publication]" : "");
+                  opt.textContent = (run.title || tag) + suffix;
+                  el.appendChild(opt);
+                });
+                if (prev && runs.some((r) => r.run_id === prev)) {
+                  el.value = prev;
+                } else if (def) {
+                  el.value = def;
+                }
+              });
+            }
+
+            function renderRunProvenance(run) {
+              const box = document.getElementById("mf-run-provenance");
+              if (!box || !run) {
+                return;
+              }
+              box.replaceChildren();
+
+              const items = [
+                { label: "Suite", val: run.suite_kind || "unknown" },
+                { label: "Release", val: run.release_tag || run.run_id, badge: run.is_local ? "info" : (run.is_pre_publication ? "warn" : "pass") },
+                { label: "Protocol", val: run.startup_protocol || "n/a" },
+                { label: "Runner", val: run.runner_class || "n/a" },
+                { label: "Verdict", val: run.verdict || "n/a" },
+              ];
+              items.forEach((it) => {
+                const span = document.createElement("span");
+                span.className = "mf-provenance-item";
+                const strong = document.createElement("strong");
+                strong.textContent = it.label + ":";
+                span.appendChild(strong);
+                if (it.badge) {
+                  span.appendChild(makeBadge(it.val, it.badge));
+                } else {
+                  const txt = document.createElement("span");
+                  txt.textContent = it.val;
+                  span.appendChild(txt);
+                }
+                box.appendChild(span);
+              });
+
+              if (run.commit && /^[0-9a-f]{7,40}$/i.test(run.commit)) {
+                const span = document.createElement("span");
+                span.className = "mf-provenance-item";
+                const strong = document.createElement("strong");
+                strong.textContent = "Commit:";
+                const a = document.createElement("a");
+                a.href = safeHref("https://github.com/nodewright/microfat/commit/" + encodeURIComponent(run.commit));
+                a.target = "_blank";
+                a.rel = "noopener";
+                a.textContent = run.commit.slice(0, 8);
+                span.appendChild(strong);
+                span.appendChild(a);
+                box.appendChild(span);
+              }
+
+              if (run.workflow_run_id && /^\d+$/.test(String(run.workflow_run_id))) {
+                const span = document.createElement("span");
+                span.className = "mf-provenance-item";
+                const strong = document.createElement("strong");
+                strong.textContent = "Workflow:";
+                const a = document.createElement("a");
+                a.href = safeHref(
+                  "https://github.com/nodewright/microfat/actions/runs/" +
+                    encodeURIComponent(run.workflow_run_id) +
+                    "/attempts/" +
+                    encodeURIComponent(run.workflow_attempt || "1")
+                );
+                a.target = "_blank";
+                a.rel = "noopener";
+                a.textContent = String(run.workflow_run_id);
+                span.appendChild(strong);
+                span.appendChild(a);
+                box.appendChild(span);
+              }
+
+              if (run.archive_sha256) {
+                const span = document.createElement("span");
+                span.className = "mf-provenance-item";
+                const strong = document.createElement("strong");
+                strong.textContent = "Archive SHA-256:";
+                const code = document.createElement("code");
+                code.textContent = String(run.archive_sha256).slice(0, 16) + "...";
+                code.title = String(run.archive_sha256);
+                span.appendChild(strong);
+                span.appendChild(code);
+                box.appendChild(span);
+              }
+            }
+
+            function renderSingleKPIs(cards) {
+              const strip = document.getElementById("mf-single-kpis");
+              if (!strip) {
+                return;
+              }
+              strip.replaceChildren();
+              cards.forEach(([label, value, sub]) => {
+                const card = document.createElement("div");
+                card.className = "mf-kpi";
+                const l = document.createElement("span");
+                l.className = "mf-kpi-label";
+                l.textContent = label;
+                const v = document.createElement("span");
+                v.className = "mf-kpi-val";
+                v.textContent = value;
+                card.appendChild(l);
+                card.appendChild(v);
+                if (sub) {
+                  const s = document.createElement("span");
+                  s.className = "mf-kpi-delta mf-delta-neutral";
+                  s.textContent = sub;
+                  card.appendChild(s);
+                }
+                strip.appendChild(card);
+              });
             }
 
             function renderSizes(rows) {
@@ -530,15 +1476,23 @@
               const tbody = clearTbody("mf-sizes-table");
               filtered.forEach((r) => {
                 const tr = document.createElement("tr");
+                const rawBytes = parseFiniteNum(r.bytes);
+                const rawStub = parseFiniteNum(r.stub_bytes);
+                const rawDict = parseFiniteNum(r.dict_bytes);
+                const mib = Number.isFinite(rawBytes) ? rawBytes / (1024 * 1024) : NaN;
+                const stubKib = Number.isFinite(rawStub) ? rawStub / 1024 : NaN;
+                const dictKib = Number.isFinite(rawDict) ? rawDict / 1024 : NaN;
+                const ratio = parseFiniteNum(r.size_ratio);
+                const ratioTxt = fmtFixed(ratio, 2);
                 appendCell(tr, r.arm, { header: true });
                 appendCell(tr, r.revision);
                 appendCell(tr, r.format === "0" ? "native" : "v" + r.format);
                 appendCell(tr, r.profile);
                 appendCell(tr, effectiveCodec(r));
-                appendCell(tr, fmtMiB(r.bytes), { num: true });
-                appendCell(tr, fmtKiB(r.stub_bytes), { num: true });
-                appendCell(tr, fmtKiB(r.dict_bytes), { num: true });
-                appendCell(tr, Number(r.size_ratio).toFixed(2) + "x", { num: true });
+                appendCell(tr, fmtMiB(r.bytes), { num: true, rawValue: Number.isFinite(mib) ? mib : "" });
+                appendCell(tr, fmtKiB(r.stub_bytes), { num: true, rawValue: Number.isFinite(stubKib) ? stubKib : "" });
+                appendCell(tr, fmtKiB(r.dict_bytes), { num: true, rawValue: Number.isFinite(dictKib) ? dictKib : "" });
+                appendCell(tr, ratioTxt === "n/a" ? "n/a" : ratioTxt + "x", { num: true, rawValue: Number.isFinite(ratio) ? ratio : "" });
                 tbody.appendChild(tr);
               });
 
@@ -563,14 +1517,14 @@
                   },
                 },
               });
-              return filtered.length;
+              return filtered;
             }
 
             function renderStartup(rows) {
               const selectedMode = controls.mode.value;
               const filtered = rows.filter((r) => {
                 if (r.arm === "native-selected") {
-                  return controls.pinNative.checked && r.mode === "native";
+                  return controls.pinNative.checked && r.mode === "native" && matchesSearchText(r, controls.search.value.trim());
                 }
                 return r.mode === selectedMode && matchesRowFilters(r);
               });
@@ -580,14 +1534,14 @@
                 const tr = document.createElement("tr");
                 appendCell(tr, r.arm, { header: true });
                 appendCell(tr, r.mode);
-                appendCell(tr, r.count, { num: true });
-                appendCell(tr, Number(r.min_ms).toFixed(2), { num: true });
-                appendCell(tr, Number(r.p50_ms).toFixed(2), { num: true });
-                appendCell(tr, Number(r.p95_ms).toFixed(2), { num: true });
-                appendCell(tr, Number(r.p99_ms).toFixed(2), { num: true });
-                appendCell(tr, Number(r.max_ms).toFixed(2), { num: true });
-                appendCell(tr, Number(r.p50_rss_mib).toFixed(2), { num: true });
-                appendCell(tr, Number(r.max_rss_mib).toFixed(2), { num: true });
+                appendCell(tr, r.count, { num: true, rawValue: r.count });
+                appendCell(tr, fmtFixed(r.min_ms, 2), { num: true, rawValue: r.min_ms });
+                appendCell(tr, fmtFixed(r.p50_ms, 2), { num: true, rawValue: r.p50_ms });
+                appendCell(tr, fmtFixed(r.p95_ms, 2), { num: true, rawValue: r.p95_ms });
+                appendCell(tr, fmtFixed(r.p99_ms, 2), { num: true, rawValue: r.p99_ms });
+                appendCell(tr, fmtFixed(r.max_ms, 2), { num: true, rawValue: r.max_ms });
+                appendCell(tr, fmtFixed(r.p50_rss_mib, 2), { num: true, rawValue: r.p50_rss_mib });
+                appendCell(tr, fmtFixed(r.max_rss_mib, 2), { num: true, rawValue: r.max_rss_mib });
                 tbody.appendChild(tr);
               });
 
@@ -623,6 +1577,7 @@
                   },
                 },
               });
+              return filtered;
             }
 
             function renderPack(rows) {
@@ -634,13 +1589,13 @@
                 appendCell(tr, r.revision);
                 appendCell(tr, "v" + r.format);
                 appendCell(tr, effectiveCodec(r));
-                appendCell(tr, r.count, { num: true });
-                appendCell(tr, Number(r.min_ms).toFixed(1), { num: true });
-                appendCell(tr, Number(r.p50_ms).toFixed(1), { num: true });
-                appendCell(tr, Number(r.p95_ms).toFixed(1), { num: true });
-                appendCell(tr, Number(r.max_ms).toFixed(1), { num: true });
-                appendCell(tr, Number(r.p50_rss_mib).toFixed(1), { num: true });
-                appendCell(tr, Number(r.max_rss_mib).toFixed(1), { num: true });
+                appendCell(tr, r.count, { num: true, rawValue: r.count });
+                appendCell(tr, fmtFixed(r.min_ms, 1), { num: true, rawValue: r.min_ms });
+                appendCell(tr, fmtFixed(r.p50_ms, 1), { num: true, rawValue: r.p50_ms });
+                appendCell(tr, fmtFixed(r.p95_ms, 1), { num: true, rawValue: r.p95_ms });
+                appendCell(tr, fmtFixed(r.max_ms, 1), { num: true, rawValue: r.max_ms });
+                appendCell(tr, fmtFixed(r.p50_rss_mib, 1), { num: true, rawValue: r.p50_rss_mib });
+                appendCell(tr, fmtFixed(r.max_rss_mib, 1), { num: true, rawValue: r.max_rss_mib });
                 tbody.appendChild(tr);
               });
 
@@ -666,9 +1621,13 @@
               const budgetVal = controls.budget.value;
               const modeSel = controls.mode.value;
               const envModeFilter = modeSel === "cold_memfd" ? "memfd" : (modeSel === "cold_cache" ? "cache" : "all");
+              const query = controls.search.value.trim();
 
               const filtered = rows.filter((r) => {
                 if (budgetVal !== "all" && r.budget_mib !== budgetVal) {
+                  return false;
+                }
+                if (!matchesSearchText(r, query)) {
                   return false;
                 }
                 const meta = parseArmMeta(r.arm);
@@ -712,15 +1671,15 @@
                 const tr = document.createElement("tr");
                 const passed = r.exit_code === "0";
                 appendCell(tr, r.arm, { header: true });
-                appendCell(tr, r.budget_mib === "0" ? "unlimited" : r.budget_mib, { num: true });
+                appendCell(tr, r.budget_mib === "0" ? "unlimited" : r.budget_mib, { num: true, rawValue: r.budget_mib });
                 appendCell(tr, r.mode);
                 const statusTd = document.createElement("td");
                 statusTd.appendChild(makeBadge(passed ? "PASS" : "FAIL", passed ? "pass" : "fail"));
                 tr.appendChild(statusTd);
-                appendCell(tr, Number(r.peak_rss_mib).toFixed(2), { num: true });
-                appendCell(tr, Number(r.wall_ms).toFixed(2), { num: true });
-                appendCell(tr, r.exit_code, { num: true });
-                appendCell(tr, r.oom_kills, { num: true });
+                appendCell(tr, fmtFixed(r.peak_rss_mib, 2), { num: true, rawValue: r.peak_rss_mib });
+                appendCell(tr, fmtFixed(r.wall_ms, 2), { num: true, rawValue: r.wall_ms });
+                appendCell(tr, r.exit_code, { num: true, rawValue: r.exit_code });
+                appendCell(tr, r.oom_kills, { num: true, rawValue: r.oom_kills });
                 appendCell(tr, r.error ? r.error : r.source);
                 tbody.appendChild(tr);
               });
@@ -747,39 +1706,18 @@
               });
             }
 
-            function renderComparisons(rows) {
-              const fam = controls.compFamily.value;
-              const metric = controls.compMetric.value;
-              const filtered = rows.filter((r) => {
-                if (fam !== "all" && r.family !== fam) {
-                  return false;
-                }
-                if (metric !== "all" && r.metric !== metric) {
-                  return false;
-                }
-                const candMeta = parseArmMeta(r.candidate);
-                if (controls.format.value !== "all" && candMeta.format !== controls.format.value) {
-                  return false;
-                }
-                if (controls.profile.value !== "all" && candMeta.profile !== controls.profile.value) {
-                  return false;
-                }
-                if (controls.codec.value !== "all" && candMeta.codec !== controls.codec.value) {
-                  return false;
-                }
-                return true;
-              });
-
-              const tbody = clearTbody("mf-comparisons-table");
+            function renderComparisonsInto(tableId, rows, filterFn) {
+              const filtered = rows.filter(filterFn);
+              const tbody = clearTbody(tableId);
               filtered.forEach((r) => {
                 const tr = document.createElement("tr");
-                appendCell(tr, r.family, { header: true });
+                appendCell(tr, r.family || r.bundle_id || "", { header: true });
                 appendCell(tr, r.baseline);
                 appendCell(tr, r.candidate);
                 appendCell(tr, r.metric);
-                appendCell(tr, r.pairs, { num: true });
-                appendCell(tr, fmtMetricDiff(r.median_diff, r.unit), { num: true });
-                appendCell(tr, Number(r.relative_percent).toFixed(2) + "%", { num: true });
+                appendCell(tr, r.pairs, { num: true, rawValue: r.pairs });
+                appendCell(tr, fmtMetricDiff(r.median_diff, r.unit), { num: true, rawValue: r.median_diff });
+                appendCell(tr, fmtFixed(r.relative_percent, 2) === "n/a" ? "n/a" : fmtFixed(r.relative_percent, 2) + "%", { num: true, rawValue: parseFiniteNum(r.relative_percent) });
                 const ciText = r.status === "descriptive"
                   ? "n/a"
                   : "[" + fmtMetricDiff(r.ci_low, r.unit) + ", " + fmtMetricDiff(r.ci_high, r.unit) + "]";
@@ -787,7 +1725,7 @@
                 const sigTd = document.createElement("td");
                 if (r.status === "descriptive") {
                   sigTd.appendChild(makeBadge("Descriptive", ""));
-                } else if (r.significant === "true") {
+                } else if (r.significant === "true" || r.significant === true) {
                   sigTd.appendChild(makeBadge("Significant", Number(r.relative_percent) <= 0 ? "pass" : "fail"));
                 } else {
                   sigTd.appendChild(makeBadge("Not significant", ""));
@@ -808,7 +1746,7 @@
 
                 const runTd = document.createElement("td");
                 const runLink = document.createElement("a");
-                runLink.href = "https://github.com/nodewright/microfat/actions/runs/" + encodeURIComponent(r.run_id) + "/attempts/" + encodeURIComponent(r.attempt);
+                runLink.href = safeHref("https://github.com/nodewright/microfat/actions/runs/" + encodeURIComponent(r.run_id) + "/attempts/" + encodeURIComponent(r.attempt));
                 runLink.target = "_blank";
                 runLink.rel = "noopener";
                 runLink.textContent = r.run_id;
@@ -817,18 +1755,18 @@
 
                 const commitTd = document.createElement("td");
                 const commitLink = document.createElement("a");
-                commitLink.href = "https://github.com/nodewright/microfat/commit/" + encodeURIComponent(r.head_commit);
+                commitLink.href = safeHref("https://github.com/nodewright/microfat/commit/" + encodeURIComponent(r.head_commit));
                 commitLink.target = "_blank";
                 commitLink.rel = "noopener";
-                commitLink.textContent = r.head_commit.slice(0, 8);
+                commitLink.textContent = String(r.head_commit || "").slice(0, 8);
                 commitTd.appendChild(commitLink);
                 tr.appendChild(commitTd);
 
                 appendCell(tr, fmtMiB(r.archive_bytes), { num: true });
                 const shaTd = document.createElement("td");
                 const code = document.createElement("code");
-                code.textContent = r.archive_sha256.slice(0, 16) + "...";
-                code.title = r.archive_sha256;
+                code.textContent = String(r.archive_sha256 || "").slice(0, 16) + "...";
+                code.title = String(r.archive_sha256 || "");
                 shaTd.appendChild(code);
                 tr.appendChild(shaTd);
 
@@ -842,68 +1780,1455 @@
               });
             }
 
-            async function updateAll() {
-              const arch = controls.arch.value;
-              try {
-                errorEl.hidden = true;
+            async function getRunDataset(run, arch) {
+              if (run.is_local && run.localData) {
+                return run.localData;
+              }
+              if (run.suite_kind === "paired-cli-matrix") {
+                const shardsPath = findRunFile(run, ["shards", "shards.tsv"]);
+                const sizesPath = findRunFile(run, [arch + "_sizes", arch + ".sizes", arch + "/sizes.tsv", "sizes"]);
+                const startupPath = findRunFile(run, [arch + "_startup", arch + ".startup", arch + "/startup.tsv", "startup"]);
+                const packPath = findRunFile(run, [arch + "_pack", arch + ".pack", arch + "/pack.tsv", "pack"]);
+                const envPath = findRunFile(run, [arch + "_envelopes", arch + ".envelopes", arch + "/envelopes.tsv", "envelopes"]);
+                const compPath = findRunFile(run, [arch + "_comparisons", arch + ".comparisons", arch + "/comparisons.tsv", "comparisons"]);
                 const [shards, sizes, startup, pack, envelopes, comparisons] = await Promise.all([
-                  fetchTSV("shards.tsv"),
-                  fetchTSV(arch + "/sizes.tsv"),
-                  fetchTSV(arch + "/startup.tsv"),
-                  fetchTSV(arch + "/pack.tsv"),
-                  fetchTSV(arch + "/envelopes.tsv"),
-                  fetchTSV(arch + "/comparisons.tsv"),
+                  shardsPath ? fetchTSV(shardsPath) : Promise.resolve([]),
+                  sizesPath ? fetchTSV(sizesPath) : Promise.resolve([]),
+                  startupPath ? fetchTSV(startupPath) : Promise.resolve([]),
+                  packPath ? fetchTSV(packPath) : Promise.resolve([]),
+                  envPath ? fetchTSV(envPath) : Promise.resolve([]),
+                  compPath ? fetchTSV(compPath) : Promise.resolve([]),
+                ]);
+                return { shards, sizes, startup, pack, envelopes, comparisons };
+              }
+              if (run.suite_kind === "parallel-pack-matrix") {
+                const summaryPath = findRunFile(run, ["summary", "cells", "summary.tsv", "cells.tsv"]);
+                const provPath = findRunFile(run, ["provenance", "shards", "provenance.tsv", "shards.tsv"]);
+                const [summary, provenance] = await Promise.all([
+                  summaryPath ? fetchTSV(summaryPath) : Promise.resolve([]),
+                  provPath ? fetchTSV(provPath) : Promise.resolve([]),
+                ]);
+                return { summary, provenance };
+              }
+              const summaryPath = findRunFile(run, ["summary", "summary.tsv"]);
+              const compPath = findRunFile(run, ["comparisons", "comparisons.tsv"]);
+              const provPath = findRunFile(run, ["provenance", "provenance.tsv"]);
+              const [summary, comparisons, provenance] = await Promise.all([
+                summaryPath ? fetchTSV(summaryPath) : Promise.resolve([]),
+                compPath ? fetchTSV(compPath) : Promise.resolve([]),
+                provPath ? fetchTSV(provPath) : Promise.resolve([]),
+              ]);
+              return { summary, comparisons, provenance };
+            }
+
+            function toggleSuiteSections(kind) {
+              const pairedEl = document.getElementById("mf-paired-sections");
+              const serverEl = document.getElementById("mf-server-sections");
+              const parallelEl = document.getElementById("mf-parallel-sections");
+              if (pairedEl) pairedEl.hidden = kind !== "paired-cli-matrix";
+              if (serverEl) serverEl.hidden = kind !== "release-server-suite";
+              if (parallelEl) parallelEl.hidden = kind !== "parallel-pack-matrix";
+
+              document.querySelectorAll('[data-filter-scope="paired"]').forEach((el) => {
+                el.hidden = kind !== "paired-cli-matrix";
+              });
+            }
+
+            async function renderSingleRun() {
+              const run = findRun(controls.runSelect.value);
+              if (!run) {
+                return;
+              }
+              let arch = controls.arch.value;
+              const supportedArchs = Array.isArray(run.architectures) && run.architectures.length > 0 ? run.architectures : ["amd64", "arm64"];
+              if (!supportedArchs.includes(arch)) {
+                arch = supportedArchs[0];
+                controls.arch.value = arch;
+              }
+
+              renderRunProvenance(run);
+              toggleSuiteSections(run.suite_kind);
+
+              try {
+                clearError();
+                const ds = await getRunDataset(run, arch);
+
+                if (run.suite_kind === "paired-cli-matrix") {
+                  const hasSizes = ds.sizes && ds.sizes.length > 0;
+                  const hasStartup = ds.startup && ds.startup.length > 0;
+                  const hasPack = ds.pack && ds.pack.length > 0;
+                  const hasEnv = ds.envelopes && ds.envelopes.length > 0;
+                  const hasComp = ds.comparisons && ds.comparisons.length > 0;
+                  const hasShards = ds.shards && ds.shards.length > 0;
+
+                  document.getElementById("mf-sizes-section").hidden = !hasSizes;
+                  document.getElementById("mf-startup-section").hidden = !hasStartup;
+                  document.getElementById("mf-pack-section").hidden = !hasPack;
+                  document.getElementById("mf-envelopes-section").hidden = !hasEnv;
+                  document.getElementById("mf-comparisons-section").hidden = !hasComp;
+                  document.getElementById("mf-shards-section").hidden = !hasShards;
+
+                  const filteredSizes = hasSizes ? renderSizes(ds.sizes) : [];
+                  const filteredStartup = hasStartup ? renderStartup(ds.startup) : [];
+                  if (hasPack) renderPack(ds.pack);
+                  if (hasEnv) renderEnvelopes(ds.envelopes);
+                  if (hasComp) {
+                    const fam = controls.compFamily.value;
+                    const metric = controls.compMetric.value;
+                    const query = controls.search.value.trim();
+                    renderComparisonsInto("mf-comparisons-table", ds.comparisons, (r) => {
+                      if (!matchesSearchText(r, query)) return false;
+                      if (fam !== "all" && r.family !== fam) return false;
+                      if (metric !== "all" && r.metric !== metric) return false;
+                      const candMeta = parseArmMeta(r.candidate);
+                      if (controls.format.value !== "all" && candMeta.format !== controls.format.value) return false;
+                      if (controls.profile.value !== "all" && candMeta.profile !== controls.profile.value) return false;
+                      if (controls.codec.value !== "all" && candMeta.codec !== controls.codec.value) return false;
+                      return true;
+                    });
+                  }
+                  if (hasShards) renderShards(ds.shards);
+
+                  const smallest = filteredSizes.filter((r) => r.arm !== "native-selected").sort((a, b) => Number(a.bytes) - Number(b.bytes))[0];
+                  const fastest = filteredStartup.filter((r) => r.arm !== "native-selected").sort((a, b) => Number(a.p50_ms) - Number(b.p50_ms))[0];
+                  renderSingleKPIs([
+                    ["Filtered Arms", String(filteredSizes.length || filteredStartup.length), arch],
+                    ["Smallest Bundle", smallest ? fmtMiB(smallest.bytes) + " MiB" : "n/a", smallest ? smallest.arm : ""],
+                    ["Fastest Startup p50", fastest ? fmtFixed(fastest.p50_ms, 2) + " ms" : "n/a", fastest ? fastest.arm + " (" + fastest.mode + ")" : ""],
+                    ["Dataset Status", run.is_pre_publication ? "Pre-Publication" : "Published", run.release_tag || run.run_id],
+                  ]);
+
+                  const exportRows = filteredStartup.length > 0 ? filteredStartup : filteredSizes;
+                  if (filteredStartup.length > 0) {
+                    state.activeSingleExport = {
+                      filename: run.run_id + "-" + arch + "-startup",
+                      columns: [
+                        { key: "arm", label: "arm", type: "string" },
+                        { key: "mode", label: "mode", type: "string" },
+                        { key: "count", label: "count", type: "number" },
+                        { key: "p50_ms", label: "p50_ms", type: "number" },
+                        { key: "p95_ms", label: "p95_ms", type: "number" },
+                        { key: "p99_ms", label: "p99_ms", type: "number" },
+                        { key: "p50_rss_mib", label: "p50_rss_mib", type: "number" },
+                        { key: "max_rss_mib", label: "max_rss_mib", type: "number" },
+                      ],
+                      rows: exportRows,
+                    };
+                  } else {
+                    state.activeSingleExport = {
+                      filename: run.run_id + "-" + arch + "-sizes",
+                      columns: [
+                        { key: "arm", label: "arm", type: "string" },
+                        { key: "revision", label: "revision", type: "string" },
+                        { key: "format", label: "format", type: "string" },
+                        { key: "profile", label: "profile", type: "string" },
+                        { key: "codec", label: "codec", type: "string" },
+                        { key: "bytes", label: "bytes", type: "number" },
+                        { key: "size_ratio", label: "size_ratio", type: "number" },
+                      ],
+                      rows: filteredSizes,
+                    };
+                  }
+                  setStatus("Showing " + (filteredSizes.length || filteredStartup.length) + " row(s) for " + (run.release_tag || run.run_id) + " (" + arch + ").");
+                  return;
+                }
+
+                if (run.suite_kind === "parallel-pack-matrix") {
+                  const query = controls.search.value.trim();
+                  const filtered = (ds.summary || []).filter((r) => {
+                    const rowArch = r.arch || (String(r.shard || "").includes("arm64") ? "arm64" : "amd64");
+                    if (arch && rowArch !== arch) return false;
+                    return matchesSearchText(r, query);
+                  });
+                  const tbody = clearTbody("mf-parallel-table");
+                  filtered.forEach((r) => {
+                    const tr = document.createElement("tr");
+                    appendCell(tr, r.shard, { header: true });
+                    appendCell(tr, r.binary_profile);
+                    appendCell(tr, r.pack_profile);
+                    appendCell(tr, r.cpu_budget, { num: true, rawValue: r.cpu_budget });
+                    appendCell(tr, r.memory_mib === "0" ? "unlimited" : r.memory_mib, { num: true, rawValue: r.memory_mib });
+                    const decTd = document.createElement("td");
+                    decTd.appendChild(makeBadge(r.decision, r.decision === "pass" ? "pass" : (r.decision === "regression" ? "fail" : "warn")));
+                    tr.appendChild(decTd);
+                    appendCell(tr, fmtFixed(r.median_ratio, 3), { num: true, rawValue: r.median_ratio });
+                    appendCell(tr, r.lower_ratio && r.upper_ratio ? "[" + fmtFixed(r.lower_ratio, 3) + ", " + fmtFixed(r.upper_ratio, 3) + "]" : "n/a", { num: true });
+                    appendCell(tr, r.parallel_pairs, { num: true, rawValue: r.parallel_pairs });
+                    appendCell(tr, r.memory_peak_overshoots, { num: true, rawValue: r.memory_peak_overshoots });
+                    tbody.appendChild(tr);
+                  });
+
+                  const pal = themePalette();
+                  const chartRows = filtered.slice(0, 24);
+                  upsertChart("mf-parallel-chart", {
+                    type: "bar",
+                    data: {
+                      labels: chartRows.map((r) => r.binary_profile + "/" + r.pack_profile + " c" + r.cpu_budget + " " + r.memory_mib + "M"),
+                      datasets: [
+                        {
+                          label: "Median Ratio (Parallel / Serial)",
+                          data: chartRows.map((r) => Number(r.median_ratio) || 0),
+                          backgroundColor: chartRows.map((r) => (r.decision === "pass" ? pal.secondary : (r.decision === "regression" ? pal.danger : pal.accent))),
+                        },
+                      ],
+                    },
+                    options: {
+                      scales: { y: { beginAtZero: true, title: { display: true, text: "Wall-time Ratio" } } },
+                    },
+                  });
+
+                  const provTbody = clearTbody("mf-parallel-prov-table");
+                  (ds.provenance || []).forEach((r) => {
+                    const tr = document.createElement("tr");
+                    appendCell(tr, r.shard, { header: true });
+                    const decTd = document.createElement("td");
+                    decTd.appendChild(makeBadge(r.decision, r.decision === "pass" ? "pass" : "warn"));
+                    tr.appendChild(decTd);
+                    appendCell(tr, r.complete_pairs, { num: true });
+                    appendCell(tr, r.failed_pairs, { num: true });
+                    appendCell(tr, r.faster_cells, { num: true });
+                    appendCell(tr, String(r.archive_sha256 || "").slice(0, 16) + "...");
+                    provTbody.appendChild(tr);
+                  });
+
+                  const passCount = filtered.filter((r) => r.decision === "pass").length;
+                  const parallelCells = filtered.filter((r) => Number(r.parallel_pairs) > 0).length;
+                  renderSingleKPIs([
+                    ["Filtered Cells", String(filtered.length), arch],
+                    ["Pass Cells", String(passCount), "out of " + filtered.length],
+                    ["Parallel Engaged", String(parallelCells), "parallel_pairs > 0"],
+                    ["Shards", String((ds.provenance || []).length), run.run_id],
+                  ]);
+
+                  state.activeSingleExport = {
+                    filename: run.run_id + "-" + arch + "-cells",
+                    columns: [
+                      { key: "shard", label: "shard", type: "string" },
+                      { key: "binary_profile", label: "binary_profile", type: "string" },
+                      { key: "pack_profile", label: "pack_profile", type: "string" },
+                      { key: "cpu_budget", label: "cpu_budget", type: "number" },
+                      { key: "memory_mib", label: "memory_mib", type: "number" },
+                      { key: "decision", label: "decision", type: "string" },
+                      { key: "median_ratio", label: "median_ratio", type: "number" },
+                    ],
+                    rows: filtered,
+                  };
+                  setStatus("Showing " + filtered.length + " parallel-pack cell(s) for " + arch + ".");
+                  return;
+                }
+
+                // release-server-suite
+                const query = controls.search.value.trim();
+                const filtered = (ds.summary || []).filter((r) => {
+                  if (arch && r.arch && r.arch !== arch) return false;
+                  return matchesSearchText(r, query);
+                });
+                const tbody = clearTbody("mf-server-table");
+                filtered.forEach((r) => {
+                  const tr = document.createElement("tr");
+                  const sizeMib = Number(r.artifact_bytes) / (1024 * 1024);
+                  appendCell(tr, r.bundle_id, { header: true });
+                  appendCell(tr, r.workload);
+                  appendCell(tr, r.intensity);
+                  appendCell(tr, r.config_id);
+                  appendCell(tr, [r.mode, r.cache, r.tuning].filter(Boolean).join(" / "));
+                  appendCell(tr, fmtMiB(r.artifact_bytes), { num: true, rawValue: Number.isFinite(sizeMib) ? sizeMib : "" });
+                  appendCell(tr, fmtFixed(r.startup_p50_ms, 2), { num: true, rawValue: r.startup_p50_ms });
+                  appendCell(tr, fmtFixed(r.startup_p99_ms, 2), { num: true, rawValue: r.startup_p99_ms });
+                  appendCell(tr, fmtFixed(r.max_rss_mib, 2), { num: true, rawValue: r.max_rss_mib });
+                  appendCell(tr, fmtFixed(r.http_p99_ms, 2), { num: true, rawValue: r.http_p99_ms });
+                  appendCell(tr, fmtFixed(r.http_qps, 1), { num: true, rawValue: r.http_qps });
+                  tbody.appendChild(tr);
+                });
+
+                const pal = themePalette();
+                const labels = filtered.map((r) => r.workload + " / " + r.config_id);
+                upsertChart("mf-server-chart", {
+                  type: "bar",
+                  data: {
+                    labels,
+                    datasets: [
+                      { label: "Startup p50 (ms)", data: filtered.map((r) => Number(r.startup_p50_ms) || 0), backgroundColor: pal.primary },
+                      { label: "Startup p99 (ms)", data: filtered.map((r) => Number(r.startup_p99_ms) || 0), backgroundColor: pal.accent },
+                    ],
+                  },
+                  options: { scales: { y: { beginAtZero: true, title: { display: true, text: "Milliseconds" } } } },
+                });
+                upsertChart("mf-server-http-chart", {
+                  type: "bar",
+                  data: {
+                    labels,
+                    datasets: [
+                      { label: "HTTP p99 (ms)", data: filtered.map((r) => Number(r.http_p99_ms) || 0), backgroundColor: pal.secondary },
+                      { label: "HTTP QPS", data: filtered.map((r) => Number(r.http_qps) || 0), backgroundColor: pal.neutral },
+                    ],
+                  },
+                  options: { scales: { y: { beginAtZero: true, title: { display: true, text: "ms / req·s⁻¹" } } } },
+                });
+
+                renderComparisonsInto("mf-server-comp-table", ds.comparisons || [], (r) => {
+                  if (arch && r.arch && r.arch !== arch) return false;
+                  return matchesSearchText(r, query);
+                });
+
+                const provTbody = clearTbody("mf-server-prov-table");
+                (ds.provenance || []).filter((r) => !arch || !r.arch || r.arch === arch).forEach((r) => {
+                  const tr = document.createElement("tr");
+                  appendCell(tr, r.bundle_id, { header: true });
+                  appendCell(tr, r.arch);
+                  appendCell(tr, r.workload);
+                  appendCell(tr, r.intensity);
+                  appendCell(tr, String(r.source_sha || "").slice(0, 8));
+                  appendCell(tr, r.complete);
+                  appendCell(tr, r.release_eligible);
+                  appendCell(tr, r.warnings);
+                  provTbody.appendChild(tr);
+                });
+
+                const p50Vals = filtered.map((r) => parseFiniteNum(r.startup_p50_ms)).filter(Number.isFinite);
+                const qpsVals = filtered.map((r) => parseFiniteNum(r.http_qps)).filter(Number.isFinite);
+                renderSingleKPIs([
+                  ["Configurations", String(filtered.length), arch],
+                  ["Median Startup p50", p50Vals.length ? Math.min(...p50Vals).toFixed(2) + " ms" : "n/a", "min across rows"],
+                  ["Peak HTTP QPS", qpsVals.length ? Math.max(...qpsVals).toFixed(1) : "n/a", "req/s"],
+                  ["Release", run.release_tag || run.run_id, run.is_local ? "Local upload" : "Immutable release"],
                 ]);
 
-                const armCount = renderSizes(sizes);
-                renderStartup(startup);
-                renderPack(pack);
-                renderEnvelopes(envelopes);
-                renderComparisons(comparisons);
-                renderShards(shards);
-
-                statusEl.textContent =
-                  "Showing " + armCount + " " + arch + " arm(s) for revision=" + controls.revision.value +
-                  ", format=" + controls.format.value + ", profile=" + controls.profile.value +
-                  ", codec=" + controls.codec.value + ", mode=" + controls.mode.value + ".";
+                state.activeSingleExport = {
+                  filename: run.run_id + "-" + arch + "-summary",
+                  columns: [
+                    { key: "bundle_id", label: "bundle_id", type: "string" },
+                    { key: "arch", label: "arch", type: "string" },
+                    { key: "workload", label: "workload", type: "string" },
+                    { key: "intensity", label: "intensity", type: "string" },
+                    { key: "config_id", label: "config_id", type: "string" },
+                    { key: "startup_p50_ms", label: "startup_p50_ms", type: "number" },
+                    { key: "startup_p99_ms", label: "startup_p99_ms", type: "number" },
+                    { key: "max_rss_mib", label: "max_rss_mib", type: "number" },
+                    { key: "http_p99_ms", label: "http_p99_ms", type: "number" },
+                    { key: "http_qps", label: "http_qps", type: "number" },
+                  ],
+                  rows: filtered,
+                };
+                setStatus("Showing " + filtered.length + " server suite row(s) for " + (run.release_tag || run.run_id) + " (" + arch + ").");
               } catch (err) {
-                errorEl.textContent = "Unable to load benchmark TSV data: " + (err && err.message ? err.message : String(err));
-                errorEl.hidden = false;
-                statusEl.textContent = "Benchmark data load failed.";
+                showError("Unable to load benchmark dataset: " + (err && err.message ? err.message : String(err)));
+                setStatus("Benchmark data load failed.");
               }
             }
 
-            Object.values(controls).forEach((el) => {
-              if (!el || el === controls.reset) {
+            // Extract normalized comparison key/value rows from any suite dataset.
+            function extractComparableSeries(run, ds, arch, metric) {
+              const out = [];
+              if (run.suite_kind === "paired-cli-matrix") {
+                const sizeMap = new Map();
+                (ds.sizes || []).forEach((r) => sizeMap.set(r.arm, r));
+                if (metric === "artifact_mib") {
+                  (ds.sizes || []).forEach((r) => {
+                    const key = r.arm.replace(/^v\d+\.\d+\.\d+-/, "");
+                    const rawBytes = parseFiniteNum(r.bytes);
+                    const val = Number.isFinite(rawBytes) ? rawBytes / (1024 * 1024) : NaN;
+                    if (Number.isFinite(val)) out.push({ key, workload: r.revision || "cli", val });
+                  });
+                } else {
+                  (ds.startup || []).forEach((r) => {
+                    const key = r.arm.replace(/^v\d+\.\d+\.\d+-/, "") + " [" + r.mode + "]";
+                    let val = NaN;
+                    if (metric === "startup_p50_ms") val = parseFiniteNum(r.p50_ms);
+                    else if (metric === "startup_p99_ms") val = parseFiniteNum(r.p99_ms);
+                    else if (metric === "max_rss_mib") val = parseFiniteNum(r.max_rss_mib);
+                    if (Number.isFinite(val)) out.push({ key, workload: r.mode, val });
+                  });
+                }
+                return out;
+              }
+              if (run.suite_kind === "release-server-suite") {
+                (ds.summary || []).filter((r) => !r.arch || r.arch === arch).forEach((r) => {
+                  const key = [r.workload, r.intensity, r.config_id].filter(Boolean).join(" / ");
+                  let val = NaN;
+                  if (metric === "artifact_mib") {
+                    const b = parseFiniteNum(r.artifact_bytes);
+                    val = Number.isFinite(b) ? b / (1024 * 1024) : NaN;
+                  } else {
+                    val = parseFiniteNum(r[metric]);
+                  }
+                  if (Number.isFinite(val)) out.push({ key, workload: r.workload || "server", val });
+                });
+                return out;
+              }
+              // parallel-pack-matrix
+              (ds.summary || []).forEach((r) => {
+                const rowArch = r.arch || (String(r.shard || "").includes("arm64") ? "arm64" : "amd64");
+                if (rowArch !== arch) return;
+                const key = [r.binary_profile, r.pack_profile, "c" + r.cpu_budget, r.memory_mib + "M"].join(" / ");
+                const val = parseFiniteNum(r.median_ratio);
+                if (Number.isFinite(val)) out.push({ key, workload: r.pack_profile || "pack", val });
+              });
+              return out;
+            }
+
+            function assessComparability(runA, runB, arch) {
+              const archA = !Array.isArray(runA.architectures) || runA.architectures.includes(arch);
+              const archB = !Array.isArray(runB.architectures) || runB.architectures.includes(arch);
+              if (!archA || !archB) {
+                return {
+                  tier: "incompatible-cross-suite",
+                  title: "Incompatible Comparison: Architecture Missing",
+                  detail: "Selected architecture (" + arch + ") is not available in both runs. Direct % delta overlay is disabled.",
+                  allowDelta: false,
+                };
+              }
+              if (runA.run_id === runB.run_id) {
+                return {
+                  tier: "paired-within-run",
+                  title: "Paired Within-Run Evidence (" + (runA.release_tag || runA.run_id) + ")",
+                  detail: "Same run ID, host, workload, and startup protocol (" + (runA.startup_protocol || "matched") + "). Paired Hodges-Lehmann 95% confidence intervals apply.",
+                  allowDelta: true,
+                };
+              }
+              if (
+                runA.suite_kind === runB.suite_kind &&
+                runA.startup_protocol &&
+                runA.startup_protocol === runB.startup_protocol
+              ) {
+                const envNotes = [];
+                if (runA.runner_class !== runB.runner_class) {
+                  envNotes.push("runner class (" + (runA.runner_class || "?") + " vs " + (runB.runner_class || "?") + ")");
+                }
+                const kA = runA.kernels && runA.kernels[arch];
+                const kB = runB.kernels && runB.kernels[arch];
+                if (kA && kB && kA !== kB) {
+                  envNotes.push("kernel (" + kA + " vs " + kB + ")");
+                }
+                if (runA.is_pre_publication || runB.is_pre_publication) {
+                  envNotes.push("includes pre-publication main build");
+                }
+                return {
+                  tier: "cross-run-matched-protocol",
+                  title: "Directional Cross-Run Comparison (Matched Protocol: " + runA.startup_protocol + ")",
+                  detail: "Different workflow runs on hosted VMs; treat deltas as directional rather than controlled within-host paired proofs" +
+                    (envNotes.length ? " — differences observed in " + envNotes.join(", ") + "." : "."),
+                  allowDelta: true,
+                };
+              }
+              return {
+                tier: "incompatible-cross-suite",
+                title: "Incompatible Cross-Suite / Protocol Comparison (Direct % Delta Disabled)",
+                detail: "Run A (" + runA.suite_kind + ", protocol=" + (runA.startup_protocol || "n/a") + ") and Run B (" +
+                  runB.suite_kind + ", protocol=" + (runB.startup_protocol || "n/a") + ") use different suites or startup protocols. Direct % delta overlays are disabled to prevent misleading ratios.",
+                allowDelta: false,
+              };
+            }
+
+            async function renderCompare() {
+              const runA = findRun(controls.compareRunA.value);
+              const runB = findRun(controls.compareRunB.value);
+              const arch = controls.compareArch.value;
+              const metric = controls.compareMetric.value;
+              if (!runA || !runB) {
                 return;
               }
-              el.addEventListener("change", updateAll);
+
+              const assessment = assessComparability(runA, runB, arch);
+              const banner = document.getElementById("mf-comparability-banner");
+              const titleEl = document.getElementById("mf-comparability-title");
+              const detailEl = document.getElementById("mf-comparability-detail");
+              banner.dataset.tier = assessment.tier;
+              titleEl.textContent = assessment.title;
+              detailEl.textContent = assessment.detail;
+
+              const deltaCard = document.getElementById("mf-compare-delta-card");
+              if (deltaCard) {
+                deltaCard.hidden = !assessment.allowDelta;
+              }
+
+              try {
+                clearError();
+                const [dsA, dsB] = await Promise.all([getRunDataset(runA, arch), getRunDataset(runB, arch)]);
+
+                // Populate workload filter dynamically.
+                const seriesA = extractComparableSeries(runA, dsA, arch, metric);
+                const seriesB = extractComparableSeries(runB, dsB, arch, metric);
+                const workloads = Array.from(new Set([...seriesA.map((s) => s.workload), ...seriesB.map((s) => s.workload)])).sort();
+                const prevWork = state.pendingWorkload || controls.compareWorkload.value;
+                state.pendingWorkload = "";
+                controls.compareWorkload.replaceChildren();
+                const allOpt = document.createElement("option");
+                allOpt.value = "all";
+                allOpt.textContent = "All Matched Entries";
+                controls.compareWorkload.appendChild(allOpt);
+                workloads.forEach((w) => {
+                  const opt = document.createElement("option");
+                  opt.value = w;
+                  opt.textContent = w;
+                  controls.compareWorkload.appendChild(opt);
+                });
+                controls.compareWorkload.value = workloads.includes(prevWork) ? prevWork : "all";
+                const workFilter = controls.compareWorkload.value;
+
+                const mapA = new Map();
+                seriesA.filter((s) => workFilter === "all" || s.workload === workFilter).forEach((s) => mapA.set(s.key, s.val));
+                const mapB = new Map();
+                seriesB.filter((s) => workFilter === "all" || s.workload === workFilter).forEach((s) => mapB.set(s.key, s.val));
+
+                const allKeys = Array.from(new Set([...mapA.keys(), ...mapB.keys()]));
+                const rows = allKeys.map((key) => {
+                  const aVal = mapA.has(key) ? mapA.get(key) : null;
+                  const bVal = mapB.has(key) ? mapB.get(key) : null;
+                  const canDelta = assessment.allowDelta && aVal !== null && bVal !== null && Number.isFinite(aVal) && Number.isFinite(bVal);
+                  const absDelta = canDelta ? bVal - aVal : null;
+                  const relPct = canDelta && aVal !== 0 ? ((bVal - aVal) / Math.abs(aVal)) * 100 : null;
+                  return {
+                    key,
+                    aVal,
+                    bVal,
+                    absDelta,
+                    relPct,
+                    status: assessment.allowDelta ? (canDelta ? assessment.tier : "unpaired-key") : "incompatible",
+                  };
+                });
+
+                const tbody = clearTbody("mf-compare-table");
+                rows.forEach((r) => {
+                  const tr = document.createElement("tr");
+                  appendCell(tr, r.key, { header: true });
+                  appendCell(tr, r.aVal !== null ? r.aVal.toFixed(2) : "n/a", { num: true, rawValue: r.aVal !== null ? r.aVal : "" });
+                  appendCell(tr, r.bVal !== null ? r.bVal.toFixed(2) : "n/a", { num: true, rawValue: r.bVal !== null ? r.bVal : "" });
+                  appendCell(tr, r.absDelta !== null ? r.absDelta.toFixed(2) : "n/a", { num: true, rawValue: r.absDelta !== null ? r.absDelta : "" });
+                  appendCell(tr, r.relPct !== null ? r.relPct.toFixed(2) + "%" : "n/a", { num: true, rawValue: r.relPct !== null ? r.relPct : "" });
+                  const badgeTd = document.createElement("td");
+                  const variant = r.status === "paired-within-run" ? "pass" : (r.status === "incompatible" ? "fail" : "warn");
+                  badgeTd.appendChild(makeBadge(r.status, variant));
+                  tr.appendChild(badgeTd);
+                  tbody.appendChild(tr);
+                });
+
+                const matchedRows = rows.filter((r) => r.aVal !== null && r.bVal !== null);
+                const avgA = matchedRows.length ? matchedRows.reduce((s, r) => s + r.aVal, 0) / matchedRows.length : NaN;
+                const avgB = matchedRows.length ? matchedRows.reduce((s, r) => s + r.bVal, 0) / matchedRows.length : NaN;
+                const avgDeltaPct = assessment.allowDelta && Number.isFinite(avgA) && avgA !== 0 && Number.isFinite(avgB)
+                  ? ((avgB - avgA) / Math.abs(avgA)) * 100
+                  : NaN;
+
+                const kpiBox = document.getElementById("mf-compare-kpis");
+                kpiBox.replaceChildren();
+                [
+                  ["Run A Mean (" + (runA.release_tag || runA.run_id) + ")", Number.isFinite(avgA) ? avgA.toFixed(2) : "n/a", metric],
+                  ["Run B Mean (" + (runB.release_tag || runB.run_id) + ")", Number.isFinite(avgB) ? avgB.toFixed(2) : "n/a", metric],
+                  ["Mean Delta", assessment.allowDelta ? (Number.isFinite(avgDeltaPct) ? avgDeltaPct.toFixed(2) + "%" : "n/a") : "Disabled (Incompatible)", assessment.tier],
+                  ["Matched Configurations", String(matchedRows.length), "out of " + rows.length + " total"],
+                ].forEach(([lbl, val, sub]) => {
+                  const card = document.createElement("div");
+                  card.className = "mf-kpi";
+                  const l = document.createElement("span");
+                  l.className = "mf-kpi-label";
+                  l.textContent = lbl;
+                  const v = document.createElement("span");
+                  v.className = "mf-kpi-val";
+                  v.textContent = val;
+                  const s = document.createElement("span");
+                  s.className = "mf-kpi-delta mf-delta-neutral";
+                  s.textContent = sub;
+                  card.appendChild(l);
+                  card.appendChild(v);
+                  card.appendChild(s);
+                  kpiBox.appendChild(card);
+                });
+
+                const pal = themePalette();
+                const chartSlice = rows.slice(0, 20);
+                upsertChart("mf-compare-grouped-chart", {
+                  type: "bar",
+                  data: {
+                    labels: chartSlice.map((r) => r.key),
+                    datasets: [
+                      { label: "Run A (" + (runA.release_tag || runA.run_id) + ")", data: chartSlice.map((r) => r.aVal), backgroundColor: pal.neutral },
+                      { label: "Run B (" + (runB.release_tag || runB.run_id) + ")", data: chartSlice.map((r) => r.bVal), backgroundColor: pal.primary },
+                    ],
+                  },
+                  options: { scales: { y: { beginAtZero: true, title: { display: true, text: metric } } } },
+                });
+
+                if (assessment.allowDelta) {
+                  const deltaSlice = matchedRows.filter((r) => r.relPct !== null).slice(0, 20);
+                  upsertChart("mf-compare-delta-chart", {
+                    type: "bar",
+                    data: {
+                      labels: deltaSlice.map((r) => r.key),
+                      datasets: [
+                        {
+                          label: "Relative % Change",
+                          data: deltaSlice.map((r) => Number(r.relPct.toFixed(2))),
+                          backgroundColor: deltaSlice.map((r) => {
+                            const higherIsBetter = metric === "http_qps";
+                            const improved = higherIsBetter ? r.relPct >= 0 : r.relPct <= 0;
+                            return improved ? pal.secondary : pal.danger;
+                          }),
+                        },
+                      ],
+                    },
+                    options: { scales: { y: { title: { display: true, text: "% Change" } } } },
+                  });
+                }
+
+                state.activeCompareExport = {
+                  filename: "compare-" + runA.run_id + "-vs-" + runB.run_id + "-" + arch,
+                  columns: [
+                    { key: "key", label: "configuration", type: "string" },
+                    { key: "aVal", label: "run_a_" + metric, type: "number" },
+                    { key: "bVal", label: "run_b_" + metric, type: "number" },
+                    { key: "absDelta", label: "abs_delta", type: "number" },
+                    { key: "relPct", label: "relative_percent", type: "number" },
+                    { key: "status", label: "comparability_tier", type: "string" },
+                  ],
+                  rows: rows.map((r) => ({
+                    key: r.key,
+                    aVal: r.aVal !== null ? Number(r.aVal.toFixed(4)) : "",
+                    bVal: r.bVal !== null ? Number(r.bVal.toFixed(4)) : "",
+                    absDelta: r.absDelta !== null ? Number(r.absDelta.toFixed(4)) : "",
+                    relPct: r.relPct !== null ? Number(r.relPct.toFixed(2)) : "",
+                    status: r.status,
+                  })),
+                };
+
+                setStatus("Compared " + (runA.release_tag || runA.run_id) + " vs " + (runB.release_tag || runB.run_id) + " (" + assessment.tier + ").");
+              } catch (err) {
+                showError("Comparison failed: " + (err && err.message ? err.message : String(err)));
+              }
+            }
+
+            // Pure-DOM SVG chart builder for Release Trends (zero HTML string sinks).
+            function svgEl(tag, attrs, text) {
+              const el = document.createElementNS(SVG_NS, tag);
+              if (attrs) {
+                Object.keys(attrs).forEach((k) => {
+                  el.setAttribute(k, String(attrs[k]));
+                });
+              }
+              if (text !== undefined) {
+                el.textContent = String(text);
+              }
+              return el;
+            }
+
+            function extractLocalTrendValue(run, arch, metric) {
+              if (!run || !run.localData) return null;
+              const rows = (run.localData.summary || []).filter((r) => !r.arch || r.arch === arch);
+              if (rows.length > 0) {
+                const summaryField = metric.endsWith("_startup_p50_ms") ? "startup_p50_ms" : metric;
+                const vals = rows.map((r) => {
+                  if (summaryField === "artifact_mib") return Number(r.artifact_bytes) / (1024 * 1024);
+                  return Number(r[summaryField]);
+                }).filter(Number.isFinite);
+                if (vals.length > 0) {
+                  return vals.reduce((a, b) => a + b, 0) / vals.length;
+                }
+              }
+              if (metric === "artifact_mib" && (run.localData.sizes || []).length > 0) {
+                const vals = run.localData.sizes.map((r) => Number(r.bytes) / (1024 * 1024)).filter(Number.isFinite);
+                if (vals.length > 0) return Math.min(...vals);
+              }
+              const startupRows = run.localData.startup || [];
+              if (startupRows.length > 0) {
+                const key = metric.includes("startup_p50") ? "p50_ms" : (metric === "max_rss_mib" ? "max_rss_mib" : "");
+                if (key) {
+                  const vals = startupRows.map((r) => Number(r[key])).filter(Number.isFinite);
+                  if (vals.length > 0) return Math.min(...vals);
+                }
+              }
+              return null;
+            }
+
+            function renderTrends() {
+              const arch = controls.trendArch.value;
+              const metric = controls.trendMetric.value;
+              const pal = themePalette();
+              const points = [];
+
+              const releaseRuns = allRuns().filter((r) => r.suite_kind !== "parallel-pack-matrix");
+              releaseRuns.sort((a, b) => {
+                const oa = a.trend_summary && Number.isFinite(Number(a.trend_summary.order)) ? Number(a.trend_summary.order) : 999;
+                const ob = b.trend_summary && Number.isFinite(Number(b.trend_summary.order)) ? Number(b.trend_summary.order) : 999;
+                if (oa !== ob) return oa - ob;
+                return TEXT_COLLATOR.compare(a.release_tag || a.run_id, b.release_tag || b.run_id);
+              });
+
+              releaseRuns.forEach((run) => {
+                if (Array.isArray(run.architectures) && !run.architectures.includes(arch)) {
+                  return;
+                }
+                const ts = run.trend_summary || {};
+                const byArch = ts.by_arch || ts;
+                const archSummary = (byArch && byArch[arch]) || ts;
+                let val = NaN;
+                if (archSummary && archSummary[metric] !== undefined) {
+                  val = parseFiniteNum(archSummary[metric]);
+                } else if (metric === "artifact_mib" && archSummary && archSummary.artifact_bytes !== undefined) {
+                  const ab = parseFiniteNum(archSummary.artifact_bytes);
+                  val = Number.isFinite(ab) ? ab / (1024 * 1024) : NaN;
+                } else if (run.is_local) {
+                  const localVal = extractLocalTrendValue(run, arch, metric);
+                  if (localVal !== null) val = localVal;
+                }
+                points.push({
+                  run,
+                  release: run.release_tag || run.run_id,
+                  suiteKind: run.suite_kind,
+                  arch,
+                  value: Number.isFinite(val) ? val : null,
+                  protocol: run.startup_protocol || "n/a",
+                  runner: run.runner_class || "n/a",
+                  commit: run.commit ? run.commit.slice(0, 8) : "n/a",
+                  status: run.is_local ? "local" : (run.is_pre_publication ? "pre-publication" : "immutable"),
+                });
+              });
+
+              const svg = document.getElementById("mf-trend-svg");
+              const legend = document.getElementById("mf-trend-legend");
+              const readout = document.getElementById("mf-trend-readout");
+              svg.replaceChildren();
+              legend.replaceChildren();
+
+              const titleNode = svgEl("title", {}, "Microfat release trajectory for " + metric + " (" + arch + ")");
+              svg.appendChild(titleNode);
+
+              const W = 820;
+              const H = 340;
+              const padL = 72;
+              const padR = 32;
+              const padT = 28;
+              const padB = 56;
+              const plotW = W - padL - padR;
+              const plotH = H - padT - padB;
+
+              const validPts = points.filter((p) => p.value !== null);
+              const maxVal = validPts.length ? Math.max(...validPts.map((p) => p.value)) * 1.15 : 100;
+              const safeMax = maxVal > 0 ? maxVal : 100;
+
+              // Gridlines + Y ticks.
+              for (let i = 0; i <= 4; i++) {
+                const frac = i / 4;
+                const y = padT + plotH - frac * plotH;
+                const v = (safeMax * frac).toFixed(1);
+                svg.appendChild(svgEl("line", { x1: padL, y1: y, x2: W - padR, y2: y, stroke: pal.grid, "stroke-width": 1 }));
+                svg.appendChild(svgEl("text", { x: padL - 10, y: y + 4, "text-anchor": "end", fill: pal.muted, "font-size": 12 }, v));
+              }
+
+              // Axes.
+              svg.appendChild(svgEl("line", { x1: padL, y1: padT, x2: padL, y2: padT + plotH, stroke: pal.text, "stroke-width": 1.5 }));
+              svg.appendChild(svgEl("line", { x1: padL, y1: padT + plotH, x2: W - padR, y2: padT + plotH, stroke: pal.text, "stroke-width": 1.5 }));
+
+              if (points.length === 0) {
+                svg.appendChild(svgEl("text", { x: W / 2, y: H / 2, "text-anchor": "middle", fill: pal.muted, "font-size": 14 }, "No trend points available for " + arch));
+              } else {
+                const coords = points.map((p, idx) => {
+                  const x = points.length === 1 ? padL + plotW / 2 : padL + (idx / (points.length - 1)) * plotW;
+                  const y = p.value !== null ? padT + plotH - (p.value / safeMax) * plotH : null;
+                  return { p, x, y };
+                });
+
+                // Draw boundary divider before pre-publication / non-server suite point.
+                const boundaryIdx = coords.findIndex((c) => c.p.suiteKind !== "release-server-suite");
+                if (boundaryIdx > 0) {
+                  const bx = (coords[boundaryIdx - 1].x + coords[boundaryIdx].x) / 2;
+                  svg.appendChild(svgEl("line", { x1: bx, y1: padT, x2: bx, y2: padT + plotH, stroke: pal.accent, "stroke-width": 1.5, "stroke-dasharray": "5 4" }));
+                  svg.appendChild(svgEl("text", { x: bx, y: padT + 14, "text-anchor": "middle", fill: pal.accent, "font-size": 11, "font-weight": "bold" }, "Suite Boundary"));
+                }
+
+                // Connect contiguous release-server-suite points with solid line, cross-boundary with dashed line.
+                for (let i = 1; i < coords.length; i++) {
+                  const a = coords[i - 1];
+                  const b = coords[i];
+                  if (a.y === null || b.y === null) continue;
+                  const sameSuite = a.p.suiteKind === b.p.suiteKind;
+                  svg.appendChild(
+                    svgEl("line", {
+                      x1: a.x,
+                      y1: a.y,
+                      x2: b.x,
+                      y2: b.y,
+                      stroke: sameSuite ? pal.primary : pal.accent,
+                      "stroke-width": 2.5,
+                      "stroke-dasharray": sameSuite ? "" : "6 4",
+                    })
+                  );
+                }
+
+                coords.forEach(({ p, x, y }) => {
+                  svg.appendChild(svgEl("text", { x, y: padT + plotH + 22, "text-anchor": "middle", fill: pal.text, "font-size": 12 }, p.release));
+                  if (y === null) {
+                    svg.appendChild(svgEl("text", { x, y: padT + plotH - 8, "text-anchor": "middle", fill: pal.muted, "font-size": 11 }, "n/a"));
+                    return;
+                  }
+                  const g = svgEl("g", {
+                    class: "mf-trend-point",
+                    tabindex: "0",
+                    role: "button",
+                    "aria-label": p.release + ": " + p.value.toFixed(2) + " (" + p.status + ")",
+                  });
+                  if (p.suiteKind === "release-server-suite") {
+                    g.appendChild(svgEl("circle", { cx: x, cy: y, r: 6, fill: pal.primary, stroke: pal.text, "stroke-width": 1.5 }));
+                  } else if (p.status === "local") {
+                    g.appendChild(svgEl("polygon", { points: `${x},${y - 7} ${x + 7},${y + 6} ${x - 7},${y + 6}`, fill: pal.secondary, stroke: pal.text, "stroke-width": 1.5 }));
+                  } else {
+                    g.appendChild(svgEl("rect", { x: x - 6, y: y - 6, width: 12, height: 12, transform: `rotate(45 ${x} ${y})`, fill: pal.accent, stroke: pal.text, "stroke-width": 1.5 }));
+                  }
+                  const announcePoint = () => {
+                    readout.textContent =
+                      p.release + " (" + p.status + ") — " + metric + " (" + arch + "): " +
+                      p.value.toFixed(2) + " | protocol=" + p.protocol + " | commit=" + p.commit;
+                  };
+                  g.addEventListener("click", announcePoint);
+                  g.addEventListener("focus", announcePoint);
+                  g.addEventListener("keydown", (e) => {
+                    if (e.key === "Enter" || e.key === " ") {
+                      e.preventDefault();
+                      announcePoint();
+                    }
+                  });
+                  svg.appendChild(g);
+                });
+              }
+
+              [
+                ["Circle — Published release-server-suite (v0.3.0..v0.4.1)", pal.primary],
+                ["Diamond — Pre-publication paired-cli-matrix (v0.5.0-main)", pal.accent],
+                ["Triangle — Local uploaded run", pal.secondary],
+              ].forEach(([label, color]) => {
+                const item = document.createElement("span");
+                item.className = "mf-trend-legend-item";
+                const dot = document.createElement("span");
+                dot.style.cssText = "display:inline-block;width:10px;height:10px;border-radius:2px;background-color:" + color;
+                const txt = document.createElement("span");
+                txt.textContent = label;
+                item.appendChild(dot);
+                item.appendChild(txt);
+                legend.appendChild(item);
+              });
+
+              const tbody = clearTbody("mf-trend-table");
+              points.forEach((p) => {
+                const tr = document.createElement("tr");
+                appendCell(tr, p.release, { header: true });
+                appendCell(tr, p.suiteKind);
+                appendCell(tr, p.arch);
+                appendCell(tr, p.value !== null ? p.value.toFixed(2) : "n/a", { num: true, rawValue: p.value !== null ? p.value : "" });
+                appendCell(tr, p.protocol);
+                appendCell(tr, p.runner);
+                appendCell(tr, p.commit);
+                const statusTd = document.createElement("td");
+                const variant = p.status === "immutable" ? "pass" : (p.status === "local" ? "info" : "warn");
+                statusTd.appendChild(makeBadge(p.status, variant));
+                tr.appendChild(statusTd);
+                tbody.appendChild(tr);
+              });
+
+              state.activeTrendExport = {
+                filename: "microfat-release-trends-" + arch + "-" + metric,
+                columns: [
+                  { key: "release", label: "release", type: "string" },
+                  { key: "suiteKind", label: "suite_kind", type: "string" },
+                  { key: "arch", label: "arch", type: "string" },
+                  { key: "value", label: metric, type: "number" },
+                  { key: "protocol", label: "protocol", type: "string" },
+                  { key: "runner", label: "runner", type: "string" },
+                  { key: "commit", label: "commit", type: "string" },
+                  { key: "status", label: "status", type: "string" },
+                ],
+                rows: points.map((p) => ({
+                  release: p.release,
+                  suiteKind: p.suiteKind,
+                  arch: p.arch,
+                  value: p.value !== null ? Number(p.value.toFixed(4)) : "",
+                  protocol: p.protocol,
+                  runner: p.runner,
+                  commit: p.commit,
+                  status: p.status,
+                })),
+              };
+              setStatus("Rendered release trend trajectory (" + points.length + " release point(s) for " + arch + ").");
+            }
+
+            // Deterministic R7 quantile matching benchmarks/analysis.
+            function quantileR7(sorted, p) {
+              if (!sorted.length) return NaN;
+              if (sorted.length === 1) return sorted[0];
+              const h = (sorted.length - 1) * p;
+              const lo = Math.floor(h);
+              const hi = Math.ceil(h);
+              const frac = h - lo;
+              return sorted[lo] + frac * (sorted[hi] - sorted[lo]);
+            }
+
+            function parseExperimentV2ToLocalRun(filename, obj) {
+              if (!Array.isArray(obj.configurations) || obj.configurations.length === 0 || !Array.isArray(obj.trials)) {
+                throw new Error("ExperimentV2 raw.json requires non-empty configurations[] and trials[] arrays.");
+              }
+              const artifactBytes = new Map();
+              (obj.artifacts || []).forEach((a) => {
+                if (a && a.id) artifactBytes.set(a.id, Number(a.bytes) || 0);
+              });
+              const cfgMap = new Map();
+              obj.configurations.forEach((c) => {
+                if (c && c.id) cfgMap.set(c.id, c);
+              });
+
+              const grouped = new Map();
+              obj.trials.forEach((t) => {
+                if (!t || !t.configuration_id) return;
+                if (!grouped.has(t.configuration_id)) {
+                  grouped.set(t.configuration_id, { startupMs: [], rssMib: [], httpP99Ms: [], httpQps: [] });
+                }
+                const g = grouped.get(t.configuration_id);
+                const metrics = t.metrics || {};
+                Object.keys(metrics).forEach((k) => {
+                  const m = metrics[k];
+                  if (!m || m.value === null || m.value === undefined) return;
+                  const val = Number(m.value);
+                  if (!Number.isFinite(val)) return;
+                  if (k.includes("startup") || k.includes("wall") || m.unit === "ns" || m.unit === "ms") {
+                    g.startupMs.push(m.unit === "ns" ? val / 1e6 : (m.unit === "s" ? val * 1000 : val));
+                  }
+                  if (k.includes("rss") || k.includes("memory")) {
+                    g.rssMib.push(m.unit === "bytes" ? val / (1024 * 1024) : val);
+                  }
+                });
+                if (t.load) {
+                  if (Number.isFinite(Number(t.load.actual_qps))) g.httpQps.push(Number(t.load.actual_qps));
+                  if (t.load.percentiles_seconds && Number.isFinite(Number(t.load.percentiles_seconds["0.99"]))) {
+                    g.httpP99Ms.push(Number(t.load.percentiles_seconds["0.99"]) * 1000);
+                  }
+                }
+              });
+
+              const arch = (obj.environment && obj.environment.host && obj.environment.host.arch) || "amd64";
+              const summaryRows = [];
+              grouped.forEach((g, cfgId) => {
+                const cfg = cfgMap.get(cfgId) || {};
+                const sSorted = g.startupMs.slice().sort((a, b) => a - b);
+                const rSorted = g.rssMib.slice().sort((a, b) => a - b);
+                const hpSorted = g.httpP99Ms.slice().sort((a, b) => a - b);
+                const qSorted = g.httpQps.slice().sort((a, b) => a - b);
+                summaryRows.push({
+                  bundle_id: obj.id || filename,
+                  arch,
+                  workload: "local-raw",
+                  intensity: "uploaded",
+                  config_id: cfgId,
+                  mode: cfg.mode || "",
+                  cache: cfg.cache || "",
+                  tuning: cfg.tuning || "",
+                  artifact_bytes: String(artifactBytes.get(cfg.artifact_id) || 0),
+                  n: String(sSorted.length || rSorted.length || 0),
+                  startup_p50_ms: sSorted.length ? quantileR7(sSorted, 0.5).toFixed(3) : "",
+                  startup_p95_ms: sSorted.length ? quantileR7(sSorted, 0.95).toFixed(3) : "",
+                  startup_p99_ms: sSorted.length ? quantileR7(sSorted, 0.99).toFixed(3) : "",
+                  max_rss_mib: rSorted.length ? rSorted[rSorted.length - 1].toFixed(3) : "",
+                  http_p50_ms: "",
+                  http_p99_ms: hpSorted.length ? quantileR7(hpSorted, 0.5).toFixed(3) : "",
+                  http_qps: qSorted.length ? quantileR7(qSorted, 0.5).toFixed(2) : "",
+                });
+              });
+
+              const runId = "local-" + (obj.id || filename.replace(/[^A-Za-z0-9_.-]+/g, "-"));
+              return {
+                run_id: runId,
+                title: "Local: " + (obj.id || filename),
+                suite_kind: "release-server-suite",
+                release_tag: "local-" + (obj.id || "raw"),
+                is_pre_publication: true,
+                is_local: true,
+                commit: obj.source_sha || "",
+                startup_protocol: (obj.runner && obj.runner.protocol) || "local-experiment-v2",
+                runner_class: (obj.runner && obj.runner.image) || "browser-local",
+                architectures: [arch],
+                verdict: obj.complete ? "local-complete" : "local-partial",
+                localFormat: "raw.json (v2)",
+                localData: { summary: summaryRows, comparisons: [], provenance: [] },
+                rowCount: summaryRows.length,
+              };
+            }
+
+            function parseReportTableToLocalRun(filename, obj) {
+              if (!obj.experiment || !Array.isArray(obj.rows) || !Array.isArray(obj.configurations)) {
+                throw new Error("report.json requires experiment, rows[], and configurations[].");
+              }
+              const artifactBytes = new Map();
+              (obj.artifacts || []).forEach((a) => {
+                if (a && a.id) artifactBytes.set(a.id, Number(a.bytes) || 0);
+              });
+              const cfgMap = new Map();
+              obj.configurations.forEach((c) => {
+                if (c && c.id) cfgMap.set(c.id, c);
+              });
+              const grouped = new Map();
+              obj.rows.forEach((row) => {
+                if (!row || !row.configuration) return;
+                if (!grouped.has(row.configuration)) {
+                  grouped.set(row.configuration, { startupMs: [], rssMib: [] });
+                }
+                const g = grouped.get(row.configuration);
+                const m = row.measurement || {};
+                if (m.value === null || m.value === undefined) return;
+                const val = Number(m.value);
+                if (!Number.isFinite(val)) return;
+                const metricName = String(row.metric || "");
+                if (metricName.includes("rss") || metricName.includes("memory")) {
+                  g.rssMib.push(m.unit === "bytes" ? val / (1024 * 1024) : val);
+                } else if (m.unit === "ns" || m.unit === "ms" || m.unit === "s") {
+                  g.startupMs.push(m.unit === "ns" ? val / 1e6 : (m.unit === "s" ? val * 1000 : val));
+                }
+              });
+
+              const arch = (obj.environment && obj.environment.host && obj.environment.host.arch) || "amd64";
+              const summaryRows = [];
+              grouped.forEach((g, cfgId) => {
+                const cfg = cfgMap.get(cfgId) || {};
+                const sSorted = g.startupMs.slice().sort((a, b) => a - b);
+                const rSorted = g.rssMib.slice().sort((a, b) => a - b);
+                summaryRows.push({
+                  bundle_id: obj.experiment,
+                  arch,
+                  workload: "local-report",
+                  intensity: "uploaded",
+                  config_id: cfgId,
+                  mode: cfg.mode || "",
+                  cache: cfg.cache || "",
+                  tuning: cfg.tuning || "",
+                  artifact_bytes: String(artifactBytes.get(cfg.artifact_id) || 0),
+                  n: String(sSorted.length || rSorted.length || 0),
+                  startup_p50_ms: sSorted.length ? quantileR7(sSorted, 0.5).toFixed(3) : "",
+                  startup_p95_ms: sSorted.length ? quantileR7(sSorted, 0.95).toFixed(3) : "",
+                  startup_p99_ms: sSorted.length ? quantileR7(sSorted, 0.99).toFixed(3) : "",
+                  max_rss_mib: rSorted.length ? rSorted[rSorted.length - 1].toFixed(3) : "",
+                  http_p50_ms: "",
+                  http_p99_ms: "",
+                  http_qps: "",
+                });
+              });
+
+              const runId = "local-" + obj.experiment.replace(/[^A-Za-z0-9_.-]+/g, "-");
+              return {
+                run_id: runId,
+                title: "Local: " + obj.experiment,
+                suite_kind: "release-server-suite",
+                release_tag: "local-" + obj.experiment,
+                is_pre_publication: true,
+                is_local: true,
+                commit: obj.source_sha || "",
+                startup_protocol: (obj.runner && obj.runner.protocol) || "local-report-json",
+                runner_class: (obj.runner && obj.runner.image) || "browser-local",
+                architectures: [arch],
+                verdict: obj.complete ? "local-complete" : "local-partial",
+                localFormat: "report.json",
+                localData: { summary: summaryRows, comparisons: [], provenance: [] },
+                rowCount: summaryRows.length,
+              };
+            }
+
+            function parseTSVToLocalRun(filename, text) {
+              const { headers, rows } = parseTSV(text);
+              if (rows.length === 0) {
+                throw new Error("Uploaded TSV contains header only and zero data rows.");
+              }
+              const hSet = new Set(headers);
+              const safeId = "local-" + filename.replace(/\.tsv$/i, "").replace(/[^A-Za-z0-9_.-]+/g, "-");
+
+              if (hSet.has("bundle_id") && hSet.has("config_id") && hSet.has("startup_p50_ms")) {
+                const archs = Array.from(new Set(rows.map((r) => r.arch).filter(Boolean)));
+                return {
+                  run_id: safeId,
+                  title: "Local TSV: " + filename,
+                  suite_kind: "release-server-suite",
+                  release_tag: safeId,
+                  is_pre_publication: true,
+                  is_local: true,
+                  startup_protocol: rows[0].protocol || "local-summary-tsv",
+                  runner_class: rows[0].runner_image || "browser-local",
+                  architectures: archs.length ? archs : ["amd64"],
+                  verdict: "local-tsv",
+                  localFormat: "summary.tsv",
+                  localData: { summary: rows, comparisons: [], provenance: [] },
+                  rowCount: rows.length,
+                };
+              }
+              if (hSet.has("arm") && hSet.has("bytes")) {
+                return {
+                  run_id: safeId,
+                  title: "Local sizes TSV: " + filename,
+                  suite_kind: "paired-cli-matrix",
+                  release_tag: safeId,
+                  is_pre_publication: true,
+                  is_local: true,
+                  startup_protocol: "cli-paired-memfd-cache-v1",
+                  runner_class: "browser-local",
+                  architectures: ["amd64", "arm64"],
+                  verdict: "local-tsv",
+                  localFormat: "sizes.tsv",
+                  localData: { shards: [], sizes: rows, startup: [], pack: [], envelopes: [], comparisons: [] },
+                  rowCount: rows.length,
+                };
+              }
+              if (hSet.has("arm") && hSet.has("mode") && hSet.has("p50_ms")) {
+                return {
+                  run_id: safeId,
+                  title: "Local startup TSV: " + filename,
+                  suite_kind: "paired-cli-matrix",
+                  release_tag: safeId,
+                  is_pre_publication: true,
+                  is_local: true,
+                  startup_protocol: "cli-paired-memfd-cache-v1",
+                  runner_class: "browser-local",
+                  architectures: ["amd64", "arm64"],
+                  verdict: "local-tsv",
+                  localFormat: "startup.tsv",
+                  localData: { shards: [], sizes: [], startup: rows, pack: [], envelopes: [], comparisons: [] },
+                  rowCount: rows.length,
+                };
+              }
+              if (hSet.has("baseline") && hSet.has("candidate") && hSet.has("metric")) {
+                return {
+                  run_id: safeId,
+                  title: "Local comparisons TSV: " + filename,
+                  suite_kind: "paired-cli-matrix",
+                  release_tag: safeId,
+                  is_pre_publication: true,
+                  is_local: true,
+                  startup_protocol: "cli-paired-memfd-cache-v1",
+                  runner_class: "browser-local",
+                  architectures: ["amd64", "arm64"],
+                  verdict: "local-tsv",
+                  localFormat: "comparisons.tsv",
+                  localData: { shards: [], sizes: [], startup: [], pack: [], envelopes: [], comparisons: rows },
+                  rowCount: rows.length,
+                };
+              }
+              if (hSet.has("shard") && hSet.has("binary_profile") && hSet.has("median_ratio")) {
+                return {
+                  run_id: safeId,
+                  title: "Local cells TSV: " + filename,
+                  suite_kind: "parallel-pack-matrix",
+                  release_tag: safeId,
+                  is_pre_publication: true,
+                  is_local: true,
+                  startup_protocol: "parallel-pack-matrix-v1",
+                  runner_class: "browser-local",
+                  architectures: ["amd64", "arm64"],
+                  verdict: "local-tsv",
+                  localFormat: "cells.tsv",
+                  localData: { summary: rows, provenance: [] },
+                  rowCount: rows.length,
+                };
+              }
+              throw new Error("Unrecognized TSV column schema. Found headers: " + headers.join(", "));
+            }
+
+            function renderUploadTable() {
+              const tbody = clearTbody("mf-upload-table");
+              const preview = document.getElementById("mf-upload-preview");
+              if (state.localRuns.length === 0) {
+                preview.textContent = "No local files loaded yet. Supported formats: ExperimentV2 raw.json, report.json, and summary.tsv / sizes.tsv / startup.tsv / comparisons.tsv / cells.tsv.";
+                return;
+              }
+              preview.textContent = "Loaded " + state.localRuns.length + " local benchmark file(s) in browser memory (zero network transfer).";
+              state.localRuns.forEach((run) => {
+                const tr = document.createElement("tr");
+                appendCell(tr, run.run_id, { header: true });
+                appendCell(tr, run.localFormat || run.suite_kind);
+                appendCell(tr, (run.architectures || []).join(", "));
+                appendCell(tr, run.startup_protocol || "n/a");
+                appendCell(tr, String(run.rowCount || 0), { num: true, rawValue: run.rowCount || 0 });
+                const actTd = document.createElement("td");
+                const inspectBtn = document.createElement("button");
+                inspectBtn.type = "button";
+                inspectBtn.className = "mf-button";
+                inspectBtn.textContent = "Inspect in Single Run";
+                inspectBtn.addEventListener("click", () => {
+                  controls.runSelect.value = run.run_id;
+                  setMode("single", true);
+                });
+                actTd.appendChild(inspectBtn);
+                tr.appendChild(actTd);
+                tbody.appendChild(tr);
+              });
+            }
+
+            async function handleLocalFiles(fileList) {
+              if (!fileList || fileList.length === 0) {
+                return;
+              }
+              clearError();
+              for (const file of Array.from(fileList)) {
+                if (file.size > MAX_UPLOAD_BYTES) {
+                  showError("File '" + file.name + "' exceeds the 16 MiB browser-local upload limit.");
+                  return;
+                }
+                try {
+                  const text = await file.text();
+                  let parsedRun;
+                  const trimmed = text.trim();
+                  if (file.name.toLowerCase().endsWith(".json") || trimmed.startsWith("{")) {
+                    let obj;
+                    try {
+                      obj = JSON.parse(trimmed);
+                    } catch (jsonErr) {
+                      throw new Error("Malformed JSON in '" + file.name + "': " + jsonErr.message);
+                    }
+                    if (obj && obj.schema_version === "v2") {
+                      parsedRun = parseExperimentV2ToLocalRun(file.name, obj);
+                    } else if (obj && obj.experiment && Array.isArray(obj.rows)) {
+                      parsedRun = parseReportTableToLocalRun(file.name, obj);
+                    } else {
+                      throw new Error("Unsupported JSON schema in '" + file.name + "': expected microfat ExperimentV2 (raw.json) or report.Table (report.json).");
+                    }
+                  } else {
+                    parsedRun = parseTSVToLocalRun(file.name, text);
+                  }
+                  const existingIdx = state.localRuns.findIndex((r) => r.run_id === parsedRun.run_id);
+                  if (existingIdx >= 0) {
+                    state.localRuns[existingIdx] = parsedRun;
+                  } else {
+                    state.localRuns.push(parsedRun);
+                  }
+                  populateRunSelectors();
+                  renderUploadTable();
+                  setStatus("Loaded local file '" + file.name + "' (" + parsedRun.rowCount + " row(s)).");
+                } catch (err) {
+                  showError("Upload validation failed: " + (err && err.message ? err.message : String(err)));
+                  setStatus("Local file validation failed.");
+                  return;
+                }
+              }
+            }
+
+            function syncURL() {
+              const url = new URL(window.location.href);
+              const params = url.searchParams;
+              params.set("mode", state.activeMode);
+              if (controls.runSelect.value) params.set("run", controls.runSelect.value);
+              if (controls.compareRunA.value) params.set("runA", controls.compareRunA.value);
+              if (controls.compareRunB.value) params.set("runB", controls.compareRunB.value);
+              params.set("arch", state.activeMode === "compare" ? controls.compareArch.value : (state.activeMode === "trends" ? controls.trendArch.value : controls.arch.value));
+              if (controls.format.value !== "all") params.set("format", controls.format.value); else params.delete("format");
+              if (controls.profile.value !== "all") params.set("profile", controls.profile.value); else params.delete("profile");
+              if (controls.codec.value !== "all") params.set("codec", controls.codec.value); else params.delete("codec");
+              if (controls.mode.value !== "cold_memfd") params.set("launch", controls.mode.value); else params.delete("launch");
+              const activeWorkload = state.pendingWorkload || controls.compareWorkload.value;
+              if (activeWorkload && activeWorkload !== "all") params.set("workload", activeWorkload); else params.delete("workload");
+              if (controls.search.value.trim()) params.set("search", controls.search.value.trim()); else params.delete("search");
+              window.history.replaceState(null, "", url.pathname + "?" + params.toString());
+            }
+
+            function restoreFromURL() {
+              const params = new URLSearchParams(window.location.search);
+              const run = params.get("run");
+              const runA = params.get("runA");
+              const runB = params.get("runB");
+              const arch = params.get("arch");
+              const format = params.get("format");
+              const profile = params.get("profile");
+              const codec = params.get("codec");
+              const launch = params.get("launch");
+              const workload = params.get("workload");
+              const search = params.get("search");
+              const mode = params.get("mode");
+
+              if (run && allRuns().some((r) => r.run_id === run)) controls.runSelect.value = run;
+              if (runA && allRuns().some((r) => r.run_id === runA)) controls.compareRunA.value = runA;
+              if (runB && allRuns().some((r) => r.run_id === runB)) controls.compareRunB.value = runB;
+              if (arch === "amd64" || arch === "arm64") {
+                controls.arch.value = arch;
+                controls.compareArch.value = arch;
+                controls.trendArch.value = arch;
+              }
+              if (format) controls.format.value = format;
+              if (profile) controls.profile.value = profile;
+              if (codec) controls.codec.value = codec;
+              if (launch) controls.mode.value = launch;
+              if (workload) state.pendingWorkload = workload;
+              if (search) controls.search.value = search;
+              if (mode && panels[mode]) state.activeMode = mode;
+            }
+
+            async function renderActiveMode() {
+              if (state.activeMode === "single") {
+                await renderSingleRun();
+              } else if (state.activeMode === "compare") {
+                await renderCompare();
+              } else if (state.activeMode === "trends") {
+                renderTrends();
+              } else if (state.activeMode === "upload") {
+                renderUploadTable();
+                setStatus("Local upload mode ready (100% browser-local parsing).");
+              }
+              syncURL();
+            }
+
+            function setMode(nextMode, focusTab) {
+              if (!panels[nextMode]) {
+                return;
+              }
+              state.activeMode = nextMode;
+              tabs.forEach((tab) => {
+                const selected = tab.dataset.mode === nextMode;
+                tab.setAttribute("aria-selected", selected ? "true" : "false");
+                tab.tabIndex = selected ? 0 : -1;
+                if (selected && focusTab) {
+                  tab.focus();
+                }
+              });
+              Object.keys(panels).forEach((k) => {
+                panels[k].hidden = k !== nextMode;
+              });
+              renderActiveMode();
+            }
+
+            tabs.forEach((tab) => {
+              tab.addEventListener("click", () => {
+                setMode(tab.dataset.mode, false);
+              });
             });
 
-            controls.reset.addEventListener("click", () => {
-              controls.arch.value = "amd64";
-              controls.revision.value = "all";
-              controls.format.value = "all";
-              controls.profile.value = "all";
-              controls.codec.value = "all";
-              controls.mode.value = "cold_memfd";
-              controls.pinNative.checked = true;
-              controls.budget.value = "128";
-              controls.compFamily.value = "v050-vs-v041";
-              controls.compMetric.value = "all";
-              updateAll();
+            if (tablist) {
+              tablist.addEventListener("keydown", (e) => {
+                const idx = tabs.indexOf(document.activeElement);
+                if (idx < 0) return;
+                let nextIdx = -1;
+                if (e.key === "ArrowRight") nextIdx = (idx + 1) % tabs.length;
+                else if (e.key === "ArrowLeft") nextIdx = (idx - 1 + tabs.length) % tabs.length;
+                else if (e.key === "Home") nextIdx = 0;
+                else if (e.key === "End") nextIdx = tabs.length - 1;
+                if (nextIdx >= 0) {
+                  e.preventDefault();
+                  setMode(tabs[nextIdx].dataset.mode, true);
+                }
+              });
+            }
+
+            [
+              controls.runSelect,
+              controls.arch,
+              controls.revision,
+              controls.format,
+              controls.profile,
+              controls.codec,
+              controls.mode,
+              controls.pinNative,
+              controls.budget,
+              controls.compFamily,
+              controls.compMetric,
+            ].forEach((el) => {
+              if (el) el.addEventListener("change", () => { renderActiveMode(); });
             });
+            if (controls.search) {
+              controls.search.addEventListener("input", () => { renderActiveMode(); });
+            }
+            if (controls.reset) {
+              controls.reset.addEventListener("click", () => {
+                controls.arch.value = "amd64";
+                controls.revision.value = "all";
+                controls.format.value = "all";
+                controls.profile.value = "all";
+                controls.codec.value = "all";
+                controls.mode.value = "cold_memfd";
+                controls.search.value = "";
+                controls.pinNative.checked = true;
+                controls.budget.value = "128";
+                controls.compFamily.value = "v050-vs-v041";
+                controls.compMetric.value = "all";
+                renderActiveMode();
+              });
+            }
+            if (controls.exportCsv) controls.exportCsv.addEventListener("click", () => triggerExport(state.activeSingleExport, "csv"));
+            if (controls.exportTsv) controls.exportTsv.addEventListener("click", () => triggerExport(state.activeSingleExport, "tsv"));
+
+            [controls.compareRunA, controls.compareRunB, controls.compareArch, controls.compareWorkload, controls.compareMetric].forEach((el) => {
+              if (el) el.addEventListener("change", () => { renderActiveMode(); });
+            });
+            if (controls.compareSwap) {
+              controls.compareSwap.addEventListener("click", () => {
+                const tmp = controls.compareRunA.value;
+                controls.compareRunA.value = controls.compareRunB.value;
+                controls.compareRunB.value = tmp;
+                renderActiveMode();
+              });
+            }
+            if (controls.compareExportCsv) controls.compareExportCsv.addEventListener("click", () => triggerExport(state.activeCompareExport, "csv"));
+            if (controls.compareExportTsv) controls.compareExportTsv.addEventListener("click", () => triggerExport(state.activeCompareExport, "tsv"));
+
+            [controls.trendArch, controls.trendMetric].forEach((el) => {
+              if (el) el.addEventListener("change", () => { renderActiveMode(); });
+            });
+            if (controls.trendExportCsv) controls.trendExportCsv.addEventListener("click", () => triggerExport(state.activeTrendExport, "csv"));
+            if (controls.trendExportTsv) controls.trendExportTsv.addEventListener("click", () => triggerExport(state.activeTrendExport, "tsv"));
+
+            if (controls.uploadPickBtn && controls.localFile) {
+              controls.uploadPickBtn.addEventListener("click", (e) => {
+                e.stopPropagation();
+                controls.localFile.click();
+              });
+            }
+            if (controls.localFile) {
+              controls.localFile.addEventListener("change", () => {
+                handleLocalFiles(controls.localFile.files);
+                controls.localFile.value = "";
+              });
+            }
+            if (controls.uploadClear) {
+              controls.uploadClear.addEventListener("click", (e) => {
+                e.stopPropagation();
+                state.localRuns = [];
+                clearError();
+                populateRunSelectors();
+                renderUploadTable();
+                setStatus("Cleared locally loaded benchmark runs.");
+              });
+            }
+            if (controls.dropzone) {
+              controls.dropzone.addEventListener("click", (e) => {
+                if (e.target.closest("button")) return;
+                if (controls.localFile) controls.localFile.click();
+              });
+              controls.dropzone.addEventListener("keydown", (e) => {
+                if (e.target !== controls.dropzone) return;
+                if (e.key === "Enter" || e.key === " ") {
+                  e.preventDefault();
+                  if (controls.localFile) controls.localFile.click();
+                }
+              });
+              controls.dropzone.addEventListener("dragover", (e) => {
+                e.preventDefault();
+                controls.dropzone.dataset.dragover = "true";
+              });
+              controls.dropzone.addEventListener("dragleave", () => {
+                delete controls.dropzone.dataset.dragover;
+              });
+              controls.dropzone.addEventListener("drop", (e) => {
+                e.preventDefault();
+                delete controls.dropzone.dataset.dragover;
+                if (e.dataTransfer && e.dataTransfer.files) {
+                  handleLocalFiles(e.dataTransfer.files);
+                }
+              });
+            }
 
             let themeTimer;
             new MutationObserver(() => {
-              clearTimeout(themeTimer);
-              themeTimer = setTimeout(updateAll, 100);
+              window.clearTimeout(themeTimer);
+              themeTimer = window.setTimeout(() => {
+                renderActiveMode();
+              }, 100);
             }).observe(document.documentElement, {
               attributes: true,
               attributeFilter: ["class"],
             });
 
-            updateAll();
+            wireSortableTables();
+            loadCatalog().then(() => {
+              populateRunSelectors();
+              restoreFromURL();
+              setMode(state.activeMode, false);
+            });
           });
         </script>
 
