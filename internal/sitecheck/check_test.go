@@ -541,6 +541,8 @@ func TestResolveWithinRootAndBoundedReadErrors(t *testing.T) {
 	require.Error(t, err)
 	_, err = resolveWithinRoot(root, "/abs")
 	require.Error(t, err)
+	_, err = resolveWithinRoot("", "relative")
+	require.NoError(t, err)
 
 	dirPath := filepath.Join(root, "subdir")
 	require.NoError(t, os.MkdirAll(dirPath, 0o755))
@@ -557,6 +559,7 @@ func TestResolveWithinRootAndBoundedReadErrors(t *testing.T) {
 	require.ErrorContains(t, err, "exceeds 4 byte limit")
 
 	require.NoError(t, verifyNoSymlinks(root, "."))
+	require.NoError(t, verifyNoSymlinks(root, "/"))
 
 	_, _, badTarget := resolveExistingTarget(root, testIndexHTML, "../escape", "../escape", 1)
 	assert.True(t, badTarget)
@@ -877,7 +880,15 @@ func TestCheckExternalCDNAndMermaidInspector(t *testing.T) {
 				html:    `<html><body><a href="https://cdn.jsdelivr.net/npm/mermaid">Mermaid CDN docs</a></body></html>`,
 				wantErr: false,
 			},
+			{
+				name:    "malformed_script_src_url_ignored_by_cdn_check",
+				html:    `<html><head><script src="http://[::1]:namedport/app.js"></script></head></html>`,
+				wantErr: false,
+			},
 		}
+
+		_, badURLCDN := validateExternalCDN(testIndexHTML, htmlLink{tag: "script", attr: attrSrc, line: 1}, "http://[::1]:namedport/app.js")
+		assert.False(t, badURLCDN)
 
 		for _, tc := range cases {
 			t.Run(tc.name, func(t *testing.T) {
@@ -1180,6 +1191,15 @@ func TestCheckExplorerAndBenchmarkCatalog(t *testing.T) {
 				}
 			}
 			assert.True(t, sawSym, report.Format())
+		})
+
+		t.Run("catalog_and_tsv_ref_edge_errors", func(t *testing.T) {
+			t.Parallel()
+			for _, badRef := range []string{"", "   ", `sub\file.tsv`, "/abs.tsv", "..", "../x.tsv", "a/../b.tsv", "a/.."} {
+				f, bad := validateCatalogTSVRef(t.TempDir(), "r1", badRef)
+				assert.True(t, bad, "expected error for %q", badRef)
+				assert.Equal(t, ruleInvalidBenchmarkCatalog, f.Rule)
+			}
 		})
 	})
 }

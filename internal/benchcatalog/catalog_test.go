@@ -9,6 +9,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"math"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -135,7 +136,7 @@ func syntheticReleaseEntries(t *testing.T, commit, runID string) []tarEntry {
 						{ID: "head-native-specialized", ArtifactID: nativeArt, Mode: "native", Cache: "", Tuning: "matched"},
 						{ID: configHeadMemfd, ArtifactID: "fat", Mode: "memfd", Cache: "absent", Tuning: "matched"},
 						{ID: configHeadCold, ArtifactID: "fat", Mode: "cache", Cache: "cold", Tuning: "matched"},
-						{ID: configHeadWarm, ArtifactID: "fat", Mode: "cache", Cache: "warm", Tuning: "matched"},
+						{ID: configHeadWarm, ArtifactID: "fat", Mode: "cache", Cache: "warm", Tuning: ""},
 					},
 					Trials: []rawTrial{
 						{
@@ -1173,6 +1174,162 @@ func TestHelpersAndDefaults(t *testing.T) {
 		}},
 	})
 	require.NoError(t, err)
+}
+
+func TestCoverageEdgeCases(t *testing.T) {
+	t.Parallel()
+
+	tmp := t.TempDir()
+	docsDir := filepath.Join(tmp, "docs", "benchmarks")
+	writeSyntheticDocsBenchmarks(t, docsDir)
+
+	// 1. Tie-breaker in run sorting when two ReleaseSources share the same Order.
+	entries := syntheticReleaseEntries(t, testHeadCommit, "9001")
+	data, digest := buildTarGz(t, entries)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = w.Write(data)
+	}))
+	defer srv.Close()
+
+	cat, err := Generate(context.Background(), Options{
+		DocsBenchmarksDir: docsDir,
+		HTTPClient:        srv.Client(),
+		ReleaseSources: []ReleaseSource{
+			{
+				RunID: "z-run", Title: testReleaseTag, ReleaseTag: testReleaseTag, Order: v041Order,
+				Commit: testHeadCommit, WorkflowRunID: "9001", Attempt: "1",
+				ArchiveName: testArchiveName, URL: srv.URL, ArchiveSHA256: digest, Verdict: "ok",
+			},
+			{
+				RunID: "a-run", Title: testReleaseTag, ReleaseTag: testReleaseTag, Order: v041Order,
+				Commit: testHeadCommit, WorkflowRunID: "9001", Attempt: "1",
+				ArchiveName: testArchiveName, URL: srv.URL, ArchiveSHA256: digest, Verdict: "ok",
+			},
+		},
+	})
+	require.NoError(t, err)
+	require.Len(t, cat.Runs, 4)
+
+	// 2. writeCatalogArtifact fails inside writeFileAtomic when target path is an existing directory.
+	dirClashStatic := filepath.Join(tmp, "dir-clash-static")
+	require.NoError(t, os.MkdirAll(filepath.Join(dirClashStatic, "runs.json"), 0o755))
+	_, err = GenerateAndWrite(context.Background(), Options{
+		DocsBenchmarksDir:   docsDir,
+		StaticBenchmarksDir: dirClashStatic,
+		HTTPClient:          srv.Client(),
+		ReleaseSources: []ReleaseSource{{
+			RunID: RunIDV041Release, Title: testReleaseTag, ReleaseTag: testReleaseTag, Order: v041Order,
+			Commit: testHeadCommit, WorkflowRunID: "9001", Attempt: "1",
+			ArchiveName: testArchiveName, URL: srv.URL, ArchiveSHA256: digest, Verdict: "ok",
+		}},
+	})
+	require.Error(t, err)
+
+	// 3. readRegularFileBounded fails root.Open on 0o000 file after ensureNoSymlinks Lstat succeeds.
+	unreadable := filepath.Join(tmp, "unreadable.tsv")
+	require.NoError(t, os.WriteFile(unreadable, []byte("a\tb\n1\t2\n"), 0o000))
+	t.Cleanup(func() { _ = os.Chmod(unreadable, 0o644) })
+	_, err = readRegularFileBounded(tmp, "unreadable.tsv", maxCatalogFileBytes)
+	require.Error(t, err)
+
+	// 4. Invalid tar header inside valid gzip stream.
+	var badTarGz bytes.Buffer
+	gzBadTar := gzip.NewWriter(&badTarGz)
+	_, _ = gzBadTar.Write(bytes.Repeat([]byte("X"), 512))
+	require.NoError(t, gzBadTar.Close())
+	_, _, err = readArchivePayloadMembers(bytes.NewReader(badTarGz.Bytes()))
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "reading tar header")
+
+	// 5. Truncated bundle raw.json after valid verified-manifest.json.
+	var truncRawGz bytes.Buffer
+	gzTrunc := gzip.NewWriter(&truncRawGz)
+	twTrunc := tar.NewWriter(gzTrunc)
+	manifestBytes := []byte(`{"bundles":[{}]}`)
+	require.NoError(t, twTrunc.WriteHeader(&tar.Header{
+		Name: manifestPathInTar, Typeflag: tar.TypeReg, Mode: 0o644, Size: int64(len(manifestBytes)),
+	}))
+	_, err = twTrunc.Write(manifestBytes)
+	require.NoError(t, err)
+	require.NoError(t, twTrunc.WriteHeader(&tar.Header{
+		Name: testBundleRaw0, Typeflag: tar.TypeReg, Mode: 0o644, Size: 100,
+	}))
+	_, _ = twTrunc.Write([]byte("{short"))
+	require.NoError(t, gzTrunc.Close())
+	_, _, err = readArchivePayloadMembers(bytes.NewReader(truncRawGz.Bytes()))
+	require.Error(t, err)
+
+	// 6. readBoundedTarMember size mismatch when stream ends cleanly early.
+	_, err = readBoundedTarMember(strings.NewReader("abc"), 10, "x")
+	require.ErrorIs(t, err, ErrUnsafeArchiveEntry)
+
+	// 7. quantileR7Float64 high-precision boundary clamping.
+	assert.InDelta(t, 4.0, quantileR7Float64([]float64{1, 2, 3, 4}, math.Nextafter(1.0, 0.0)), 1e-12)
+
+	// 8. verifyV050Parity returns error when docs/benchmarks is missing.
+	require.Error(t, verifyV050Parity(
+		map[string]Run{RunIDV050Paired: {RunID: RunIDV050Paired}},
+		Options{DocsBenchmarksDir: filepath.Join(tmp, "missing-docs")},
+	))
+
+	// 9. http.NewRequestWithContext error on nil context.
+	var nilCtx context.Context
+	_, _, err = acquireVerifiedArchive(nilCtx, ReleaseSource{
+		URL:           "https://example.com/archive.tar.gz",
+		ArchiveSHA256: digest,
+	}, Options{HTTPClient: srv.Client()})
+	require.Error(t, err)
+
+	// 10. Bounded read detects file that grows/reads beyond Stat().Size() (e.g., /proc/version on Linux).
+	if info, statErr := os.Stat("/proc/version"); statErr == nil && info.Mode().IsRegular() && info.Size() == 0 {
+		_, err = readRegularFileBounded("/proc", "version", 4)
+		require.ErrorIs(t, err, ErrInvalidCatalog)
+	}
+}
+
+func TestNonParallelOSEnvironmentErrors(t *testing.T) {
+	// 1. acquireVerifiedArchive fails os.CreateTemp when TMPDIR points to a non-existent directory.
+	tmp := t.TempDir()
+	docsDir := filepath.Join(tmp, "docs", "benchmarks")
+	writeSyntheticDocsBenchmarks(t, docsDir)
+
+	entries := syntheticReleaseEntries(t, testHeadCommit, "9001")
+	data, digest := buildTarGz(t, entries)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = w.Write(data)
+	}))
+	defer srv.Close()
+
+	t.Setenv("TMPDIR", filepath.Join(tmp, "nonexistent-tmpdir"))
+	_, err := Generate(context.Background(), Options{
+		DocsBenchmarksDir: docsDir,
+		HTTPClient:        srv.Client(),
+		ReleaseSources: []ReleaseSource{{
+			RunID: RunIDV041Release, Title: testReleaseTag, ReleaseTag: testReleaseTag, Order: v041Order,
+			Commit: testHeadCommit, WorkflowRunID: "9001", Attempt: "1",
+			ArchiveName: testArchiveName, URL: srv.URL, ArchiveSHA256: digest, Verdict: "ok",
+		}},
+	})
+	require.Error(t, err)
+
+	// 2. Deleted current working directory triggers resolveOptions / ensureNoSymlinks errors.
+	origWD, err := os.Getwd()
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = os.Chdir(origWD) })
+
+	deadDir := filepath.Join(tmp, "dead-wd")
+	require.NoError(t, os.MkdirAll(deadDir, 0o755))
+	require.NoError(t, os.Chdir(deadDir))
+	require.NoError(t, os.Remove(deadDir))
+
+	_, err = resolveOptions(Options{})
+	require.Error(t, err)
+	_, err = Generate(context.Background(), Options{})
+	require.Error(t, err)
+	_, err = GenerateAndWrite(context.Background(), Options{})
+	require.Error(t, err)
+	require.Error(t, Verify(Options{}))
+	require.Error(t, ensureNoSymlinks(".", "runs.json"))
 }
 
 type errReader struct{}

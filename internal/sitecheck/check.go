@@ -676,10 +676,10 @@ type benchmarkCatalog struct {
 }
 
 type benchmarkCatalogEntry struct {
-	RunID     string          `json:"run_id"`
-	Title     string          `json:"title"`
-	SuiteKind string          `json:"suite_kind"`
-	Files     json.RawMessage `json:"files"`
+	RunID     string `json:"run_id"`
+	Title     string `json:"title"`
+	SuiteKind string `json:"suite_kind"`
+	Files     any    `json:"files"`
 }
 
 func validateBenchmarkCatalog(absRoot string) []Finding {
@@ -690,14 +690,7 @@ func validateBenchmarkCatalog(absRoot string) []Finding {
 			Message: symErr.Error(),
 		}}
 	}
-	fullPath, err := resolveWithinRoot(absRoot, benchmarkRunsJSONPath)
-	if err != nil {
-		return []Finding{{
-			Path:    benchmarkRunsJSONPath,
-			Rule:    ruleInvalidBenchmarkCatalog,
-			Message: err.Error(),
-		}}
-	}
+	fullPath := filepath.Join(absRoot, filepath.FromSlash(benchmarkRunsJSONPath))
 	if _, statErr := os.Lstat(fullPath); os.IsNotExist(statErr) {
 		return nil
 	}
@@ -742,19 +735,8 @@ func validateBenchmarkCatalog(absRoot string) []Finding {
 			})
 			continue
 		}
-		var fileTree any
-		if len(run.Files) > 0 {
-			if filesErr := json.Unmarshal(run.Files, &fileTree); filesErr != nil {
-				findings = append(findings, Finding{
-					Path:    benchmarkRunsJSONPath,
-					Rule:    ruleInvalidBenchmarkCatalog,
-					Message: fmt.Sprintf("runs[%d] (%s) has invalid files field: %v", idx, run.RunID, filesErr),
-				})
-				continue
-			}
-		}
 		var refs []string
-		collectCatalogFileRefs(fileTree, &refs)
+		collectCatalogFileRefs(run.Files, &refs)
 		if len(refs) == 0 {
 			findings = append(findings, Finding{
 				Path:    benchmarkRunsJSONPath,
@@ -795,7 +777,8 @@ func collectCatalogFileRefs(node any, out *[]string) {
 func validateCatalogTSVRef(absRoot, runID, rawRef string) (Finding, bool) {
 	trimmed := strings.TrimSpace(rawRef)
 	if trimmed == "" || strings.Contains(trimmed, "\\") || strings.HasPrefix(trimmed, "/") ||
-		trimmed == ".." || strings.HasPrefix(trimmed, "../") || strings.Contains(trimmed, "/../") {
+		trimmed == ".." || strings.HasPrefix(trimmed, "../") || strings.Contains(trimmed, "/../") ||
+		strings.HasSuffix(trimmed, "/..") {
 		return Finding{
 			Path:    benchmarkRunsJSONPath,
 			Rule:    ruleInvalidBenchmarkCatalog,
@@ -806,14 +789,6 @@ func validateCatalogTSVRef(absRoot, runID, rawRef string) (Finding, bool) {
 	if !strings.HasPrefix(rel, benchmarkDataDir+"/") {
 		rel = path.Clean(path.Join(benchmarkDataDir, rel))
 	}
-	fullPath, err := resolveWithinRoot(absRoot, rel)
-	if err != nil {
-		return Finding{
-			Path:    benchmarkRunsJSONPath,
-			Rule:    ruleInvalidBenchmarkCatalog,
-			Message: fmt.Sprintf("run %q TSV path %q: %v", runID, rawRef, err),
-		}, true
-	}
 	if symErr := verifyNoSymlinks(absRoot, rel); symErr != nil {
 		return Finding{
 			Path:    rel,
@@ -821,6 +796,7 @@ func validateCatalogTSVRef(absRoot, runID, rawRef string) (Finding, bool) {
 			Message: symErr.Error(),
 		}, true
 	}
+	fullPath := filepath.Join(absRoot, filepath.FromSlash(rel))
 	info, statErr := os.Lstat(fullPath)
 	if statErr != nil || !info.Mode().IsRegular() {
 		return Finding{
