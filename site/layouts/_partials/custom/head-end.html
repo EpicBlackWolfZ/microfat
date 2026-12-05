@@ -18,6 +18,12 @@
     --mf-neutral-bg: #e2e8f0;
     --mf-neutral-fg: #1e293b;
     --mf-neutral-border: #64748b;
+    --mf-warn-bg: #fef3c7;
+    --mf-warn-fg: #78350f;
+    --mf-warn-border: #d97706;
+    --mf-info-bg: #dbeafe;
+    --mf-info-fg: #1e3a8a;
+    --mf-info-border: #2563eb;
   }
 
   html.dark {
@@ -38,6 +44,12 @@
     --mf-neutral-bg: #334155;
     --mf-neutral-fg: #f1f5f9;
     --mf-neutral-border: #94a3b8;
+    --mf-warn-bg: #451a03;
+    --mf-warn-fg: #fde68a;
+    --mf-warn-border: #f59e0b;
+    --mf-info-bg: #172554;
+    --mf-info-fg: #bfdbfe;
+    --mf-info-border: #60a5fa;
   }
 
   .mf-explorer {
@@ -46,6 +58,10 @@
     gap: 1.5rem;
     margin-block: 1.5rem 2.5rem;
     color: var(--mf-text);
+  }
+
+  .mf-explorer [hidden] {
+    display: none;
   }
 
   .mf-panel {
@@ -305,6 +321,321 @@
     color: var(--mf-accent);
   }
 
+  /* 4-Mode Benchmark Explorer Tabs, Comparator, Trends & Dropzone */
+  .mf-visually-hidden:where(:not(:focus-within, :active)) {
+    position: absolute !important;
+    clip-path: inset(50%) !important;
+    overflow: hidden !important;
+    width: 1px !important;
+    height: 1px !important;
+    margin: -1px !important;
+    padding: 0 !important;
+    border: 0 !important;
+    white-space: nowrap !important;
+  }
+
+  .mf-tablist {
+    display: flex;
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    gap: 0.25rem;
+    border-bottom: 2px solid var(--mf-border);
+    padding-block-end: 0;
+    scrollbar-width: thin;
+  }
+
+  .mf-tab {
+    position: relative;
+    flex: none;
+    display: inline-flex;
+    align-items: center;
+    gap: 0.4rem;
+    min-block-size: 2.75rem;
+    padding: 0.55rem 1rem;
+    font-size: 0.92rem;
+    font-weight: 600;
+    color: var(--mf-muted);
+    background-color: transparent;
+    border: 1px solid transparent;
+    border-radius: 0.375rem 0.375rem 0 0;
+    cursor: pointer;
+    white-space: nowrap;
+  }
+
+  .mf-tab:hover {
+    color: var(--mf-text);
+    background-color: var(--mf-surface);
+  }
+
+  .mf-tab[aria-selected="true"] {
+    color: var(--mf-accent);
+    background-color: var(--mf-surface);
+  }
+
+  .mf-tab[aria-selected="true"]::after {
+    content: "";
+    position: absolute;
+    inset-inline: 0;
+    inset-block-end: -2px;
+    border-block-end: 3px solid var(--mf-accent);
+  }
+
+  .mf-tabpanel {
+    display: flex;
+    flex-direction: column;
+    gap: 1.5rem;
+  }
+
+  .mf-tabpanel[hidden] {
+    display: none;
+  }
+
+  .mf-input {
+    min-block-size: 2.5rem;
+    padding: 0.45rem 0.65rem;
+    font-size: 0.9rem;
+    color: var(--mf-text);
+    background-color: var(--mf-bg);
+    border: 1px solid var(--mf-border);
+    border-radius: 0.375rem;
+  }
+
+  .mf-button-primary {
+    background-color: var(--mf-accent);
+    color: #ffffff;
+    border-color: var(--mf-accent);
+  }
+
+  html.dark .mf-button-primary {
+    color: #0f172a;
+  }
+
+  .mf-toolbar-row {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    align-items: center;
+    gap: 0.75rem;
+    margin-block-start: 0.875rem;
+  }
+
+  .mf-export-group {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.5rem;
+  }
+
+  .mf-provenance-bar {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.5rem 1.25rem;
+    margin-block-start: 0.875rem;
+    padding: 0.65rem 0.85rem;
+    background-color: var(--mf-bg);
+    border: 1px solid var(--mf-border);
+    border-radius: 0.375rem;
+    font-size: 0.84rem;
+  }
+
+  .mf-provenance-item {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.35rem;
+  }
+
+  .mf-provenance-item a {
+    color: var(--mf-accent);
+    text-decoration: underline;
+  }
+
+  .mf-badge-warn {
+    background-color: var(--mf-warn-bg);
+    color: var(--mf-warn-fg);
+    border-color: var(--mf-warn-border);
+  }
+
+  .mf-badge-info {
+    background-color: var(--mf-info-bg);
+    color: var(--mf-info-fg);
+    border-color: var(--mf-info-border);
+  }
+
+  .mf-compare-banner {
+    display: flex;
+    flex-direction: column;
+    gap: 0.35rem;
+    padding: 0.9rem 1.1rem;
+    border-radius: 0.5rem;
+    border: 2px solid var(--mf-border);
+    background-color: var(--mf-surface);
+  }
+
+  .mf-compare-banner[data-tier="paired-within-run"] {
+    border-color: var(--mf-pass-border);
+    background-color: var(--mf-pass-bg);
+    color: var(--mf-pass-fg);
+  }
+
+  .mf-compare-banner[data-tier="cross-run-matched-protocol"] {
+    border-color: var(--mf-warn-border);
+    background-color: var(--mf-warn-bg);
+    color: var(--mf-warn-fg);
+  }
+
+  .mf-compare-banner[data-tier="incompatible-cross-suite"] {
+    border-color: var(--mf-fail-border);
+    background-color: var(--mf-fail-bg);
+    color: var(--mf-fail-fg);
+  }
+
+  .mf-compare-banner-title {
+    font-weight: 700;
+    font-size: 0.95rem;
+    margin: 0;
+  }
+
+  .mf-compare-banner-detail {
+    margin: 0;
+    font-size: 0.88rem;
+  }
+
+  .mf-kpi-delta {
+    display: block;
+    font-size: 0.8rem;
+    font-weight: 600;
+    margin-block-start: 0.25rem;
+  }
+
+  .mf-delta-good {
+    color: var(--mf-pass-fg);
+  }
+
+  .mf-delta-bad {
+    color: var(--mf-fail-fg);
+  }
+
+  .mf-delta-neutral {
+    color: var(--mf-muted);
+  }
+
+  .mf-trend-callout {
+    padding: 0.75rem 1rem;
+    border: 1px solid var(--mf-info-border);
+    background-color: var(--mf-info-bg);
+    color: var(--mf-info-fg);
+    border-radius: 0.5rem;
+    font-size: 0.88rem;
+  }
+
+  .mf-trend-svg-wrap {
+    width: 100%;
+    overflow-x: auto;
+  }
+
+  .mf-trend-svg {
+    width: 100%;
+    height: auto;
+    min-inline-size: 32rem;
+    display: block;
+  }
+
+  .mf-trend-point {
+    cursor: pointer;
+  }
+
+  .mf-trend-point:focus-visible {
+    outline: 3px solid var(--mf-focus);
+    outline-offset: 2px;
+  }
+
+  .mf-trend-legend {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.75rem 1.25rem;
+    margin-block-start: 0.65rem;
+    font-size: 0.84rem;
+  }
+
+  .mf-trend-legend-item {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.4rem;
+  }
+
+  .mf-trend-readout {
+    margin-block-start: 0.75rem;
+    padding: 0.55rem 0.75rem;
+    border: 1px solid var(--mf-border);
+    border-radius: 0.375rem;
+    background-color: var(--mf-surface);
+    font-size: 0.86rem;
+  }
+
+  .mf-dropzone {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 0.75rem;
+    min-block-size: 9rem;
+    padding: 1.5rem;
+    text-align: center;
+    border: 2px dashed var(--mf-border);
+    border-radius: 0.5rem;
+    background-color: var(--mf-bg);
+    cursor: pointer;
+  }
+
+  .mf-dropzone:hover,
+  .mf-dropzone[data-dragover="true"] {
+    border-color: var(--mf-accent);
+    background-color: var(--mf-surface-alt);
+  }
+
+  .mf-dropzone-actions {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: 0.65rem;
+  }
+
+  .mf-table thead th:has(> .mf-sort-btn) {
+    padding: 0;
+  }
+
+  .mf-sort-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.35rem;
+    inline-size: 100%;
+    min-block-size: 2.25rem;
+    padding: 0.55rem 0.75rem;
+    font: inherit;
+    font-weight: 700;
+    color: inherit;
+    background: transparent;
+    border: 0;
+    text-align: left;
+    cursor: pointer;
+  }
+
+  .mf-sort-btn::after {
+    content: "↕";
+    font-size: 0.75rem;
+    opacity: 0.55;
+  }
+
+  th[aria-sort="ascending"] .mf-sort-btn::after {
+    content: "▲";
+    opacity: 1;
+  }
+
+  th[aria-sort="descending"] .mf-sort-btn::after {
+    content: "▼";
+    opacity: 1;
+  }
+
   /* Mermaid Diagram Inspector & Toolbar */
   .mf-mermaid-figure {
     margin-block: 1.5rem;
@@ -514,7 +845,11 @@
   }
 
   @media (pointer: coarse) {
-    .mf-mermaid-btn {
+    .mf-mermaid-btn,
+    .mf-tab,
+    .mf-button,
+    .mf-select,
+    .mf-input {
       min-inline-size: 2.75rem;
       min-block-size: 2.75rem;
     }
@@ -531,8 +866,11 @@
     .mf-chart-card,
     .mf-table-wrap,
     .mf-select,
+    .mf-input,
     .mf-button,
     .mf-kpi,
+    .mf-compare-banner,
+    .mf-dropzone,
     .mf-mermaid-figure,
     .mf-mermaid-btn,
     dialog.mf-mermaid-dialog {
@@ -545,15 +883,23 @@
     .mf-chart-card,
     .mf-table-wrap,
     .mf-select,
+    .mf-input,
     .mf-button,
     .mf-kpi,
     .mf-badge,
+    .mf-compare-banner,
+    .mf-trend-callout,
+    .mf-dropzone,
     .mf-mermaid-figure,
     .mf-mermaid-btn,
     dialog.mf-mermaid-dialog {
       border: 1px solid CanvasText;
       background-color: Canvas;
       color: CanvasText;
+    }
+
+    .mf-tab[aria-selected="true"]::after {
+      border-block-end-color: Highlight;
     }
 
     .mf-explorer :where(select, button, input, a, [tabindex]):focus-visible,

@@ -16,6 +16,8 @@ on:
       - 'scripts/install-hugo.sh'
       - 'internal/sitecheck/**'
       - 'internal/cmd/site-check/**'
+      - 'internal/benchcatalog/**'
+      - 'internal/cmd/benchmark-catalog/**'
       - 'Taskfile.yml'
       - '.github/workflows/docs-pages.yml'
   pull_request:
@@ -34,6 +36,8 @@ on:
       - 'scripts/install-hugo.sh'
       - 'internal/sitecheck/**'
       - 'internal/cmd/site-check/**'
+      - 'internal/benchcatalog/**'
+      - 'internal/cmd/benchmark-catalog/**'
       - 'Taskfile.yml'
       - '.github/workflows/docs-pages.yml'
   workflow_dispatch:

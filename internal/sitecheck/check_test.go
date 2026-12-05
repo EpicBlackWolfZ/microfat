@@ -11,7 +11,10 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-const testIndexHTML = "index.html"
+const (
+	testIndexHTML = "index.html"
+	testOKHTML    = `<html><body>OK</body></html>`
+)
 
 func writeSiteFiles(t *testing.T, root string, files map[string]string) {
 	t.Helper()
@@ -115,12 +118,35 @@ func fullPortalFixtures() map[string]string {
 			`<meta http-equiv="refresh" content="0; url=/microfat/assurance/design/adr-0001-formal-verification-and-v3-lab/">` +
 			`</head><body><a href="/microfat/assurance/design/adr-0001-formal-verification-and-v3-lab/">Moved</a></body></html>`,
 		"explorer/index.html": `<html><body>
+  <noscript><a href="/microfat/data/benchmarks/runs.json">runs.json</a></noscript>
+  <div id="mf-explorer-root">
+    <div id="mf-mode-tablist" role="tablist">
+      <button id="mf-tab-single" role="tab" aria-selected="true">Single Run</button>
+      <button id="mf-tab-compare" role="tab" aria-selected="false">Compare</button>
+      <button id="mf-tab-trends" role="tab" aria-selected="false">Trends</button>
+      <button id="mf-tab-upload" role="tab" aria-selected="false">Upload</button>
+    </div>
+    <div id="mf-live-status" aria-live="polite"></div>
+    <div id="mf-error-banner" hidden></div>
+    <section id="mf-panel-single" role="tabpanel"></section>
+    <section id="mf-panel-compare" role="tabpanel" hidden>
+      <div id="mf-comparability-banner"></div>
+    </section>
+    <section id="mf-panel-trends" role="tabpanel" hidden></section>
+    <section id="mf-panel-upload" role="tabpanel" hidden>
+      <div id="mf-dropzone"><input id="mf-local-file" type="file"></div>
+    </section>
+  </div>
   <script src="/microfat/vendor/chart.umd.min.js"></script>
+  <a href="/microfat/data/benchmarks/runs.json">Catalog</a>
   <a href="/microfat/data/benchmarks/v050-paired-47335809560/shards.tsv">Shards</a>
   <a href="/microfat/benchmarks/v050-paired-results/">Report</a>
 </body></html>`,
-		"vendor/mermaid.min.js":                              "// mermaid\n",
-		"vendor/chart.umd.min.js":                            "// chart\n",
+		"vendor/mermaid.min.js":   "// mermaid\n",
+		"vendor/chart.umd.min.js": "// chart\n",
+		"data/benchmarks/runs.json": `{"schema_version":1,"runs":[{"run_id":"v050-paired-47335809560",` +
+			`"title":"v0.5.0 Paired","suite_kind":"paired-cli-matrix",` +
+			`"files":{"shards":"v050-paired-47335809560/shards.tsv"}}]}`,
 		"data/benchmarks/v050-paired-47335809560/shards.tsv": "suite\tarch\n",
 	}
 }
@@ -299,7 +325,7 @@ func TestCheckFindingsTable(t *testing.T) {
 			name:     "missing_required_asset",
 			basePath: DefaultBasePath,
 			files: map[string]string{
-				testIndexHTML: `<html><body>OK</body></html>`,
+				testIndexHTML: testOKHTML,
 			},
 			reqPaths: nil,
 			wantRule: "missing-required-asset",
@@ -783,6 +809,7 @@ func TestDefaultRequiredPathsIncludeReleasesAndDesign(t *testing.T) {
 		"assurance/design/adr-0001-formal-verification-and-v3-lab/index.html",
 		"docs/releases/v0.5.0/index.html",
 		"docs/design/adr-0001-formal-verification-and-v3-lab/index.html",
+		"data/benchmarks/runs.json",
 	} {
 		t.Run(missingPath, func(t *testing.T) {
 			t.Parallel()
@@ -953,5 +980,206 @@ func TestCheckExternalCDNAndMermaidInspector(t *testing.T) {
 				}
 			})
 		}
+	})
+}
+
+func TestCheckExplorerAndBenchmarkCatalog(t *testing.T) {
+	t.Parallel()
+
+	t.Run("explorer_missing_required_markers", func(t *testing.T) {
+		t.Parallel()
+		dir := t.TempDir()
+		fixtures := fullPortalFixtures()
+		fixtures["explorer/index.html"] = `<html><body><div id="mf-explorer-root"></div></body></html>`
+		writeSiteFiles(t, dir, fixtures)
+
+		report, err := Check(Options{Dir: dir, BasePath: DefaultBasePath})
+		require.NoError(t, err)
+		assert.False(t, report.OK())
+		var found *Finding
+		for i := range report.Findings {
+			if report.Findings[i].Rule == ruleMissingExplorerMarkers {
+				found = &report.Findings[i]
+				break
+			}
+		}
+		require.NotNil(t, found, report.Format())
+		for _, marker := range []string{
+			"#mf-mode-tablist",
+			"#mf-tab-single",
+			"#mf-tab-compare",
+			"#mf-tab-trends",
+			"#mf-tab-upload",
+			"#mf-comparability-banner",
+			"#mf-dropzone",
+			"#mf-local-file",
+			"<noscript>",
+		} {
+			assert.Contains(t, found.Message, marker)
+		}
+	})
+
+	t.Run("benchmark_catalog_validation_failures", func(t *testing.T) {
+		t.Parallel()
+
+		cases := []struct {
+			name     string
+			files    map[string]string
+			symlink  bool
+			wantRule string
+			wantMsg  string
+		}{
+			{
+				name: "malformed_json",
+				files: map[string]string{
+					testIndexHTML:         testOKHTML,
+					benchmarkRunsJSONPath: `{broken`,
+				},
+				wantRule: ruleInvalidBenchmarkCatalog,
+				wantMsg:  "invalid JSON",
+			},
+			{
+				name: "wrong_schema_version",
+				files: map[string]string{
+					testIndexHTML:         testOKHTML,
+					benchmarkRunsJSONPath: `{"schema_version":2,"runs":[{"run_id":"r1","title":"t","suite_kind":"s"}]}`,
+				},
+				wantRule: ruleInvalidBenchmarkCatalog,
+				wantMsg:  "expected schema_version 1",
+			},
+			{
+				name: "empty_runs",
+				files: map[string]string{
+					testIndexHTML:         testOKHTML,
+					benchmarkRunsJSONPath: `{"schema_version":1,"runs":[]}`,
+				},
+				wantRule: ruleInvalidBenchmarkCatalog,
+				wantMsg:  "must not be empty",
+			},
+			{
+				name: "missing_run_fields",
+				files: map[string]string{
+					testIndexHTML:         testOKHTML,
+					benchmarkRunsJSONPath: `{"schema_version":1,"runs":[{"run_id":"","title":"t","suite_kind":"s"}]}`,
+				},
+				wantRule: ruleInvalidBenchmarkCatalog,
+				wantMsg:  "must define non-empty run_id",
+			},
+			{
+				name: "invalid_files_json",
+				files: map[string]string{
+					testIndexHTML:         testOKHTML,
+					benchmarkRunsJSONPath: `{"schema_version":1,"runs":[{"run_id":"r1","title":"t","suite_kind":"s","files":123}]}`,
+				},
+				wantRule: ruleInvalidBenchmarkCatalog,
+				wantMsg:  "invalid or empty files",
+			},
+			{
+				name: "invalid_files_malformed_raw",
+				files: map[string]string{
+					testIndexHTML:         testOKHTML,
+					benchmarkRunsJSONPath: `{"schema_version":1,"runs":[{"run_id":"r1","title":"t","suite_kind":"s","files":{"a":"ok.tsv"}}]}`,
+				},
+				wantRule: ruleInvalidBenchmarkCatalog,
+				wantMsg:  "missing or not a regular file",
+			},
+			{
+				name: "tsv_path_traversal",
+				files: map[string]string{
+					testIndexHTML: testOKHTML,
+					benchmarkRunsJSONPath: `{"schema_version":1,"runs":[{"run_id":"r1","title":"t",` +
+						`"suite_kind":"s","files":["../secret.tsv"]}]}`,
+				},
+				wantRule: ruleInvalidBenchmarkCatalog,
+				wantMsg:  "invalid relative TSV path",
+			},
+			{
+				name: "tsv_data_benchmarks_prefix_valid_and_missing",
+				files: map[string]string{
+					testIndexHTML: testOKHTML,
+					benchmarkRunsJSONPath: `{"schema_version":1,"runs":[{"run_id":"r1","title":"t",` +
+						`"suite_kind":"s","files":{"s":"data/benchmarks/missing.tsv"}}]}`,
+				},
+				wantRule: ruleInvalidBenchmarkCatalog,
+				wantMsg:  "missing.tsv",
+			},
+			{
+				name: "catalog_is_directory",
+				files: map[string]string{
+					testIndexHTML:                     testOKHTML,
+					benchmarkRunsJSONPath + "/nested": "x",
+				},
+				wantRule: ruleInvalidBenchmarkCatalog,
+				wantMsg:  "not a regular file",
+			},
+		}
+
+		for _, tc := range cases {
+			t.Run(tc.name, func(t *testing.T) {
+				t.Parallel()
+				dir := t.TempDir()
+				writeSiteFiles(t, dir, tc.files)
+				report, err := Check(Options{Dir: dir, BasePath: DefaultBasePath, RequiredPaths: []string{}})
+				require.NoError(t, err)
+				assert.False(t, report.OK())
+				var matched bool
+				for _, f := range report.Findings {
+					if f.Rule == tc.wantRule && strings.Contains(f.Message, tc.wantMsg) {
+						matched = true
+						break
+					}
+				}
+				assert.True(t, matched, "expected (%s, %q) in:\n%s", tc.wantRule, tc.wantMsg, report.Format())
+			})
+		}
+
+		t.Run("runs_json_and_tsv_symlinks_rejected", func(t *testing.T) {
+			t.Parallel()
+			dir := t.TempDir()
+			outside := filepath.Join(t.TempDir(), "outside.tsv")
+			require.NoError(t, os.WriteFile(outside, []byte("a\tb\n"), 0o600))
+			writeSiteFiles(t, dir, map[string]string{
+				testIndexHTML: testOKHTML,
+				benchmarkRunsJSONPath: `{"schema_version":1,"runs":[{"run_id":"r1","title":"t",` +
+					`"suite_kind":"s","files":{"s":"sym.tsv"}}]}`,
+			})
+			require.NoError(t, os.Symlink(outside, filepath.Join(dir, "data", "benchmarks", "sym.tsv")))
+
+			report, err := Check(Options{Dir: dir, BasePath: DefaultBasePath, RequiredPaths: []string{}})
+			require.NoError(t, err)
+			assert.False(t, report.OK())
+			var sawSym bool
+			for _, f := range report.Findings {
+				if f.Rule == "symlink-disallowed" {
+					sawSym = true
+					break
+				}
+			}
+			assert.True(t, sawSym, report.Format())
+		})
+
+		t.Run("runs_json_symlink_rejected", func(t *testing.T) {
+			t.Parallel()
+			dir := t.TempDir()
+			outside := filepath.Join(t.TempDir(), "runs.json")
+			require.NoError(t, os.WriteFile(outside, []byte(`{"schema_version":1,"runs":[]}`), 0o600))
+			writeSiteFiles(t, dir, map[string]string{
+				testIndexHTML: testOKHTML,
+			})
+			require.NoError(t, os.MkdirAll(filepath.Join(dir, "data", "benchmarks"), 0o755))
+			require.NoError(t, os.Symlink(outside, filepath.Join(dir, "data", "benchmarks", "runs.json")))
+
+			report, err := Check(Options{Dir: dir, BasePath: DefaultBasePath, RequiredPaths: []string{}})
+			require.NoError(t, err)
+			assert.False(t, report.OK())
+			var sawSym bool
+			for _, f := range report.Findings {
+				if f.Rule == "symlink-disallowed" && f.Path == benchmarkRunsJSONPath {
+					sawSym = true
+					break
+				}
+			}
+			assert.True(t, sawSym, report.Format())
+		})
 	})
 }
