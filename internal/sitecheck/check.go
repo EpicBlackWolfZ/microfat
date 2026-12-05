@@ -21,6 +21,8 @@ const (
 	DefaultSiteDir = ".work/site/public"
 
 	maxHTMLFileBytes   = 16 << 20
+	attrHref           = "href"
+	attrSrc            = "src"
 	ruleBrokenLink     = "broken-link"
 	ruleInvalidEditURL = "invalid-edit-url"
 )
@@ -95,9 +97,15 @@ type htmlLink struct {
 }
 
 type parsedHTML struct {
-	relPath string
-	ids     map[string]struct{}
-	links   []htmlLink
+	relPath           string
+	ids               map[string]struct{}
+	links             []htmlLink
+	hasMermaidPre     bool
+	mermaidPreLine    int
+	hasMermaidDialog  bool
+	hasMermaidFigure  bool
+	hasMermaidToolbar bool
+	hasNoscript       bool
 }
 
 // Check validates all rendered HTML files, internal links, fragments, and required assets in opts.Dir.
@@ -161,6 +169,9 @@ func Check(opts Options) (*Report, error) {
 
 	for _, rel := range htmlFiles {
 		doc := parsed[rel]
+		if f, bad := validateMermaidInspector(doc); bad {
+			report.Findings = append(report.Findings, f)
+		}
 		for _, link := range doc.links {
 			report.LinksChecked++
 			if f, bad := validateLink(absRoot, basePath, parsed, doc, link); bad {
@@ -306,6 +317,9 @@ func parseStartTag(content string, start, line int, doc *parsedHTML) (tagName st
 		i++
 	}
 	tagName = strings.ToLower(content[start:i])
+	if tagName == "noscript" {
+		doc.hasNoscript = true
+	}
 
 	for i < n {
 		i, line = skipHTMLSpaces(content, i, line)
@@ -334,7 +348,7 @@ func parseStartTag(content string, start, line int, doc *parsedHTML) (tagName st
 		attrName := strings.ToLower(content[nameStart:i])
 		i, line = skipHTMLSpaces(content, i, line)
 		if i >= n || content[i] != '=' {
-			if attrName == "href" || attrName == "src" {
+			if attrName == attrHref || attrName == attrSrc {
 				doc.links = append(doc.links, htmlLink{line: line, tag: tagName, attr: attrName, target: ""})
 			}
 			continue
@@ -349,8 +363,13 @@ func parseStartTag(content string, start, line int, doc *parsedHTML) (tagName st
 		case "id":
 			if val != "" {
 				doc.ids[val] = struct{}{}
+				if tagName == "dialog" && val == "mf-mermaid-dialog" {
+					doc.hasMermaidDialog = true
+				}
 			}
-		case "href", "src":
+		case "class":
+			recordClassTokens(doc, tagName, attrLine, val)
+		case attrHref, attrSrc:
 			doc.links = append(doc.links, htmlLink{line: attrLine, tag: tagName, attr: attrName, target: val})
 		}
 	}
@@ -462,10 +481,13 @@ func validateLink(absRoot, basePath string, parsed map[string]*parsedHTML, doc *
 			Message: fmt.Sprintf("disallowed javascript: URI in %s on <%s>: %q", link.attr, link.tag, raw),
 		}, true
 	}
-	if link.tag == "a" && link.attr == "href" {
+	if link.tag == "a" && link.attr == attrHref {
 		if f, bad := validateGitHubEditURL(doc.relPath, raw, link.line); bad {
 			return f, true
 		}
+	}
+	if f, bad := validateExternalCDN(doc.relPath, link, raw); bad {
+		return f, true
 	}
 	for _, prefix := range []string{"http://", "https://", "mailto:", "data:"} {
 		if strings.HasPrefix(lower, prefix) {
@@ -495,7 +517,7 @@ func validateLink(absRoot, basePath string, parsed map[string]*parsedHTML, doc *
 		pathPart = unescaped
 	}
 
-	if link.tag == "a" && link.attr == "href" && strings.HasSuffix(strings.ToLower(pathPart), ".md") {
+	if link.tag == "a" && link.attr == attrHref && strings.HasSuffix(strings.ToLower(pathPart), ".md") {
 		return Finding{
 			Path:    doc.relPath,
 			Line:    link.line,
@@ -526,6 +548,82 @@ func validateLink(absRoot, basePath string, parsed map[string]*parsedHTML, doc *
 		}
 	}
 
+	return Finding{}, false
+}
+
+func recordClassTokens(doc *parsedHTML, tagName string, attrLine int, val string) {
+	for cls := range strings.FieldsSeq(val) {
+		switch cls {
+		case "mermaid":
+			if tagName == "pre" && !doc.hasMermaidPre {
+				doc.hasMermaidPre = true
+				doc.mermaidPreLine = attrLine
+			}
+		case "mf-mermaid-figure":
+			doc.hasMermaidFigure = true
+		case "mf-mermaid-toolbar":
+			doc.hasMermaidToolbar = true
+		}
+	}
+}
+
+func validateMermaidInspector(doc *parsedHTML) (Finding, bool) {
+	if !doc.hasMermaidPre {
+		return Finding{}, false
+	}
+	var missing []string
+	if !doc.hasMermaidDialog {
+		missing = append(missing, "#mf-mermaid-dialog")
+	}
+	if !doc.hasMermaidFigure {
+		missing = append(missing, ".mf-mermaid-figure")
+	}
+	if !doc.hasMermaidToolbar {
+		missing = append(missing, ".mf-mermaid-toolbar")
+	}
+	if !doc.hasNoscript {
+		missing = append(missing, "<noscript>")
+	}
+	if len(missing) == 0 {
+		return Finding{}, false
+	}
+	return Finding{
+		Path:    doc.relPath,
+		Line:    doc.mermaidPreLine,
+		Rule:    "missing-mermaid-inspector",
+		Message: fmt.Sprintf("Mermaid diagram page is missing inspector markup: %s", strings.Join(missing, ", ")),
+	}, true
+}
+
+func validateExternalCDN(docRelPath string, link htmlLink, raw string) (Finding, bool) {
+	isScriptSrc := link.tag == "script" && link.attr == attrSrc
+	isLinkHref := link.tag == "link" && link.attr == attrHref
+	if !isScriptSrc && !isLinkHref {
+		return Finding{}, false
+	}
+	parsedURL, err := url.Parse(raw)
+	if err != nil {
+		return Finding{}, false
+	}
+	host := strings.ToLower(parsedURL.Hostname())
+	if host == "" {
+		return Finding{}, false
+	}
+	for _, blocked := range []string{
+		"cdn.jsdelivr.net",
+		"unpkg.com",
+		"cdnjs.cloudflare.com",
+		"fonts.googleapis.com",
+	} {
+		if host == blocked || strings.HasSuffix(host, "."+blocked) {
+			return Finding{
+				Path:    docRelPath,
+				Line:    link.line,
+				Rule:    "disallowed-external-cdn",
+				Message: fmt.Sprintf("disallowed external CDN host %q in <%s %s>: %q", host, link.tag, link.attr, raw),
+			}, true
+		}
+	}
 	return Finding{}, false
 }
 

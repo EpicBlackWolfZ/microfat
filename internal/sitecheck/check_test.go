@@ -712,3 +712,150 @@ func TestDefaultRequiredPathsIncludeReleasesAndDesign(t *testing.T) {
 		})
 	}
 }
+
+func TestCheckExternalCDNAndMermaidInspector(t *testing.T) {
+	t.Parallel()
+
+	t.Run("disallowed_external_cdn", func(t *testing.T) {
+		t.Parallel()
+
+		cases := []struct {
+			name     string
+			html     string
+			wantErr  bool
+			wantHost string
+		}{
+			{
+				name:     "script_jsdelivr",
+				html:     `<html><head><script src="https://cdn.jsdelivr.net/npm/mermaid/dist/mermaid.min.js"></script></head></html>`,
+				wantErr:  true,
+				wantHost: "cdn.jsdelivr.net",
+			},
+			{
+				name:     "script_unpkg_protocol_relative",
+				html:     `<html><head><script src="//unpkg.com/chart.js"></script></head></html>`,
+				wantErr:  true,
+				wantHost: "unpkg.com",
+			},
+			{
+				name:     "link_cdnjs",
+				html:     `<html><head><link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/a/1.0/a.css"></head></html>`,
+				wantErr:  true,
+				wantHost: "cdnjs.cloudflare.com",
+			},
+			{
+				name:     "link_google_fonts_uppercase",
+				html:     `<html><head><link rel=stylesheet href="HTTPS://FONTS.GOOGLEAPIS.COM/css2?family=Inter"></head></html>`,
+				wantErr:  true,
+				wantHost: "fonts.googleapis.com",
+			},
+			{
+				name:    "anchor_href_to_cdn_allowed",
+				html:    `<html><body><a href="https://cdn.jsdelivr.net/npm/mermaid">Mermaid CDN docs</a></body></html>`,
+				wantErr: false,
+			},
+		}
+
+		for _, tc := range cases {
+			t.Run(tc.name, func(t *testing.T) {
+				t.Parallel()
+				dir := t.TempDir()
+				writeSiteFiles(t, dir, map[string]string{testIndexHTML: tc.html})
+				report, err := Check(Options{Dir: dir, BasePath: DefaultBasePath, RequiredPaths: []string{}})
+				require.NoError(t, err)
+				if !tc.wantErr {
+					assert.True(t, report.OK(), report.Format())
+					return
+				}
+				assert.False(t, report.OK())
+				var matched bool
+				for _, f := range report.Findings {
+					if f.Rule == "disallowed-external-cdn" && strings.Contains(f.Message, tc.wantHost) {
+						matched = true
+						break
+					}
+				}
+				assert.True(t, matched, "expected disallowed-external-cdn for %s in:\n%s", tc.wantHost, report.Format())
+			})
+		}
+	})
+
+	t.Run("mermaid_inspector_token_checks", func(t *testing.T) {
+		t.Parallel()
+
+		cases := []struct {
+			name        string
+			html        string
+			wantErr     bool
+			wantMissing []string
+		}{
+			{
+				name: "valid_minified_inspector",
+				html: `<html><body>` +
+					`<figure class=mf-mermaid-figure><div class=mf-mermaid-toolbar role=toolbar></div>` +
+					`<div class=mf-mermaid-stage><pre class="mermaid hx:mt-6">graph TD; A-->B;</pre></div>` +
+					`<noscript><pre class=mf-mermaid-source-fallback>graph TD; A-->B;</pre></noscript></figure>` +
+					`<dialog id=mf-mermaid-dialog class=mf-mermaid-dialog></dialog>` +
+					`</body></html>`,
+				wantErr: false,
+			},
+			{
+				name: "prose_and_substring_class_do_not_trigger",
+				html: `<html><body>` +
+					`<p>Render blocks via <code>class="mermaid"</code>.</p>` +
+					`<pre class="mermaid-notes">not a mermaid diagram</pre>` +
+					`<pre>class="mermaid"</pre>` +
+					`</body></html>`,
+				wantErr: false,
+			},
+			{
+				name: "non_dialog_element_id_fails",
+				html: `<html><body>` +
+					`<figure class="mf-mermaid-figure"><div class="mf-mermaid-toolbar"></div>` +
+					`<pre class="mermaid hx:mt-6">graph TD; A-->B;</pre>` +
+					`<noscript><pre>graph TD; A-->B;</pre></noscript></figure>` +
+					`<div id="mf-mermaid-dialog"></div>` +
+					`</body></html>`,
+				wantErr:     true,
+				wantMissing: []string{"#mf-mermaid-dialog"},
+			},
+			{
+				name:    "missing_all_inspector_markers",
+				html:    `<html><body><pre class=mermaid>graph TD; A-->B;</pre></body></html>`,
+				wantErr: true,
+				wantMissing: []string{
+					"#mf-mermaid-dialog",
+					".mf-mermaid-figure",
+					".mf-mermaid-toolbar",
+					"<noscript>",
+				},
+			},
+		}
+
+		for _, tc := range cases {
+			t.Run(tc.name, func(t *testing.T) {
+				t.Parallel()
+				dir := t.TempDir()
+				writeSiteFiles(t, dir, map[string]string{testIndexHTML: tc.html})
+				report, err := Check(Options{Dir: dir, BasePath: DefaultBasePath, RequiredPaths: []string{}})
+				require.NoError(t, err)
+				if !tc.wantErr {
+					assert.True(t, report.OK(), report.Format())
+					return
+				}
+				assert.False(t, report.OK())
+				var found *Finding
+				for i := range report.Findings {
+					if report.Findings[i].Rule == "missing-mermaid-inspector" {
+						found = &report.Findings[i]
+						break
+					}
+				}
+				require.NotNil(t, found, "expected missing-mermaid-inspector in:\n%s", report.Format())
+				for _, marker := range tc.wantMissing {
+					assert.Contains(t, found.Message, marker)
+				}
+			})
+		}
+	})
+}
