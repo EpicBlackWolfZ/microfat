@@ -1,0 +1,5 @@
+# Allowlist GitHub-hosted Ubuntu 26.04 runner labels until rhysd/actionlint adds them upstream.
+self-hosted-runner:
+  labels:
+    - ubuntu-26.04
+    - ubuntu-26.04-arm

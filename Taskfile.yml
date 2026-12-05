@@ -533,12 +533,19 @@ tasks:
       {{.TASK_ENV}}
       "$GO" run ./internal/cmd/ci-gate "$CI_EVENT" <<< "$CI_NEEDS"
   lint:
-    desc: Run mandatory Go, shell, license, and documentation linters
+    desc: Run mandatory Go, shell, pin, license, and documentation linters
     cmds:
     - task: lint-go
     - task: lint-shell
     - task: lint-docs
+    - task: lint-pins
     - task: lint-licenses
+  lint-pins:
+    desc: Validate .config/tool-versions.env, Renovate custom managers, and Z3/Cosign pin invariants
+    cmds:
+    - |-
+      {{.TASK_ENV}}
+      "$GO" run ./internal/cmd/tool-pin-check --root .
   lint-licenses:
     desc: Enforce Go module and Rust cargo-deny dependency license policy
     cmds:

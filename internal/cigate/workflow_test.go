@@ -523,3 +523,19 @@ func TestDocsPagesWorkflowContract(t *testing.T) {
 	}
 	assert.True(t, foundDeploy, "docs-pages.yml deploy job must invoke %s", deployPagesPin)
 }
+
+func TestWorkflowsDoNotUseRetiredUbuntu24Runners(t *testing.T) {
+	t.Parallel()
+	files, err := filepath.Glob(filepath.Join("..", "..", ".github", "workflows", "*.yml"))
+	require.NoError(t, err)
+	require.NotEmpty(t, files)
+	for _, path := range files {
+		base := filepath.Base(path)
+		t.Run(base, func(t *testing.T) {
+			t.Parallel()
+			data, readErr := os.ReadFile(path)
+			require.NoError(t, readErr)
+			assert.NotContains(t, string(data), "ubuntu-24.04", "%s must use ubuntu-26.04 runners", base)
+		})
+	}
+}

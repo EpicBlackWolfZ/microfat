@@ -46,7 +46,7 @@ func MeasurementJobs() []string {
 			}
 		}
 	}
-	for _, runner := range []string{"ubuntu-24.04", "ubuntu-24.04-arm"} {
+	for _, runner := range []string{"ubuntu-26.04", "ubuntu-26.04-arm"} {
 		names = append(names, "Benchmark compatibility ("+runner+")")
 	}
 	return names

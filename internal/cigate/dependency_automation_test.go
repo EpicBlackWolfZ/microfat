@@ -7,6 +7,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/nodewright/microfat/internal/toolpins"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"gopkg.in/yaml.v3"
@@ -94,6 +95,7 @@ func TestRenovateAndToolchainPinsContract(t *testing.T) {
 		`depNameTemplate: 'ghcr.io/viperproject/gobra'`,
 		`depNameTemplate: 'verus-lang/verus'`,
 		`depNameTemplate: 'rustsec/rustsec'`,
+		`depNameTemplate: 'EmbarkStudios/cargo-deny'`,
 		`depNameTemplate: 'leanprover/lean4'`,
 		`depNameTemplate: 'libfuzzer-sys'`,
 		`depNameTemplate: 'imfing/hextra'`,
@@ -101,6 +103,10 @@ func TestRenovateAndToolchainPinsContract(t *testing.T) {
 	} {
 		assert.Contains(t, renovate, requiredFragment)
 	}
+	assert.Regexp(t,
+		regexp.MustCompile(`(?s)matchPackageNames:\s*\[[^\]]*'EmbarkStudios/cargo-deny'[^\]]*\][^}]*dependencyDashboardApproval:\s*true`),
+		renovate,
+	)
 	assert.Regexp(t,
 		regexp.MustCompile(`(?s)matchPackageNames:\s*\[[^\]]*'imfing/hextra'[^\]]*\][^}]*dependencyDashboardApproval:\s*true`),
 		renovate,
@@ -112,6 +118,7 @@ func TestRenovateAndToolchainPinsContract(t *testing.T) {
 
 	assert.Regexp(t, regexp.MustCompile(`^v\d+\.\d+@sha256:[0-9a-f]{64}$`), pins["GOBRA_LINUX_AMD64"])
 	assert.Regexp(t, regexp.MustCompile(`^z3-\d+\.\d+\.\d+@[0-9a-f]{64}$`), pins["Z3_LINUX_AMD64"])
+	assert.Regexp(t, regexp.MustCompile(`^\d+\.\d+$`), pins["Z3_LINUX_AMD64_GLIBC"])
 	assert.Regexp(t, regexp.MustCompile(`^kani-\d+\.\d+\.\d+@[0-9a-f]{64}$`), pins["KANI_LINUX_AMD64"])
 	assert.Regexp(t, regexp.MustCompile(`^\d+\.\d+\.\d+@[0-9a-f]{64}$`), pins["CARGO_DENY_LINUX_AMD64"])
 	assert.Regexp(t, regexp.MustCompile(`^\d+\.\d+\.\d+@[0-9a-f]{64}$`), pins["CARGO_DENY_LINUX_ARM64"])
@@ -124,6 +131,8 @@ func TestRenovateAndToolchainPinsContract(t *testing.T) {
 	assert.Contains(t, string(pinsRaw), "# renovate: datasource=docker depName=ghcr.io/viperproject/gobra")
 	assert.Contains(t, string(pinsRaw), "# renovate: datasource=github-releases depName=verus-lang/verus release=verus")
 	assert.Contains(t, string(pinsRaw), "# renovate: datasource=github-releases depName=rustsec/rustsec release=cargo-audit")
+	assert.Contains(t, string(pinsRaw), "# renovate: datasource=github-releases depName=EmbarkStudios/cargo-deny")
+	assert.NotContains(t, string(pinsRaw), "# renovate: datasource=github-release-attachments depName=EmbarkStudios/cargo-deny")
 	assert.Contains(t, string(pinsRaw), "# renovate: datasource=github-release-attachments depName=gohugoio/hugo")
 	assert.Contains(t, string(pinsRaw), "# renovate: datasource=github-tags depName=imfing/hextra")
 }
@@ -187,4 +196,27 @@ func TestRenovateZ3DashboardApprovalContract(t *testing.T) {
 	for _, m := range genericRegex.FindAllString(pinsContent, -1) {
 		assert.NotContains(t, m, "Z3Prover/z3")
 	}
+}
+
+func TestToolPinGateWiringAndStaticContract(t *testing.T) {
+	t.Parallel()
+
+	repoRoot := filepath.Join("..", "..")
+	require.NoError(t, toolpins.CheckStatic(repoRoot))
+
+	taskfileRaw, err := os.ReadFile(filepath.Join(repoRoot, "Taskfile.yml"))
+	require.NoError(t, err)
+	taskfile := string(taskfileRaw)
+	assert.Contains(t, taskfile, "lint-pins:")
+	assert.Contains(t, taskfile, "- task: lint-pins")
+	assert.Contains(t, taskfile, "./internal/cmd/tool-pin-check")
+
+	ci := readWorkflow(t, "ci.yml")
+	var foundLintPins bool
+	for _, step := range ci.Jobs[handoffLintJob].Steps {
+		if strings.Contains(step.Run, "task lint-pins") {
+			foundLintPins = true
+		}
+	}
+	assert.True(t, foundLintPins, "ci.yml lint job must run task lint-pins")
 }

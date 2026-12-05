@@ -74,7 +74,7 @@ task coverage   # Generate coverage profile and enforce >= 95.0% threshold gate
 task coverage-unit # Enforce the same statement gate before black-box integration tests
 task lint       # Run all linters (Go via golangci-lint, Bash via shellcheck, and docs via doc-gate)
 task lint-go    # Run golangci-lint across all packages
-task lint-shell # Run ShellCheck (v0.11.0) across all tracked Bash scripts
+task lint-shell # Run ShellCheck (v0.12.0) across all tracked Bash scripts
 task lint-docs  # Validate Markdown links, ADRs, SPECs, verification ledger, and code-to-doc drift
 task vuln       # Run govulncheck vulnerability scanner
 task tidy       # Run go mod tidy and go mod verify
@@ -183,7 +183,7 @@ The only accepted skips are the code stages of a positively classified documenta
 and the non-baseline stages on default-branch pushes, as described below.
 
 1. **`Validate Conventional PR Title`**: Verifies PR title follows Conventional Commits in standalone `.github/workflows/pr-title.yml` (`pull_request` types `opened`, `edited`, `reopened`, `synchronize`), so PR title or body edits re-validate the title without cancelling or restarting `.github/workflows/ci.yml`.
-2. **`Lint (golangci-lint)`**: Zero tolerance for Go linter errors (`errcheck`, `goconst`, `lll`, `mnd`, `govet`, etc.) and ShellCheck (v0.11.0) static analysis violations across all tracked Bash scripts.
+2. **`Lint (golangci-lint)`**: Zero tolerance for Go linter errors (`errcheck`, `goconst`, `lll`, `mnd`, `govet`, etc.) and ShellCheck (v0.12.0) static analysis violations across all tracked Bash scripts (including `shopt -s inherit_errexit` for functions called inside `$(...)` [`SC2311`] and avoiding pipes into `grep -q/-m/-L` under `pipefail` [`SC2337`; use `<<<` or `< <(...)`]).
 3. **`Unit Tests & Coverage Gate (>= 95%)`**: Default/minimal unit tests with `-race`, enforcing the exact **>= 95%** production statement union across `cmd`, `internal`, `runtimeinit` and `benchmarks`.
 4. **`Vulnerability Scan (govulncheck)`**: Automated scanning against the official Go Vulnerability Database.
 5. **`Secrets Detection (gitleaks)`**: Audits commits for accidental credential leaks.

@@ -24,7 +24,7 @@ func completeJobs() []Job {
 		"Benchmark sustained (arm64, mixed, standard)", "Benchmark sustained (arm64, mixed, heavy)",
 		"Benchmark sustained (arm64, cpu, standard)", "Benchmark sustained (arm64, cpu, heavy)",
 		"Benchmark sustained (arm64, memory, standard)", "Benchmark sustained (arm64, memory, heavy)",
-		"Benchmark compatibility (ubuntu-24.04)", "Benchmark compatibility (ubuntu-24.04-arm)",
+		"Benchmark compatibility (ubuntu-26.04)", "Benchmark compatibility (ubuntu-26.04-arm)",
 	}
 	var jobs []Job
 	for _, name := range names {

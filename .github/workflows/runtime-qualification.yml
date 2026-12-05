@@ -13,7 +13,7 @@ permissions:
 jobs:
   qualify:
     name: Native runtime (${{ matrix.arch }})
-    runs-on: ${{ matrix.arch == 'amd64' && 'ubuntu-24.04' || 'ubuntu-24.04-arm' }}
+    runs-on: ${{ matrix.arch == 'amd64' && 'ubuntu-26.04' || 'ubuntu-26.04-arm' }}
     timeout-minutes: 45
     strategy:
       fail-fast: false

@@ -2,6 +2,7 @@
 # Scan the commits selected by the GitHub Actions event with the verified engine.
 set -euo pipefail
 IFS=$'\n\t'
+shopt -s inherit_errexit
 gitleaks=${1:?pass the verified Gitleaks executable}
 report=${2:?pass the SARIF output path}
 event=${GITHUB_EVENT_NAME:?missing workflow event name}
