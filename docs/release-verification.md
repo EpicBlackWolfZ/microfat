@@ -116,7 +116,8 @@ Local ownership metadata and running-payload checks establish consistency, not a
 Starting with `v0.5.0`, [`release.yml`](../.github/workflows/release.yml) emits a signed in-toto v1 / DSSE
 [SLSA v1.0](https://slsa.dev/spec/v1.0/provenance) provenance attestation (`https://slsa.dev/provenance/v1`)
 via commit-pinned `actions/attest` (`create-storage-record: false`, covering all 12 entries in
-`dist/checksums.txt`: both Linux archives, native installers, CycloneDX 1.7 SBOMs, and SPDX 3.0.1 SBOMs).
+`dist/checksums.txt`—both Linux archives, native installers, CycloneDX 1.7 SBOMs, and SPDX 3.0.1 SBOMs—plus
+`microfat_<version>.openvex.json`).
 The signed Sigstore bundle is uploaded to both GitHub Attestations and as `slsa-provenance.sigstore.json`
 on the GitHub Release, validated by [`ValidateSLSABundle`](../internal/releaseaudit/slsa.go) and verified via
 `gh attestation verify` inside `release.yml`, `release-finalize`, and [`release-audit.yml`](../.github/workflows/release-audit.yml).

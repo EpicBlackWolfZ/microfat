@@ -1,6 +1,7 @@
 {{- $dest := .Destination -}}
 {{- $isExternal := or (strings.HasPrefix $dest "http://") (strings.HasPrefix $dest "https://") -}}
-{{- $isSpecial := or $isExternal (strings.HasPrefix $dest "mailto:") (strings.HasPrefix $dest "tel:") (strings.HasPrefix $dest "data:") (strings.HasPrefix $dest "#") (eq $dest "") -}}
+{{- $isSpecial := or $isExternal (strings.HasPrefix $dest "mailto:") (strings.HasPrefix $dest "tel:") (strings.HasPrefix $dest "#") (eq $dest "") -}}
+{{- $allowSafeURL := $isSpecial -}}
 
 {{- if not $isSpecial -}}
   {{- $parsedURL := false -}}
@@ -12,7 +13,8 @@
     {{- end -}}
   {{- end -}}
 
-  {{- if $parsedURL -}}
+  {{- if and $parsedURL (eq $url.Scheme "") -}}
+    {{- $allowSafeURL = true -}}
     {{- $fragment := "" -}}
     {{- with $url.Fragment -}}
       {{- $fragment = printf "#%s" . -}}
@@ -150,7 +152,7 @@
   {{- end -}}
 {{- end -}}
 <a
-  href="{{ $dest | safeURL }}"
+  {{ if $allowSafeURL }}href="{{ $dest | safeURL }}"{{ else }}href="{{ $dest }}"{{ end }}
   {{- with .Title }} title="{{ . }}"{{ end -}}
   {{- if $isExternal }} target="_blank" rel="noopener"{{ end -}}
 >{{ .Text | safeHTML }}</a>

@@ -181,6 +181,9 @@ func validateProduct(root *os.Root, name, arch string) error {
 func Staging(parent string) (string, error) {
 	if parent == "" {
 		parent = os.TempDir()
+		for len(parent) > 1 && strings.HasSuffix(parent, "/") {
+			parent = strings.TrimSuffix(parent, "/")
+		}
 	}
 	if err := install.ValidateStagingParent(parent); err != nil {
 		return "", err

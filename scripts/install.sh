@@ -16,7 +16,7 @@ microfat_bootstrap() (
     readonly metadata_limit=1048576
     readonly executable_limit=268435456
     local arch cosign='' pin='' cosign_pin='' cosign_version staging_parent='' stage='' arg checksum_line expected='' actual
-    local asset verifier_info owner mode links parent
+    local asset verifier_info owner mode links parent default_tmp=''
     local -a forwarded=()
 
     fail() { printf 'microfat bootstrap: %s\n' "$*" >&2; exit 1; }
@@ -116,8 +116,12 @@ microfat_bootstrap() (
         stage=$(mktemp -d "${staging_parent}/microfat-bootstrap.XXXXXXXXXX")
         forwarded+=(--staging-dir "${staging_parent}")
     else
-        safe_staging_parent "${TMPDIR:-/tmp}"
-        stage=$(mktemp -d)
+        default_tmp=${TMPDIR:-/tmp}
+        while [[ ${default_tmp} != / && ${default_tmp} == */ ]]; do
+            default_tmp=${default_tmp%/}
+        done
+        safe_staging_parent "${default_tmp}"
+        stage=$(TMPDIR="${default_tmp}" mktemp -d)
     fi
     trap 'rm -rf -- "${stage}"' EXIT
     trap 'exit 130' INT

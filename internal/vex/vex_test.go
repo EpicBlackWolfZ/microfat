@@ -154,13 +154,27 @@ func TestParseGovulncheckLog(t *testing.T) {
 
 	assert.Equal(t, "GO-2026-9999", findings[1].ID)
 	assert.Equal(t, "archive/tar", findings[1].Package)
-	assert.Equal(t, "pkg:golang/archive/tar@go1.27.4", findings[1].PackageURL)
+	assert.Equal(t, "pkg:golang/stdlib/archive/tar@go1.27.4", findings[1].PackageURL)
 	assert.Empty(t, findings[1].Solution)
 
-	stdlibOnly, err := ParseGovulncheckLog("stdlib", []byte("Vulnerability #1: GO-2026-7777\n    Panic\n  Found in: fmt\n"))
+	stdlibOnly, err := ParseGovulncheckLog("stdlib", []byte(strings.Join([]string{
+		"Vulnerability #1: GO-2026-7777",
+		"    Panic",
+		"  Found in: fmt",
+		"",
+		"Vulnerability #2: GO-2026-7778",
+		"    HTTP request smuggling",
+		"  Found in: net/http@go1.27.4",
+		"",
+		"Vulnerability #3: GO-2026-7779",
+		"    Stdlib vulnerability",
+		"  Found in: stdlib@go1.27.4",
+	}, "\n")))
 	require.NoError(t, err)
-	require.Len(t, stdlibOnly, 1)
+	require.Len(t, stdlibOnly, 3)
 	assert.Equal(t, "pkg:golang/stdlib/fmt", stdlibOnly[0].PackageURL)
+	assert.Equal(t, "pkg:golang/stdlib/net/http@go1.27.4", stdlibOnly[1].PackageURL)
+	assert.Equal(t, "pkg:golang/stdlib@go1.27.4", stdlibOnly[2].PackageURL)
 }
 
 func TestParseCargoAuditLog(t *testing.T) {
@@ -348,10 +362,25 @@ func TestGenerateAndDeterministicMarshal(t *testing.T) {
 				Solution:   "Upgrade to 0.2.0",
 			},
 			{
-				// Covered by GO-2026-0003 baseline (matches alias -> alias, no subcomponents).
+				// Covered by GO-2026-0003 baseline (matches alias -> alias, no subcomponents, empty finding PURL).
 				ID:      "GHSA-0000-0000-0003",
 				Source:  SourceGovulncheck,
 				Aliases: []string{"CVE-2026-0003"},
+			},
+			{
+				// Covered by GO-2026-0003 baseline when finding PURL matches product's own PURL.
+				ID:         "GO-2026-0003",
+				Source:     SourceGovulncheck,
+				PackageURL: "pkg:generic/app@1",
+			},
+			{
+				// NOT covered by GO-2026-0003 baseline when finding carries a different non-empty subcomponent PURL.
+				ID:         "GHSA-0000-0000-0004",
+				Source:     SourceGovulncheck,
+				Package:    "net/http",
+				Version:    "go1.27.4",
+				PackageURL: "pkg:golang/stdlib/net/http@go1.27.4",
+				Aliases:    []string{"CVE-2026-0003"},
 			},
 			{
 				// Not covered by GO-2026-0002 because baseline status is under_investigation.
@@ -363,11 +392,45 @@ func TestGenerateAndDeterministicMarshal(t *testing.T) {
 	})
 	require.NoError(t, err)
 	assert.Equal(t, DefaultIDPrefix+"advisory-scan", noProducts.ID)
-	assert.GreaterOrEqual(t, len(noProducts.Statements), 4)
+	assert.GreaterOrEqual(t, len(noProducts.Statements), 5)
+	var sawIsolatedSubcomponent bool
+	for _, stmt := range noProducts.Statements {
+		if stmt.Vulnerability.Name == "GHSA-0000-0000-0004" {
+			sawIsolatedSubcomponent = true
+			assert.Equal(t, StatusUnderInvestigation, stmt.Status)
+		}
+	}
+	assert.True(t, sawIsolatedSubcomponent, "empty subcomponents in baseline must not wildcard-suppress distinct non-empty PURL")
 
 	_, err = Generate(GenerateOptions{})
 	require.ErrorContains(t, err, "zero statements")
 
 	_, err = Generate(GenerateOptions{BaselineData: []byte("{bad")})
 	require.ErrorContains(t, err, "invalid VEX baseline")
+}
+
+func TestStatementMatchesSubcomponent(t *testing.T) {
+	t.Parallel()
+
+	withSubs := Statement{
+		Products: []Component{{
+			Identifiers: &Identifiers{PURL: "pkg:generic/app@1"},
+			Subcomponents: []Subcomponent{{
+				Identifiers: &Identifiers{PURL: "pkg:golang/github.com/klauspost/compress@v1.20.0"},
+			}},
+		}},
+	}
+	assert.True(t, statementMatchesSubcomponent(withSubs, "pkg:golang/github.com/klauspost/compress@v1.20.0"))
+	assert.False(t, statementMatchesSubcomponent(withSubs, "pkg:golang/github.com/klauspost/compress@v1.19.0"))
+	assert.False(t, statementMatchesSubcomponent(withSubs, "pkg:generic/app@1"))
+	assert.False(t, statementMatchesSubcomponent(withSubs, ""))
+
+	withoutSubs := Statement{
+		Products: []Component{{
+			Identifiers: &Identifiers{PURL: "pkg:generic/app@1"},
+		}},
+	}
+	assert.True(t, statementMatchesSubcomponent(withoutSubs, ""))
+	assert.True(t, statementMatchesSubcomponent(withoutSubs, "pkg:generic/app@1"))
+	assert.False(t, statementMatchesSubcomponent(withoutSubs, "pkg:golang/stdlib/net/http@go1.27.4"))
 }

@@ -228,6 +228,37 @@ func TestReadXattrs_LinuxEdgeCases(t *testing.T) {
 	xattrs, err = lifecycle.ReadXattrsForTest(target)
 	require.NoError(t, err)
 	assert.Empty(t, xattrs)
+
+	// 9. getxattr shrinks between size probe (valSz=8) and value read (n=4) -> slices to n bytes
+	restoreGetxattrNotSup()
+	restoreGetxattrShrink := lifecycle.SetGetxattrFuncForTest(func(_ string, _ string, dest []byte) (int, error) {
+		if dest == nil {
+			return 8, nil
+		}
+		copy(dest, []byte("abcd"))
+		return 4, nil
+	})
+	defer restoreGetxattrShrink()
+
+	xattrs, err = lifecycle.ReadXattrsForTest(target)
+	require.NoError(t, err)
+	assert.Len(t, xattrs["user.test"], 4)
+	assert.Equal(t, []byte("abcd"), xattrs["user.test"])
+
+	// 10. getxattr clamps out-of-range read lengths safely
+	restoreGetxattrShrink()
+	restoreGetxattrClamp := lifecycle.SetGetxattrFuncForTest(func(_ string, _ string, dest []byte) (int, error) {
+		if dest == nil {
+			return 4, nil
+		}
+		copy(dest, []byte("wxyz"))
+		return 99, nil
+	})
+	defer restoreGetxattrClamp()
+
+	xattrs, err = lifecycle.ReadXattrsForTest(target)
+	require.NoError(t, err)
+	assert.Equal(t, []byte("wxyz"), xattrs["user.test"])
 }
 
 func TestAcquireAdvisoryLock_LinuxErrors(t *testing.T) {

@@ -10,6 +10,11 @@ import (
 
 const maxJSONDepth = 64
 
+var (
+	marshalJSONFunc       = json.Marshal
+	marshalIndentJSONFunc = json.MarshalIndent
+)
+
 // checkJSON rejects ambiguous duplicate keys before either schema or typed
 // decoding, and bounds nesting before the schema library traverses the input.
 func checkJSON(data []byte) error {

@@ -64,7 +64,7 @@ func TestReleaseSLSAProvenanceContract(t *testing.T) {
 	for i, step := range job.Steps {
 		if strings.HasPrefix(step.Uses, "actions/attest@") {
 			attestIdx = i
-			assert.Equal(t, "dist/checksums.txt", step.With["subject-checksums"])
+			assert.Equal(t, ".work/slsa-subjects.txt", step.With["subject-checksums"])
 			assert.Equal(t, false, step.With["create-storage-record"])
 		}
 		if step.ID == "slsa-verify" {
@@ -153,10 +153,14 @@ func TestOpenVEXWorkflowAndBaselineContract(t *testing.T) {
 
 	rel := readWorkflow(t, "release.yml")
 	goreleaserJob := rel.Jobs["goreleaser"]
-	slsaIdx, vexIdx, acquireIdx := -1, -1, -1
+	slsaAttestIdx, slsaVerifyIdx, vexIdx, acquireIdx := -1, -1, -1, -1
 	for i, step := range goreleaserJob.Steps {
+		if step.ID == "slsa-attest" {
+			slsaAttestIdx = i
+			assert.Equal(t, ".work/slsa-subjects.txt", step.With["subject-checksums"])
+		}
 		if step.ID == "slsa-verify" {
-			slsaIdx = i
+			slsaVerifyIdx = i
 		}
 		if step.ID == "vex-emit" {
 			vexIdx = i
@@ -164,16 +168,24 @@ func TestOpenVEXWorkflowAndBaselineContract(t *testing.T) {
 			assert.Contains(t, step.Run, "go run ./internal/cmd/advisory-vex verify")
 			assert.Contains(t, step.Run, "gh release upload")
 			assert.Contains(t, step.Run, ".openvex.json")
+			assert.Contains(t, step.Run, "dist/checksums.txt")
+			assert.Contains(t, step.Run, ".work/slsa-subjects.txt")
 		}
 		if step.Name == "Acquire exact signed draft for read-only qualification" {
 			acquireIdx = i
+			assert.Equal(t, "${{ github.repository }}", step.Env["RELEASE_REPO"])
+			assert.Contains(t, step.Run, `"$RELEASE_REPO"`)
+			assert.NotContains(t, step.Run, "nodewright/microfat")
 		}
 	}
-	require.NotEqual(t, -1, slsaIdx)
+	require.NotEqual(t, -1, slsaAttestIdx, "release.yml must emit SLSA v1.0 attestation")
+	require.NotEqual(t, -1, slsaVerifyIdx, "release.yml must verify SLSA v1.0 attestation")
 	require.NotEqual(t, -1, vexIdx, "release.yml must emit, verify, and upload OpenVEX advisory")
-	require.NotEqual(t, -1, acquireIdx)
-	assert.Less(t, slsaIdx, vexIdx)
-	assert.Less(t, vexIdx, acquireIdx)
+	require.NotEqual(t, -1, acquireIdx, "release.yml must acquire signed candidate draft")
+	assert.Less(t, vexIdx, slsaAttestIdx)
+	assert.Less(t, slsaAttestIdx, slsaVerifyIdx)
+	assert.Less(t, vexIdx, slsaVerifyIdx)
+	assert.Less(t, slsaVerifyIdx, acquireIdx)
 
 	advisory := readWorkflow(t, "advisory-scan.yml")
 	scanJob := advisory.Jobs["scan"]
@@ -197,7 +209,9 @@ func TestOpenVEXWorkflowAndBaselineContract(t *testing.T) {
 	for _, step := range audit.Jobs["audit"].Steps {
 		if strings.Contains(step.Run, "go run ./internal/cmd/advisory-vex verify") && strings.Contains(step.Run, ".openvex.json") {
 			foundAuditVEX = true
+			assert.Contains(t, step.Run, "slsa-provenance.sigstore.json")
+			assert.Contains(t, step.Run, "exit 1")
 		}
 	}
-	assert.True(t, foundAuditVEX, "release-audit.yml must verify release OpenVEX advisory when present")
+	assert.True(t, foundAuditVEX, "release-audit.yml must verify and require release OpenVEX advisory for v0.5.0+")
 }

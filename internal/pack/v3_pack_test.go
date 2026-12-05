@@ -1009,3 +1009,78 @@ func TestPackV3SkipsDeadDictForNonZstdAndSingleVariantSizeProfile(t *testing.T) 
 		assert.Equal(t, int32(1), cc.compressCalls.Load())
 	})
 }
+
+func TestPackV3RejectsLegacyGoStub(t *testing.T) {
+	t.Parallel()
+	if _, err := exec.LookPath("go"); err != nil {
+		t.Skip("go toolchain not available")
+	}
+
+	work := t.TempDir()
+	stubRepo := filepath.Join(work, "legacy-stub-repo")
+	stubPkgDir := filepath.Join(stubRepo, "cmd", "microfat-stub")
+	require.NoError(t, os.MkdirAll(stubPkgDir, 0o750))
+	require.NoError(t, os.WriteFile(filepath.Join(stubRepo, "go.mod"), []byte("module example.com/legacygostub\ngo 1.25\n"), 0o600))
+	require.NoError(t, os.WriteFile(filepath.Join(stubPkgDir, "main.go"), []byte("package main\nfunc main() {}\n"), 0o600))
+
+	buildLegacyStub := func(name string, extraArgs ...string) string {
+		t.Helper()
+		outPath := filepath.Join(work, name)
+		args := append([]string{"build"}, extraArgs...)
+		args = append(args, "-o", outPath, "./cmd/microfat-stub")
+		// #nosec G204 -- controlled go build inside test fixture
+		cmd := exec.CommandContext(context.Background(), "go", args...)
+		cmd.Dir = stubRepo
+		cmd.Env = append(os.Environ(), "CGO_ENABLED=0", "GOOS=linux", "GOARCH="+microarch.ArchAMD64, "GOAMD64=v1")
+		out, err := cmd.CombinedOutput()
+		require.NoErrorf(t, err, "building legacy Go stub %s failed: %s", name, string(out))
+		return outPath
+	}
+
+	goFullStub := buildLegacyStub("microfat-stub-go-full")
+	require.Equal(t, format.StubEngineGoFull, format.DetectStubEngine(goFullStub))
+
+	goMinStub := buildLegacyStub("microfat-stub-go-minimal", "-tags", "minimal")
+	require.Equal(t, format.StubEngineGoMinimal, format.DetectStubEngine(goMinStub))
+
+	payloadMod := setupTinyGoFixtureModule(t)
+	payloadPath := filepath.Join(work, "payload_v1")
+	compileRealGoVariantELF(t, payloadMod, payloadPath, microarch.ArchAMD64, "GOAMD64", "v1", true)
+
+	for _, tc := range []struct {
+		name       string
+		stubPath   string
+		wantEngine string
+	}{
+		{name: "go-full", stubPath: goFullStub, wantEngine: format.StubEngineGoFull},
+		{name: "go-minimal", stubPath: goMinStub, wantEngine: format.StubEngineGoMinimal},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			v3Opts := DefaultOptions()
+			v3Opts.StubPath = tc.stubPath
+			v3Opts.OutputPath = filepath.Join(t.TempDir(), "v3.fat")
+			v3Opts.TargetOS = testOSLinux
+			v3Opts.TargetArch = microarch.ArchAMD64
+			v3Opts.Variants = map[string]string{"v1": payloadPath}
+			v3Opts.FormatVersion = format.FormatVersion3
+
+			_, err := Pack(v3Opts)
+			require.ErrorIs(t, err, ErrInvalidELF)
+			assert.Contains(t, err.Error(), tc.wantEngine)
+			assert.Contains(t, err.Error(), "does not support Format v3")
+
+			v2Opts := DefaultOptions()
+			v2Opts.StubPath = tc.stubPath
+			v2Opts.OutputPath = filepath.Join(t.TempDir(), "v2.fat")
+			v2Opts.TargetOS = testOSLinux
+			v2Opts.TargetArch = microarch.ArchAMD64
+			v2Opts.Variants = map[string]string{"v1": payloadPath}
+			v2Opts.FormatVersion = format.FormatVersion2
+
+			idx, err := Pack(v2Opts)
+			require.NoError(t, err)
+			assert.Equal(t, format.FormatVersion2, idx.Version)
+		})
+	}
+}

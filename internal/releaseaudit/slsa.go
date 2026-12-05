@@ -2,7 +2,9 @@ package releaseaudit
 
 import (
 	"context"
+	"crypto/sha256"
 	"encoding/base64"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -13,6 +15,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/nodewright/microfat/internal/inputfile"
 	"github.com/nodewright/microfat/internal/releasecheck"
 )
 
@@ -97,8 +100,36 @@ type slsaPredicateV1 struct {
 	} `json:"runDetails"`
 }
 
+func openVEXAsset(version string) string {
+	return fmt.Sprintf("microfat_%s.openvex.json", strings.TrimPrefix(version, "v"))
+}
+
+func slsaExpectedSubjects(distDir, version string, verified map[string]string) (map[string]string, error) {
+	expected := maps.Clone(verified)
+	if !releasecheck.UsesTR03183SBOM(version) {
+		return expected, nil
+	}
+	vexName := openVEXAsset(version)
+	vexPath := filepath.Join(distDir, vexName)
+	file, info, err := inputfile.OpenRegularNoFollow(vexPath)
+	if err != nil {
+		return nil, fmt.Errorf("opening OpenVEX advisory %s: %w", vexName, err)
+	}
+	defer func() { _ = file.Close() }()
+	if info.Size() <= 0 || info.Size() > maxSLSABundleBytes {
+		return nil, fmt.Errorf("invalid OpenVEX advisory size or mode: %s", vexName)
+	}
+	hash := sha256.New()
+	if _, err := io.Copy(hash, io.LimitReader(file, maxSLSABundleBytes)); err != nil {
+		return nil, fmt.Errorf("hashing OpenVEX advisory %s: %w", vexName, err)
+	}
+	expected[vexName] = hex.EncodeToString(hash.Sum(nil))
+	return expected, nil
+}
+
 // VerifySLSAProvenance structurally validates the SLSA v1.0 provenance bundle
-// and invokes `gh attestation verify` against every checksum-verified asset.
+// and invokes `gh attestation verify` against every checksum-verified asset
+// plus the release OpenVEX advisory on v0.5.0+.
 func VerifySLSAProvenance(options Options, runner Runner, verified map[string]string) error {
 	if !versionPattern.MatchString(options.Version) || !sourcePattern.MatchString(options.Source) {
 		return errors.New("invalid release version or source SHA")
@@ -106,14 +137,18 @@ func VerifySLSAProvenance(options Options, runner Runner, verified map[string]st
 	if len(verified) == 0 {
 		return errors.New("slsa verification requires verified checksum subjects")
 	}
+	expected, err := slsaExpectedSubjects(options.Dist, options.Version, verified)
+	if err != nil {
+		return err
+	}
 	bundlePath := filepath.Join(options.Dist, SLSAProvenanceAsset)
-	if err := ValidateSLSABundle(bundlePath, verified, options.Version, options.Source); err != nil {
+	if err := ValidateSLSABundle(bundlePath, expected, options.Version, options.Source); err != nil {
 		return err
 	}
 	repo := RepositoryForVersion(options.Version)
 	tagRef := "refs/tags/v" + options.Version
 	signerWorkflow := repo + "/" + SLSAWorkflowPath
-	for _, name := range slices.Sorted(maps.Keys(verified)) {
+	for _, name := range slices.Sorted(maps.Keys(expected)) {
 		args := []string{
 			"gh", "attestation", "verify", filepath.Join(options.Dist, name),
 			"--bundle", bundlePath,
