@@ -1,17 +1,754 @@
-{{- /* Local Mermaid loader (zero external CDN requests) */ -}}
+{{- /* Local Mermaid loader + native <dialog> pan-zoom inspector (zero external CDN requests) */ -}}
+<dialog id="mf-mermaid-dialog" class="mf-mermaid-dialog" closedby="any" aria-modal="true" aria-labelledby="mf-mermaid-dialog-title">
+  <header class="mf-mermaid-dialog-header">
+    <h2 id="mf-mermaid-dialog-title" class="mf-mermaid-dialog-title">Diagram Inspector</h2>
+    <div class="mf-mermaid-dialog-controls">
+      <div class="mf-mermaid-dialog-toolbar" role="toolbar" focusgroup="toolbar wrap" aria-label="Diagram inspector controls" aria-controls="mf-mermaid-canvas">
+        <button
+          class="mf-mermaid-btn"
+          type="button"
+          data-mf-dialog-action="zoom-out"
+          aria-label="Zoom out (-)"
+          title="Zoom out (-)"
+        >
+          <span>−</span>
+        </button>
+        <span id="mf-mermaid-zoom-label" class="mf-mermaid-zoom-label" aria-live="polite">100%</span>
+        <button
+          class="mf-mermaid-btn"
+          type="button"
+          data-mf-dialog-action="zoom-in"
+          aria-label="Zoom in (+)"
+          title="Zoom in (+)"
+        >
+          <span>+</span>
+        </button>
+        <button
+          class="mf-mermaid-btn"
+          type="button"
+          data-mf-dialog-action="fit"
+          aria-label="Fit diagram to view (F)"
+          title="Fit diagram to view (F)"
+        >
+          <span>Fit</span>
+        </button>
+        <button
+          class="mf-mermaid-btn"
+          type="button"
+          data-mf-dialog-action="reset"
+          aria-label="Reset zoom to 100% (0 or R)"
+          title="Reset zoom to 100% (0 or R)"
+        >
+          <span>100%</span>
+        </button>
+        <button
+          class="mf-mermaid-btn"
+          type="button"
+          data-mf-dialog-action="copy"
+          aria-label="Copy Mermaid source"
+          title="Copy Mermaid source"
+        >
+          <span data-mf-btn-label>Copy</span>
+        </button>
+        <button
+          class="mf-mermaid-btn"
+          type="button"
+          data-mf-dialog-action="open-svg"
+          aria-label="Open rendered SVG in new tab"
+          title="Open rendered SVG in new tab"
+        >
+          <span>Open SVG</span>
+        </button>
+        <button
+          class="mf-mermaid-btn mf-mermaid-btn-close"
+          type="button"
+          data-mf-dialog-action="close"
+          aria-label="Close diagram inspector (Esc)"
+          title="Close diagram inspector (Esc)"
+        >
+          <span>Close</span>
+        </button>
+      </div>
+    </div>
+  </header>
+  <span id="mf-mermaid-dialog-status" class="hx:sr-only" role="status" aria-live="polite"></span>
+  <div
+    id="mf-mermaid-canvas"
+    class="mf-mermaid-canvas"
+    tabindex="0"
+    role="region"
+    aria-label="Interactive diagram canvas. Drag to pan, wheel or pinch to zoom, press +, -, 0, R, F, or arrow keys."
+  >
+    <div id="mf-mermaid-viewport" class="mf-mermaid-viewport"></div>
+  </div>
+  <footer class="mf-mermaid-dialog-footer">
+    <span>Drag to pan · Wheel or pinch to zoom · + / − / 0 / R / F · Arrows pan · Esc closes</span>
+  </footer>
+</dialog>
 <script src="{{ "vendor/mermaid.min.js" | relURL }}" defer></script>
 <script>
   document.addEventListener("DOMContentLoaded", () => {
-    if (typeof window.mermaid === "undefined") {
-      return;
-    }
+    const figures = Array.from(document.querySelectorAll("[data-mf-mermaid-figure]"));
     const nodes = Array.from(document.querySelectorAll(".mermaid"));
-    if (nodes.length === 0) {
+    if (nodes.length === 0 && figures.length === 0) {
       return;
     }
+
     nodes.forEach((el) => {
       el.dataset.original = el.textContent;
     });
+
+    const MIN_SCALE = 0.5;
+    const MAX_SCALE = 5.0;
+    const ZOOM_STEP = 1.2;
+    const PAN_STEP = 48;
+    const PAN_FAST = 120;
+
+    const dialog = document.getElementById("mf-mermaid-dialog");
+    const dialogTitle = document.getElementById("mf-mermaid-dialog-title");
+    const zoomLabel = document.getElementById("mf-mermaid-zoom-label");
+    const dialogStatus = document.getElementById("mf-mermaid-dialog-status");
+    const canvas = document.getElementById("mf-mermaid-canvas");
+    const viewport = document.getElementById("mf-mermaid-viewport");
+
+    const state = {
+      activeFigure: null,
+      triggerElement: null,
+      scale: 1,
+      tx: 0,
+      ty: 0,
+      svgW: 800,
+      svgH: 600,
+      lastAnnouncement: "",
+    };
+
+    const clamp = (val, min, max) => Math.min(max, Math.max(min, val));
+
+    const announce = (statusEl, msg) => {
+      if (!statusEl) {
+        return;
+      }
+      let next = msg;
+      if (next === state.lastAnnouncement) {
+        next += "\u00A0";
+      }
+      state.lastAnnouncement = next;
+      statusEl.textContent = next;
+    };
+
+    const legacyCopy = (text) => {
+      const previousFocus = document.activeElement;
+      const field = Object.assign(document.createElement("textarea"), { value: text });
+      field.setAttribute("readonly", "");
+      field.style.cssText = "position:fixed;inset-block-start:0;opacity:0";
+      document.body.append(field);
+      field.select();
+      try {
+        return document.execCommand("copy");
+      } finally {
+        field.remove();
+        if (previousFocus && typeof previousFocus.focus === "function") {
+          previousFocus.focus({ preventScroll: true });
+        }
+      }
+    };
+
+    const copySource = async (figure, button, statusEl) => {
+      const pre = figure ? figure.querySelector(".mermaid") : null;
+      const source = pre ? (pre.dataset.original ?? pre.textContent ?? "") : "";
+      if (!source) {
+        announce(statusEl, "No diagram source to copy");
+        return;
+      }
+      let ok = false;
+      try {
+        if (navigator.clipboard && typeof navigator.clipboard.writeText === "function") {
+          await navigator.clipboard.writeText(source);
+          ok = true;
+        } else {
+          ok = legacyCopy(source);
+        }
+      } catch {
+        ok = legacyCopy(source);
+      }
+
+      const labelEl = button ? button.querySelector("[data-mf-btn-label]") : null;
+      if (ok) {
+        announce(statusEl, "Mermaid source copied to clipboard");
+        if (button && labelEl) {
+          const orig = labelEl.dataset.origLabel || labelEl.textContent || "Copy";
+          labelEl.dataset.origLabel = orig;
+          labelEl.textContent = "Copied";
+          button.dataset.copied = "true";
+          window.clearTimeout(Number(button.dataset.copyTimer || 0));
+          button.dataset.copyTimer = String(
+            window.setTimeout(() => {
+              labelEl.textContent = orig;
+              delete button.dataset.copied;
+            }, 2000)
+          );
+        }
+      } else {
+        announce(statusEl, "Copy failed");
+      }
+    };
+
+    const openSvgInNewTab = (figure) => {
+      const sourceSvg = figure ? figure.querySelector(".mermaid svg") : null;
+      if (!sourceSvg) {
+        return;
+      }
+      const clone = sourceSvg.cloneNode(true);
+      clone.setAttribute("xmlns", "http://www.w3.org/2000/svg");
+      clone.setAttribute("xmlns:xlink", "http://www.w3.org/1999/xlink");
+      clone.style.removeProperty("max-width");
+      clone.style.removeProperty("width");
+      clone.style.removeProperty("height");
+      const vb = sourceSvg.viewBox && sourceSvg.viewBox.baseVal;
+      if (vb && vb.width > 0 && vb.height > 0) {
+        clone.setAttribute("width", String(vb.width));
+        clone.setAttribute("height", String(vb.height));
+      } else {
+        try {
+          const bbox = sourceSvg.getBBox();
+          if (bbox && bbox.width > 0 && bbox.height > 0) {
+            clone.setAttribute("width", String(bbox.width));
+            clone.setAttribute("height", String(bbox.height));
+            clone.setAttribute("viewBox", `${bbox.x} ${bbox.y} ${bbox.width} ${bbox.height}`);
+          }
+        } catch {
+          // Ignore getBBox errors on hidden diagrams.
+        }
+      }
+      const serialized = new XMLSerializer().serializeToString(clone);
+      const blob = new Blob([serialized], { type: "image/svg+xml;charset=utf-8" });
+      const url = URL.createObjectURL(blob);
+      window.open(url, "_blank", "noopener,noreferrer");
+      window.setTimeout(() => URL.revokeObjectURL(url), 60000);
+    };
+
+    const cloneSvgForDialog = (sourceSvg) => {
+      const clone = sourceSvg.cloneNode(true);
+      clone.style.removeProperty("max-width");
+      clone.style.removeProperty("width");
+      clone.style.removeProperty("height");
+
+      let svgW = 0;
+      let svgH = 0;
+      const vb = sourceSvg.viewBox && sourceSvg.viewBox.baseVal;
+      if (vb && vb.width > 0 && vb.height > 0) {
+        svgW = vb.width;
+        svgH = vb.height;
+      } else {
+        try {
+          const bbox = sourceSvg.getBBox();
+          if (bbox && bbox.width > 0 && bbox.height > 0) {
+            svgW = bbox.width;
+            svgH = bbox.height;
+            clone.setAttribute("viewBox", `${bbox.x} ${bbox.y} ${bbox.width} ${bbox.height}`);
+          }
+        } catch {
+          // Ignore getBBox errors if source SVG is detached or hidden.
+        }
+      }
+      if (svgW <= 0 || svgH <= 0) {
+        const rect = sourceSvg.getBoundingClientRect();
+        svgW = rect.width > 0 ? rect.width : 800;
+        svgH = rect.height > 0 ? rect.height : 600;
+      }
+      clone.setAttribute("width", String(svgW));
+      clone.setAttribute("height", String(svgH));
+      clone.style.width = `${svgW}px`;
+      clone.style.height = `${svgH}px`;
+
+      const prefix = "mf-dlg-";
+      const idMap = new Map();
+      const allNodes = [clone, ...clone.querySelectorAll("*")];
+      allNodes.forEach((node) => {
+        const oldId = node.getAttribute("id");
+        if (oldId) {
+          const newId = oldId.startsWith(prefix) ? oldId : `${prefix}${oldId}`;
+          idMap.set(oldId, newId);
+          node.setAttribute("id", newId);
+        }
+      });
+
+      if (idMap.size > 0) {
+        const urlRefRe = /url\(\s*(["']?)#([^)"'\s]+)\1\s*\)/g;
+        const cssIdRe = /#([A-Za-z_][A-Za-z0-9_:-]*)/g;
+        const urlAttrs = [
+          "style",
+          "clip-path",
+          "marker-start",
+          "marker-mid",
+          "marker-end",
+          "fill",
+          "stroke",
+          "filter",
+          "mask",
+        ];
+        const hrefAttrs = ["href", "xlink:href"];
+        const idListAttrs = ["aria-labelledby", "aria-describedby"];
+
+        allNodes.forEach((node) => {
+          hrefAttrs.forEach((attr) => {
+            const val = node.getAttribute(attr);
+            if (val && val.startsWith("#")) {
+              const mapped = idMap.get(val.slice(1));
+              if (mapped) {
+                node.setAttribute(attr, `#${mapped}`);
+              }
+            }
+          });
+          urlAttrs.forEach((attr) => {
+            const val = node.getAttribute(attr);
+            if (val && val.includes("url(")) {
+              const updated = val.replace(urlRefRe, (match, quote, id) => {
+                const mapped = idMap.get(id);
+                return mapped ? `url(${quote}#${mapped}${quote})` : match;
+              });
+              if (updated !== val) {
+                node.setAttribute(attr, updated);
+              }
+            }
+          });
+          idListAttrs.forEach((attr) => {
+            const val = node.getAttribute(attr);
+            if (val) {
+              const updated = val
+                .split(/\s+/)
+                .map((tok) => idMap.get(tok) || tok)
+                .join(" ");
+              if (updated !== val) {
+                node.setAttribute(attr, updated);
+              }
+            }
+          });
+          if (node.tagName && node.tagName.toLowerCase() === "style" && node.textContent) {
+            let css = node.textContent.replace(urlRefRe, (match, quote, id) => {
+              const mapped = idMap.get(id);
+              return mapped ? `url(${quote}#${mapped}${quote})` : match;
+            });
+            css = css.replace(cssIdRe, (match, id) => {
+              const mapped = idMap.get(id);
+              return mapped ? `#${mapped}` : match;
+            });
+            node.textContent = css;
+          }
+        });
+      }
+
+      return { svg: clone, width: svgW, height: svgH };
+    };
+
+    const findDiagramHeading = (figure) => {
+      const scanBackward = (start) => {
+        let el = start;
+        while (el) {
+          if (/^H[1-6]$/.test(el.tagName)) {
+            return el.textContent.trim();
+          }
+          if (el.querySelectorAll) {
+            const nested = el.querySelectorAll("h1, h2, h3, h4, h5, h6");
+            if (nested.length > 0) {
+              return nested[nested.length - 1].textContent.trim();
+            }
+          }
+          el = el.previousElementSibling;
+        }
+        return "";
+      };
+
+      const direct = scanBackward(figure.previousElementSibling);
+      if (direct) {
+        return direct;
+      }
+      let parent = figure.parentElement;
+      while (parent && parent !== document.body) {
+        const found = scanBackward(parent.previousElementSibling);
+        if (found) {
+          return found;
+        }
+        parent = parent.parentElement;
+      }
+      return "";
+    };
+
+    const applyTransform = () => {
+      if (!viewport || !zoomLabel) {
+        return;
+      }
+      viewport.style.transform = `translate(${state.tx}px, ${state.ty}px) scale(${state.scale})`;
+      zoomLabel.textContent = `${Math.round(state.scale * 100)}%`;
+    };
+
+    const getCanvasSize = () => {
+      if (!canvas) {
+        return { width: 800, height: 600 };
+      }
+      const rect = canvas.getBoundingClientRect();
+      return {
+        width: rect.width > 0 ? rect.width : 800,
+        height: rect.height > 0 ? rect.height : 600,
+      };
+    };
+
+    const centerAtScale = (scale) => {
+      const { width: stageW, height: stageH } = getCanvasSize();
+      state.scale = clamp(scale, MIN_SCALE, MAX_SCALE);
+      state.tx = (stageW - state.svgW * state.scale) / 2;
+      state.ty = (stageH - state.svgH * state.scale) / 2;
+      applyTransform();
+    };
+
+    const fitToView = () => {
+      const { width: stageW, height: stageH } = getCanvasSize();
+      const pad = 32;
+      const availW = Math.max(64, stageW - pad);
+      const availH = Math.max(64, stageH - pad);
+      const fitScale = clamp(Math.min(availW / state.svgW, availH / state.svgH), MIN_SCALE, MAX_SCALE);
+      centerAtScale(fitScale);
+    };
+
+    const resetTo100 = () => {
+      centerAtScale(1);
+    };
+
+    const zoomAt = (cx, cy, nextScale) => {
+      const clamped = clamp(nextScale, MIN_SCALE, MAX_SCALE);
+      if (clamped === state.scale) {
+        return;
+      }
+      const ratio = clamped / state.scale;
+      state.tx = cx - (cx - state.tx) * ratio;
+      state.ty = cy - (cy - state.ty) * ratio;
+      state.scale = clamped;
+      applyTransform();
+    };
+
+    const zoomByCenter = (factor) => {
+      const { width, height } = getCanvasSize();
+      zoomAt(width / 2, height / 2, state.scale * factor);
+    };
+
+    const panBy = (dx, dy) => {
+      state.tx += dx;
+      state.ty += dy;
+      applyTransform();
+    };
+
+    const mountCloneInDialog = (figure) => {
+      if (!viewport) {
+        return false;
+      }
+      const sourceSvg = figure ? figure.querySelector(".mermaid svg") : null;
+      if (!sourceSvg) {
+        return false;
+      }
+      const cloned = cloneSvgForDialog(sourceSvg);
+      state.svgW = cloned.width;
+      state.svgH = cloned.height;
+      viewport.replaceChildren(cloned.svg);
+      return true;
+    };
+
+    const openInspector = (figure, trigger) => {
+      if (!dialog || !canvas || !viewport) {
+        return;
+      }
+      if (!mountCloneInDialog(figure)) {
+        return;
+      }
+      state.activeFigure = figure;
+      state.triggerElement = trigger || document.activeElement;
+      if (dialogTitle) {
+        const heading = findDiagramHeading(figure);
+        dialogTitle.textContent = heading ? `Diagram Inspector — ${heading}` : "Diagram Inspector";
+      }
+      if (!dialog.open) {
+        dialog.showModal();
+      }
+      fitToView();
+      canvas.focus({ preventScroll: true });
+    };
+
+    const installRovingToolbar = (bar) => {
+      if ("focusGroup" in HTMLElement.prototype) {
+        return;
+      }
+      const items = Array.from(bar.querySelectorAll("button"));
+      if (items.length === 0) {
+        return;
+      }
+      items.forEach((b, idx) => {
+        b.tabIndex = idx === 0 ? 0 : -1;
+      });
+      bar.addEventListener("focusin", (e) => {
+        if (items.includes(e.target)) {
+          items.forEach((b) => {
+            b.tabIndex = b === e.target ? 0 : -1;
+          });
+        }
+      });
+      bar.addEventListener("keydown", (e) => {
+        const idx = items.indexOf(document.activeElement);
+        if (idx < 0) {
+          return;
+        }
+        const rtl = getComputedStyle(bar).direction === "rtl";
+        let nextIdx = -1;
+        if (e.key === "ArrowRight") {
+          nextIdx = (idx + (rtl ? -1 : 1) + items.length) % items.length;
+        } else if (e.key === "ArrowLeft") {
+          nextIdx = (idx + (rtl ? 1 : -1) + items.length) % items.length;
+        } else if (e.key === "Home") {
+          nextIdx = 0;
+        } else if (e.key === "End") {
+          nextIdx = items.length - 1;
+        }
+        if (nextIdx >= 0) {
+          e.preventDefault();
+          items[nextIdx].focus();
+        }
+      });
+    };
+
+    document.querySelectorAll('.mf-mermaid-toolbar[role="toolbar"], .mf-mermaid-dialog-toolbar[role="toolbar"]').forEach(installRovingToolbar);
+
+    figures.forEach((figure) => {
+      const statusEl = figure.querySelector("[data-mf-mermaid-status]");
+      const stage = figure.querySelector(".mf-mermaid-stage");
+      const expandBtn = figure.querySelector('[data-mf-mermaid-action="expand"]');
+
+      figure.addEventListener("click", (e) => {
+        const btn = e.target.closest("[data-mf-mermaid-action]");
+        if (!btn) {
+          return;
+        }
+        const action = btn.dataset.mfMermaidAction;
+        if (action === "expand") {
+          openInspector(figure, btn);
+        } else if (action === "copy") {
+          copySource(figure, btn, statusEl);
+        } else if (action === "open-svg") {
+          openSvgInNewTab(figure);
+        }
+      });
+
+      if (stage) {
+        stage.addEventListener("click", (e) => {
+          if (e.target.closest("[data-mf-mermaid-action]")) {
+            return;
+          }
+          const sel = window.getSelection ? window.getSelection().toString() : "";
+          if (sel) {
+            return;
+          }
+          openInspector(figure, expandBtn || stage);
+        });
+        stage.addEventListener("keydown", (e) => {
+          if (e.key === "Enter" || e.key === " ") {
+            e.preventDefault();
+            openInspector(figure, expandBtn || stage);
+          }
+        });
+      }
+    });
+
+    if (dialog && canvas && viewport) {
+      dialog.addEventListener("click", (e) => {
+        const btn = e.target.closest("[data-mf-dialog-action]");
+        if (!btn) {
+          return;
+        }
+        const action = btn.dataset.mfDialogAction;
+        if (action === "zoom-in") {
+          zoomByCenter(ZOOM_STEP);
+        } else if (action === "zoom-out") {
+          zoomByCenter(1 / ZOOM_STEP);
+        } else if (action === "fit") {
+          fitToView();
+        } else if (action === "reset") {
+          resetTo100();
+        } else if (action === "copy") {
+          copySource(state.activeFigure, btn, dialogStatus);
+        } else if (action === "open-svg") {
+          openSvgInNewTab(state.activeFigure);
+        } else if (action === "close") {
+          dialog.close();
+        }
+      });
+
+      if (!("closedBy" in HTMLDialogElement.prototype)) {
+        const isOutsideDialog = (e) => {
+          const r = dialog.getBoundingClientRect();
+          return e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom;
+        };
+        let pressedOutside = false;
+        dialog.addEventListener("pointerdown", (e) => {
+          pressedOutside = isOutsideDialog(e);
+        });
+        dialog.addEventListener("pointerup", (e) => {
+          if (pressedOutside && isOutsideDialog(e)) {
+            dialog.close();
+          }
+          pressedOutside = false;
+        });
+      }
+
+      dialog.addEventListener("close", () => {
+        dialog.returnValue = "";
+        const trigger = state.triggerElement;
+        state.activeFigure = null;
+        state.triggerElement = null;
+        if (trigger && trigger.isConnected && typeof trigger.focus === "function") {
+          trigger.focus({ preventScroll: true });
+        }
+      });
+
+      dialog.addEventListener("keydown", (e) => {
+        if (e.metaKey || e.ctrlKey || e.altKey) {
+          return;
+        }
+        const inToolbar = Boolean(e.target && e.target.closest && e.target.closest('[role="toolbar"]'));
+        switch (e.key) {
+          case "+":
+          case "=":
+            e.preventDefault();
+            zoomByCenter(ZOOM_STEP);
+            break;
+          case "-":
+          case "_":
+            e.preventDefault();
+            zoomByCenter(1 / ZOOM_STEP);
+            break;
+          case "0":
+          case "r":
+          case "R":
+            e.preventDefault();
+            resetTo100();
+            break;
+          case "f":
+          case "F":
+            e.preventDefault();
+            fitToView();
+            break;
+          case "ArrowUp":
+            if (!inToolbar) {
+              e.preventDefault();
+              panBy(0, e.shiftKey ? PAN_FAST : PAN_STEP);
+            }
+            break;
+          case "ArrowDown":
+            if (!inToolbar) {
+              e.preventDefault();
+              panBy(0, -(e.shiftKey ? PAN_FAST : PAN_STEP));
+            }
+            break;
+          case "ArrowLeft":
+            if (!inToolbar) {
+              e.preventDefault();
+              panBy(e.shiftKey ? PAN_FAST : PAN_STEP, 0);
+            }
+            break;
+          case "ArrowRight":
+            if (!inToolbar) {
+              e.preventDefault();
+              panBy(-(e.shiftKey ? PAN_FAST : PAN_STEP), 0);
+            }
+            break;
+          default:
+            break;
+        }
+      });
+
+      canvas.addEventListener(
+        "wheel",
+        (e) => {
+          e.preventDefault();
+          const rect = canvas.getBoundingClientRect();
+          const cx = e.clientX - rect.left;
+          const cy = e.clientY - rect.top;
+          const delta = clamp(e.deltaY, -200, 200);
+          const factor = Math.exp(-delta * 0.0025);
+          zoomAt(cx, cy, state.scale * factor);
+        },
+        { passive: false }
+      );
+
+      const pointers = new Map();
+      let pinchBaseline = null;
+
+      const getPinchMetrics = () => {
+        const pts = Array.from(pointers.values());
+        const dx = pts[1].x - pts[0].x;
+        const dy = pts[1].y - pts[0].y;
+        return {
+          dist: Math.hypot(dx, dy),
+          midX: (pts[0].x + pts[1].x) / 2,
+          midY: (pts[0].y + pts[1].y) / 2,
+        };
+      };
+
+      canvas.addEventListener("pointerdown", (e) => {
+        if (e.pointerType === "mouse" && e.button !== 0) {
+          return;
+        }
+        canvas.setPointerCapture(e.pointerId);
+        pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+        if (pointers.size === 1) {
+          canvas.dataset.dragging = "true";
+          pinchBaseline = null;
+        } else if (pointers.size === 2) {
+          pinchBaseline = getPinchMetrics();
+        }
+      });
+
+      canvas.addEventListener("pointermove", (e) => {
+        const prev = pointers.get(e.pointerId);
+        if (!prev) {
+          return;
+        }
+        const cur = { x: e.clientX, y: e.clientY };
+        pointers.set(e.pointerId, cur);
+
+        if (pointers.size === 1) {
+          state.tx += cur.x - prev.x;
+          state.ty += cur.y - prev.y;
+          applyTransform();
+        } else if (pointers.size === 2 && pinchBaseline) {
+          const next = getPinchMetrics();
+          const rect = canvas.getBoundingClientRect();
+          const mx = next.midX - rect.left;
+          const my = next.midY - rect.top;
+          state.tx += next.midX - pinchBaseline.midX;
+          state.ty += next.midY - pinchBaseline.midY;
+          if (pinchBaseline.dist > 0 && next.dist > 0) {
+            zoomAt(mx, my, state.scale * (next.dist / pinchBaseline.dist));
+          } else {
+            applyTransform();
+          }
+          pinchBaseline = next;
+        }
+      });
+
+      const releasePointer = (e) => {
+        pointers.delete(e.pointerId);
+        if (pointers.size < 2) {
+          pinchBaseline = null;
+        }
+        if (pointers.size === 0) {
+          delete canvas.dataset.dragging;
+        }
+      };
+
+      canvas.addEventListener("pointerup", releasePointer);
+      canvas.addEventListener("pointercancel", releasePointer);
+    }
+
+    if (typeof window.mermaid === "undefined") {
+      return;
+    }
 
     const getTheme = () =>
       document.documentElement.classList.contains("dark") ? "dark" : "default";
@@ -33,6 +770,11 @@
           securityLevel: "strict",
         });
         await window.mermaid.run({ nodes });
+        if (dialog && dialog.open && state.activeFigure) {
+          if (mountCloneInDialog(state.activeFigure)) {
+            applyTransform();
+          }
+        }
       } finally {
         rendering = false;
       }
@@ -42,8 +784,8 @@
 
     let debounceTimer;
     new MutationObserver(() => {
-      clearTimeout(debounceTimer);
-      debounceTimer = setTimeout(() => {
+      window.clearTimeout(debounceTimer);
+      debounceTimer = window.setTimeout(() => {
         renderDiagrams();
       }, 120);
     }).observe(document.documentElement, {

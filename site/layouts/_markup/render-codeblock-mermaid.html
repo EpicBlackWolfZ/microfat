@@ -1,4 +1,53 @@
-<div role="img" aria-label="{{ (T "mermaidDiagram") | default "Diagram" }}">
-  <pre class="mermaid hx:mt-6">{{- .Inner | htmlEscape | safeHTML -}}</pre>
-</div>
+<figure class="mf-mermaid-figure" data-mf-mermaid-figure>
+  <div class="mf-mermaid-toolbar" role="toolbar" focusgroup="toolbar wrap" aria-label="Diagram actions">
+    <button
+      class="mf-mermaid-btn"
+      type="button"
+      data-mf-mermaid-action="expand"
+      aria-label="Inspect diagram fullscreen"
+      aria-haspopup="dialog"
+      title="Inspect diagram fullscreen"
+    >
+      <svg class="mf-mermaid-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <path d="M15 3h6v6M9 21H3v-6M21 3l-7 7M3 21l7-7" />
+      </svg>
+      <span>Inspect</span>
+    </button>
+    <button
+      class="mf-mermaid-btn"
+      type="button"
+      data-mf-mermaid-action="copy"
+      aria-label="Copy Mermaid source"
+      title="Copy Mermaid source"
+    >
+      <svg class="mf-mermaid-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <rect x="9" y="9" width="13" height="13" rx="2" ry="2" />
+        <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1" />
+      </svg>
+      <span data-mf-btn-label>Copy</span>
+    </button>
+    <button
+      class="mf-mermaid-btn"
+      type="button"
+      data-mf-mermaid-action="open-svg"
+      aria-label="Open rendered SVG in new tab"
+      title="Open rendered SVG in new tab"
+    >
+      <svg class="mf-mermaid-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6M15 3h6v6M10 14L21 3" />
+      </svg>
+      <span>Open SVG</span>
+    </button>
+  </div>
+  <span class="hx:sr-only" role="status" aria-live="polite" data-mf-mermaid-status></span>
+  <div class="mf-mermaid-stage" tabindex="0" role="img" aria-label="{{ (T "mermaidDiagram") | default "Diagram" }}">
+    <pre class="mermaid hx:mt-6">{{- .Inner | htmlEscape | safeHTML -}}</pre>
+  </div>
+  <noscript>
+    <div class="mf-mermaid-noscript">
+      <p class="mf-mermaid-noscript-note">JavaScript is disabled; showing raw Mermaid diagram source.</p>
+      <pre class="mf-mermaid-source-fallback"><code>{{- .Inner | htmlEscape | safeHTML -}}</code></pre>
+    </div>
+  </noscript>
+</figure>
 {{- .Page.Store.Set "hasMermaid" true -}}
