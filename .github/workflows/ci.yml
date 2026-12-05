@@ -146,6 +146,12 @@ jobs:
         timeout-minutes: 5
         run: task lint-licenses
 
+      - name: Verify toolchain and Renovate pin contracts
+        id: pins-gate
+        if: steps.changes.outputs.run-code-checks == 'true'
+        timeout-minutes: 5
+        run: task lint-pins
+
       - name: Validate workflow and configuration contracts
         if: steps.changes.outputs.run-code-checks == 'true'
         run: |
@@ -335,7 +341,7 @@ jobs:
     name: Formal Verification (Z3, Lean 4, Kani, Verus)
     needs: [lint]
     if: github.event_name != 'push' && needs.lint.outputs.run-code-checks == 'true'
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     timeout-minutes: 25
     steps:
       - name: Checkout Code
@@ -394,7 +400,7 @@ jobs:
     name: Rust Stub Quality, Coverage (>= 95%) & E2E Parity
     needs: [lint]
     if: github.event_name != 'push' && needs.lint.outputs.run-code-checks == 'true'
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     timeout-minutes: 25
     steps:
       - name: Checkout Code
@@ -716,7 +722,7 @@ jobs:
     name: Native Homebrew (${{ matrix.arch }})
     needs: [lint, test, build]
     if: github.event_name != 'push' && needs.lint.outputs.run-code-checks == 'true'
-    runs-on: ${{ matrix.arch == 'amd64' && 'ubuntu-24.04' || 'ubuntu-24.04-arm' }}
+    runs-on: ${{ matrix.arch == 'amd64' && 'ubuntu-26.04' || 'ubuntu-26.04-arm' }}
     timeout-minutes: 35
     strategy:
       fail-fast: false
@@ -762,7 +768,7 @@ jobs:
     name: Native installer (${{ matrix.arch }})
     needs: [lint, test]
     if: github.event_name != 'push' && needs.lint.outputs.run-code-checks == 'true'
-    runs-on: ${{ matrix.arch == 'amd64' && 'ubuntu-24.04' || 'ubuntu-24.04-arm' }}
+    runs-on: ${{ matrix.arch == 'amd64' && 'ubuntu-26.04' || 'ubuntu-26.04-arm' }}
     timeout-minutes: 25
     strategy:
       fail-fast: false
@@ -826,7 +832,7 @@ jobs:
     name: Native mount layouts (${{ matrix.arch }})
     needs: [lint, test]
     if: github.event_name != 'push' && needs.lint.outputs.run-code-checks == 'true'
-    runs-on: ${{ matrix.arch == 'amd64' && 'ubuntu-24.04' || 'ubuntu-24.04-arm' }}
+    runs-on: ${{ matrix.arch == 'amd64' && 'ubuntu-26.04' || 'ubuntu-26.04-arm' }}
     timeout-minutes: 30
     strategy:
       fail-fast: false
@@ -864,7 +870,7 @@ jobs:
     name: Native runtime qualification (${{ matrix.arch }})
     needs: [lint, test]
     if: github.event_name != 'push' && needs.lint.outputs.run-code-checks == 'true'
-    runs-on: ${{ matrix.arch == 'amd64' && 'ubuntu-24.04' || 'ubuntu-24.04-arm' }}
+    runs-on: ${{ matrix.arch == 'amd64' && 'ubuntu-26.04' || 'ubuntu-26.04-arm' }}
     timeout-minutes: 45
     strategy:
       fail-fast: false
@@ -949,7 +955,7 @@ jobs:
     name: ARM64 QEMU descriptor qualification
     needs: [lint, test]
     if: github.event_name != 'push' && needs.lint.outputs.run-code-checks == 'true'
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

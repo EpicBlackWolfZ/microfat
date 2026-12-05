@@ -24,9 +24,9 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - {mode: v2-amd64, runner: ubuntu-24.04}
-          - {mode: v2-arm64, runner: ubuntu-24.04-arm}
-          - {mode: v1-tcg, runner: ubuntu-24.04}
+          - {mode: v2-amd64, runner: ubuntu-26.04}
+          - {mode: v2-arm64, runner: ubuntu-26.04-arm}
+          - {mode: v1-tcg, runner: ubuntu-26.04}
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 20
     steps:

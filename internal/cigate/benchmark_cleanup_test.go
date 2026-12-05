@@ -60,5 +60,5 @@ func TestNativeDelegationProofIsMandatoryAndExternal(t *testing.T) {
 			nativeRunners = append(nativeRunners, item["runner"])
 		}
 	}
-	assert.ElementsMatch(t, []string{"ubuntu-24.04", "ubuntu-24.04-arm"}, nativeRunners)
+	assert.ElementsMatch(t, []string{"ubuntu-26.04", "ubuntu-26.04-arm"}, nativeRunners)
 }

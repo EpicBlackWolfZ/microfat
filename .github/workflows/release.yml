@@ -141,7 +141,7 @@ jobs:
 
   formal:
     name: Pre-Release Formal Verification (Z3, Lean 4, Kani, Verus)
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     timeout-minutes: 25
     steps:
       - name: Checkout Code
@@ -198,7 +198,7 @@ jobs:
 
   rust:
     name: Pre-Release Rust Quality, Coverage (>= 95%) & E2E Parity
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     timeout-minutes: 25
     steps:
       - name: Checkout Code
@@ -419,7 +419,7 @@ jobs:
     # signature validation remain covered by the producer gate above.
     if: ${{ !contains(github.ref_name, '-') && !contains(github.ref_name, '+') }}
     needs: goreleaser
-    runs-on: ${{ matrix.arch == 'amd64' && 'ubuntu-24.04' || 'ubuntu-24.04-arm' }}
+    runs-on: ${{ matrix.arch == 'amd64' && 'ubuntu-26.04' || 'ubuntu-26.04-arm' }}
     timeout-minutes: 20
     strategy:
       fail-fast: false

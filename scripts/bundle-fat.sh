@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 IFS=$'\n\t'
+shopt -s inherit_errexit
 
 # Helper to resolve variant path with retry/wait for concurrent GoReleaser builds
 resolve_variant_with_wait() {

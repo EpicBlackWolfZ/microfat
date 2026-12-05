@@ -2,6 +2,7 @@
 # Regression tests for Taskfile.yml developer workflows, port safety, formatting, and TTY behavior.
 set -euo pipefail
 IFS=$'\n\t'
+shopt -s inherit_errexit
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 ROOT_DIR="$(cd "${SCRIPT_DIR}/.." && pwd)"

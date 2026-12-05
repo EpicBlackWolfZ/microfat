@@ -19,7 +19,7 @@ body:
     attributes:
       label: System Environment
       description: Operating system, Linux kernel version, and CPU model
-      placeholder: "Ubuntu 24.04 LTS / Linux 6.8 / AMD EPYC 9654 (x86-64-v4)"
+      placeholder: "Ubuntu 26.04 LTS / Linux 6.8 / AMD EPYC 9654 (x86-64-v4)"
     validations:
       required: true
   - type: textarea

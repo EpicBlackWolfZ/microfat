@@ -62,6 +62,7 @@ A `microfat` fat binary consists of contiguous segments:
 - **Shell Script Static Analysis & Hardening**:
   - Pinned toolchain: **ShellCheck**, with version and asset hash in `.config/tool-versions.env`.
   - Strict baseline enforced across all tracked `*.sh` scripts: `#!/usr/bin/env bash`, `set -euo pipefail`, and `IFS=$'\n\t'`.
+  - Bash scripts that call functions inside command substitutions (`$(...)`) must enable `shopt -s inherit_errexit` (`SC2311`), and scripts under `set -euo pipefail` must not pipe into early-exit commands such as `grep -q`, `grep -m`, or `grep -L` (`SC2337`; use here-strings `<<<` or process substitution `< <(...)` instead).
   - Zero-warning tolerance under `.shellcheckrc` optional rules (`check-unassigned-uppercase`, `quote-safe-variables`, `check-extra-masked-returns`, `check-set-e-suppressed`, `require-variable-braces`).
   - No broad or global rule disables (`SC1090` must remain enabled).
 - **Engineering Governance & Docs-as-Code (`ADR-0012`)**:

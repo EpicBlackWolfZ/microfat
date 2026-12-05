@@ -34,7 +34,7 @@ jobs:
     if: >-
       github.event_name == 'schedule' || startsWith(github.ref, 'refs/tags/v') ||
       inputs.tier == 'nightly' || inputs.tier == 'release'
-    runs-on: ${{ matrix.arch == 'amd64' && 'ubuntu-24.04' || 'ubuntu-24.04-arm' }}
+    runs-on: ${{ matrix.arch == 'amd64' && 'ubuntu-26.04' || 'ubuntu-26.04-arm' }}
     timeout-minutes: 210
     strategy:
       fail-fast: false
@@ -109,7 +109,7 @@ jobs:
   v050-paired:
     name: v0.5.0 Paired Qualification (${{ matrix.arch }})
     if: github.event_name == 'workflow_dispatch' && inputs.tier == 'v050-paired'
-    runs-on: ${{ matrix.arch == 'amd64' && 'ubuntu-24.04' || 'ubuntu-24.04-arm' }}
+    runs-on: ${{ matrix.arch == 'amd64' && 'ubuntu-26.04' || 'ubuntu-26.04-arm' }}
     timeout-minutes: 90
     defaults:
       run:
@@ -170,7 +170,7 @@ jobs:
   parallel-pack:
     name: Parallel Pack (${{ matrix.arch }}, ${{ matrix.family }}, VM ${{ matrix.replica }})
     if: github.event_name == 'workflow_dispatch' && inputs.tier == 'parallel-pack'
-    runs-on: ${{ matrix.arch == 'amd64' && 'ubuntu-24.04' || 'ubuntu-24.04-arm' }}
+    runs-on: ${{ matrix.arch == 'amd64' && 'ubuntu-26.04' || 'ubuntu-26.04-arm' }}
     timeout-minutes: 300
     defaults:
       run:
@@ -247,7 +247,7 @@ jobs:
   historical-p99:
     name: Historical service p99 (${{ matrix.scenario }}, cohort ${{ matrix.cohort }})
     if: github.event_name == 'workflow_dispatch' && inputs.tier == 'historical-p99'
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     timeout-minutes: 180
     defaults:
       run:
@@ -329,7 +329,7 @@ jobs:
   calibration:
     name: Independent calibration (${{ matrix.repetition }})
     if: inputs.tier == 'calibration'
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     timeout-minutes: 15
     strategy:
       fail-fast: false
@@ -376,7 +376,7 @@ jobs:
   calibration-policy:
     name: Verify calibration and prepare candidate policy
     needs: calibration
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -420,7 +420,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        runner: [ubuntu-24.04, ubuntu-24.04-arm]
+        runner: [ubuntu-26.04, ubuntu-26.04-arm]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -453,7 +453,7 @@ jobs:
     name: Independently verify hosted release matrix
     needs: [sustained, compatibility]
     if: inputs.tier == 'release' || startsWith(github.ref, 'refs/tags/v')
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -497,7 +497,7 @@ jobs:
     # An exact maintainer-selected tag can retain its fully qualified draft.
     # Explicit release-finalize dispatch remains the reviewed publication path.
     if: startsWith(github.ref, 'refs/tags/v') && github.ref_name != vars.MICROFAT_DRAFT_ONLY_TAG
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     timeout-minutes: 10
     permissions:
       contents: write

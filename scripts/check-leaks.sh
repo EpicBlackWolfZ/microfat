@@ -67,7 +67,7 @@ LEAK_REPORT="$(curl -s "http://localhost:${PORT}/debug/pprof/goroutineleak?debug
 cleanup
 
 printf "%b\n" "${LEAK_REPORT}"
-if echo "${LEAK_REPORT}" | grep -q "total 0"; then
+if grep -Fq "total 0" <<< "${LEAK_REPORT}"; then
     printf "%b\n" "${C_GREEN}${SYM_OK}${C_RESET} Goroutine leak check passed: zero leaked goroutines detected"
     exit 0
 else
