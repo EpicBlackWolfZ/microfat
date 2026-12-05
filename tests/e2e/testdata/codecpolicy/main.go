@@ -43,7 +43,7 @@ const (
 	launchRSSKiB       = 512 * 1024
 	privateDir         = 0o700
 	privateFile        = 0o600
-	protocol           = "docs/codec-policy.md"
+	protocol           = "docs/research/codec-policy.md"
 )
 
 type group struct{ Family, Profile string }

@@ -37,10 +37,14 @@ func fullPortalFixtures() map[string]string {
   <a href="#">Top</a>
   <a href="/microfat">Home no slash</a>
   <a href="/microfat/">Home slash</a>
-  <a href="/microfat/docs/architecture/#overview">Arch</a>
-  <a href="docs/adr/">ADRs</a>
-  <a href="docs/specs">Specs dir no slash</a>
-  <a href="/microfat/docs/verification/?tab=1#proofs">Proofs</a>
+  <a href="/microfat/concepts/architecture/#overview">Arch</a>
+  <a href="assurance/adr/">ADRs</a>
+  <a href="assurance/specs">Specs dir no slash</a>
+  <a href="/microfat/assurance/verification/?tab=1#proofs">Proofs</a>
+  <a href="/microfat/tutorials/first-fat-binary/">First Fat Binary</a>
+  <a href="/microfat/guides/installation/">Installation</a>
+  <a href="/microfat/reference/cli-reference/">CLI</a>
+  <a href="/microfat/benchmarks/v050-paired-results/">Paired Results</a>
   <a href="https://github.com/nodewright/microfat">GitHub</a>
   <a href="http://example.com">HTTP</a>
   <a href="mailto:sec@example.com">Mail</a>
@@ -52,8 +56,18 @@ func fullPortalFixtures() map[string]string {
   <style>body { color: #000; }</style>
 </body>
 </html>`,
-		"css/main.css": "body{}\n",
-		"docs/architecture/index.html": `<!DOCTYPE html>
+		"css/main.css":         "body{}\n",
+		"tutorials/index.html": `<html><body><h1 id="tutorials">Tutorials</h1></body></html>`,
+		"tutorials/overview/index.html": `<html><body><h1 id="overview">Overview</h1>` +
+			`<a href="https://github.com/nodewright/microfat/edit/main/README.md">Edit</a></body></html>`,
+		"tutorials/first-fat-binary/index.html":     `<html><body><h1 id="first">First Fat Binary</h1></body></html>`,
+		"tutorials/container-deployment/index.html": `<html><body><h1 id="container">Container</h1></body></html>`,
+		"tutorials/demo/index.html": `<html><body><h1 id="demo">Demo</h1>` +
+			`<a href="https://github.com/nodewright/microfat/edit/main/examples/demo/README.md">Edit</a></body></html>`,
+		"guides/index.html":              `<html><body><h1 id="guides">Guides</h1></body></html>`,
+		"guides/installation/index.html": `<html><body><h1 id="install">Install</h1></body></html>`,
+		"concepts/index.html":            `<html><body><h1 id="concepts">Concepts</h1></body></html>`,
+		"concepts/architecture/index.html": `<!DOCTYPE html>
 <html><body>
   <h2 id="overview">Overview</h2>
   <h2 id="my section">Section With Space</h2>
@@ -62,17 +76,48 @@ func fullPortalFixtures() map[string]string {
   <a href="?view=compact#overview">Query Only</a>
   <a href="https://github.com/nodewright/microfat/edit/main/docs/architecture.md">Edit</a>
 </body></html>`,
-		"docs/adr/index.html": `<html><body><h1 id="adr">ADR</h1><a href="/microfat/explorer/">Explorer</a>` +
+		"reference/index.html":               `<html><body><h1 id="ref">Reference</h1></body></html>`,
+		"reference/cli-reference/index.html": `<html><body><h1 id="cli">CLI</h1></body></html>`,
+		"reference/security/index.html": `<html><body><h1 id="sec">Security</h1>` +
+			`<a href="https://github.com/nodewright/microfat/edit/main/SECURITY.md">Edit</a></body></html>`,
+		"benchmarks/index.html": `<html><body><h1 id="bench">Benchmarks</h1>` +
+			`<a href="/microfat/explorer/">Explorer</a></body></html>`,
+		"benchmarks/v050-paired-results/index.html": `<html><body><h1 id="paired">Paired Results</h1></body></html>`,
+		"assurance/index.html":                      `<html><body><h1 id="assurance">Assurance</h1></body></html>`,
+		"assurance/adr/index.html": `<html><body><h1 id="adr">ADR</h1>` +
+			`<a href="/microfat/explorer/">Explorer</a>` +
 			`<a href="https://github.com/nodewright/microfat/edit/main/docs/adr/README.md">Edit</a></body></html>`,
-		"docs/specs/index.html":        `<html><body><h1 id="specs">Specs</h1></body></html>`,
-		"docs/verification/index.html": `<html><body><h1 id='proofs'>Proofs</h1></body></html>`,
-		"docs/releases/v0.5.0/index.html": `<html><body><h1 id="v050">v0.5.0</h1>` +
+		"assurance/specs/index.html":        `<html><body><h1 id="specs">Specs</h1></body></html>`,
+		"assurance/verification/index.html": `<html><body><h1 id='proofs'>Proofs</h1></body></html>`,
+		"assurance/releases/v0.5.0/index.html": `<html><body><h1 id="v050">v0.5.0</h1>` +
 			`<a href="https://github.com/nodewright/microfat/edit/main/docs/releases/v0.5.0.md">Edit</a></body></html>`,
-		"docs/design/adr-0001-formal-verification-and-v3-lab/index.html": `<html><body>` +
-			`<h1 id="adr0001">ADR-0001</h1></body></html>`,
+		"assurance/design/adr-0001-formal-verification-and-v3-lab/index.html": `<html><body><h1 id="adr0001">ADR-0001</h1></body></html>`,
+		"assurance/compliance/security-rca-template/index.html": `<html><body><h1 id="rca">RCA</h1>` +
+			`<a href="https://github.com/nodewright/microfat/edit/main/docs/templates/security-rca-template.md">Edit</a></body></html>`,
+		"assurance/research/index.html": `<html><body><h1 id="research">Research</h1>` +
+			`<a href="https://github.com/nodewright/microfat/edit/main/docs/research/README.md">Edit</a></body></html>`,
+		"docs/architecture/index.html": `<html><head>` +
+			`<meta http-equiv="refresh" content="0; url=/microfat/concepts/architecture/">` +
+			`</head><body><a href="/microfat/concepts/architecture/">Moved</a></body></html>`,
+		"docs/adr/index.html": `<html><head>` +
+			`<meta http-equiv="refresh" content="0; url=/microfat/assurance/adr/">` +
+			`</head><body><a href="/microfat/assurance/adr/">Moved</a></body></html>`,
+		"docs/specs/index.html": `<html><head>` +
+			`<meta http-equiv="refresh" content="0; url=/microfat/assurance/specs/">` +
+			`</head><body><a href="/microfat/assurance/specs/">Moved</a></body></html>`,
+		"docs/verification/index.html": `<html><head>` +
+			`<meta http-equiv="refresh" content="0; url=/microfat/assurance/verification/">` +
+			`</head><body><a href="/microfat/assurance/verification/">Moved</a></body></html>`,
+		"docs/releases/v0.5.0/index.html": `<html><head>` +
+			`<meta http-equiv="refresh" content="0; url=/microfat/assurance/releases/v0.5.0/">` +
+			`</head><body><a href="/microfat/assurance/releases/v0.5.0/">Moved</a></body></html>`,
+		"docs/design/adr-0001-formal-verification-and-v3-lab/index.html": `<html><head>` +
+			`<meta http-equiv="refresh" content="0; url=/microfat/assurance/design/adr-0001-formal-verification-and-v3-lab/">` +
+			`</head><body><a href="/microfat/assurance/design/adr-0001-formal-verification-and-v3-lab/">Moved</a></body></html>`,
 		"explorer/index.html": `<html><body>
   <script src="/microfat/vendor/chart.umd.min.js"></script>
   <a href="/microfat/data/benchmarks/v050-paired-47335809560/shards.tsv">Shards</a>
+  <a href="/microfat/benchmarks/v050-paired-results/">Report</a>
 </body></html>`,
 		"vendor/mermaid.min.js":                              "// mermaid\n",
 		"vendor/chart.umd.min.js":                            "// chart\n",
@@ -92,8 +137,8 @@ func TestCheckValidPortal(t *testing.T) {
 	})
 	require.NoError(t, err)
 	assert.True(t, report.OK(), report.Format())
-	assert.Equal(t, 8, report.FilesChecked)
-	assert.GreaterOrEqual(t, report.LinksChecked, 15)
+	assert.Equal(t, 30, report.FilesChecked)
+	assert.GreaterOrEqual(t, report.LinksChecked, 25)
 	assert.Contains(t, report.Format(), "site-check: OK")
 }
 
@@ -562,6 +607,11 @@ func TestCheckGitHubEditURLValidation(t *testing.T) {
 			wantErr: false,
 		},
 		{
+			name:    "valid_security_rca_template_edit_url",
+			href:    "https://github.com/nodewright/microfat/edit/main/docs/templates/security-rca-template.md",
+			wantErr: false,
+		},
+		{
 			name:    "valid_security_compliance_doc_not_confused_with_virtual_mount",
 			href:    "https://github.com/nodewright/microfat/edit/main/docs/security-standards-compliance.md",
 			wantErr: false,
@@ -643,6 +693,48 @@ func TestCheckGitHubEditURLValidation(t *testing.T) {
 			wantMsg: `"examples/demo.md"`,
 		},
 		{
+			name:    "virtual_tutorials_overview_md",
+			href:    "https://github.com/nodewright/microfat/edit/main/tutorials/overview.md",
+			wantErr: true,
+			wantMsg: `"tutorials/overview.md"`,
+		},
+		{
+			name:    "virtual_tutorials_demo_md",
+			href:    "https://github.com/nodewright/microfat/edit/main/tutorials/demo.md",
+			wantErr: true,
+			wantMsg: `"tutorials/demo.md"`,
+		},
+		{
+			name:    "virtual_reference_security_md",
+			href:    "https://github.com/nodewright/microfat/edit/main/reference/security.md",
+			wantErr: true,
+			wantMsg: `"reference/security.md"`,
+		},
+		{
+			name:    "virtual_reference_accessibility_md",
+			href:    "https://github.com/nodewright/microfat/edit/main/reference/accessibility.md",
+			wantErr: true,
+			wantMsg: `"reference/accessibility.md"`,
+		},
+		{
+			name:    "virtual_guides_contributing_md",
+			href:    "https://github.com/nodewright/microfat/edit/main/guides/contributing.md",
+			wantErr: true,
+			wantMsg: `"guides/contributing.md"`,
+		},
+		{
+			name:    "virtual_benchmarks_suite_md",
+			href:    "https://github.com/nodewright/microfat/edit/main/benchmarks/suite.md",
+			wantErr: true,
+			wantMsg: `"benchmarks/suite.md"`,
+		},
+		{
+			name:    "virtual_assurance_compliance_rca_md",
+			href:    "https://github.com/nodewright/microfat/edit/main/assurance/compliance/security-rca-template.md",
+			wantErr: true,
+			wantMsg: `"assurance/compliance/security-rca-template.md"`,
+		},
+		{
 			name:    "bare_edit_base_without_md",
 			href:    "https://github.com/nodewright/microfat/edit/main/docs",
 			wantErr: true,
@@ -685,6 +777,10 @@ func TestDefaultRequiredPathsIncludeReleasesAndDesign(t *testing.T) {
 	t.Parallel()
 
 	for _, missingPath := range []string{
+		"tutorials/first-fat-binary/index.html",
+		"benchmarks/v050-paired-results/index.html",
+		"assurance/releases/v0.5.0/index.html",
+		"assurance/design/adr-0001-formal-verification-and-v3-lab/index.html",
 		"docs/releases/v0.5.0/index.html",
 		"docs/design/adr-0001-formal-verification-and-v3-lab/index.html",
 	} {

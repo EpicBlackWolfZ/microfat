@@ -19,7 +19,7 @@ for `better` is the production `balanced` profile. The matched control for
 `best` is the smaller of the production `size` profile with its automatic
 dictionary and the explicit `zstd:best` artifact without a dictionary. These
 controls reproduce the settings from the
-[#42 study](../../docs/codec-policy-results.md#complete-artifact-bytes).
+[#42 study](../../docs/research/codec-policy-results.md#complete-artifact-bytes).
 #42's published byte totals use its own pinned build and source revision.
 The report identifies the current corpus and stub and keeps every generated
 control, including its compressed frame and complete artifact hashes. Candidate

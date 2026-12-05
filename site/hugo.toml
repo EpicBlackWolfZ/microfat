@@ -32,56 +32,197 @@ enableRobotsTXT = true
     source = "layouts"
     target = "layouts"
 
-  [[module.mounts]]
-    source = "../docs"
-    target = "content/docs"
-    files = [
-      "! adr/README.md",
-      "! specs/README.md",
-      "! verification/README.md",
-      "! benchmarks/README.md",
-      "! adr/TEMPLATE.md",
-      "! specs/TEMPLATE.md",
-      "/*.md",
-      "**/*.md",
-    ]
-
-  [[module.mounts]]
-    source = "../docs/adr/README.md"
-    target = "content/docs/adr/_index.md"
-
-  [[module.mounts]]
-    source = "../docs/specs/README.md"
-    target = "content/docs/specs/_index.md"
-
-  [[module.mounts]]
-    source = "../docs/verification/README.md"
-    target = "content/docs/verification/_index.md"
-
-  [[module.mounts]]
-    source = "../docs/benchmarks/README.md"
-    target = "content/docs/benchmarks/_index.md"
-
+  # Diátaxis Quadrant 1: Start Here & Tutorials
   [[module.mounts]]
     source = "../README.md"
-    target = "content/overview.md"
+    target = "content/tutorials/overview.md"
 
   [[module.mounts]]
-    source = "../SECURITY.md"
-    target = "content/security.md"
+    source = "../docs/tutorials/first-fat-binary.md"
+    target = "content/tutorials/first-fat-binary.md"
 
   [[module.mounts]]
-    source = "../ACCESSIBILITY.md"
-    target = "content/accessibility.md"
-
-  [[module.mounts]]
-    source = "../CONTRIBUTING.md"
-    target = "content/contributing.md"
+    source = "../docs/tutorials/container-deployment.md"
+    target = "content/tutorials/container-deployment.md"
 
   [[module.mounts]]
     source = "../examples/demo/README.md"
-    target = "content/examples/demo.md"
+    target = "content/tutorials/demo.md"
 
+  # Diátaxis Quadrant 2: How-To Guides
+  [[module.mounts]]
+    source = "../docs/installation.md"
+    target = "content/guides/installation.md"
+
+  [[module.mounts]]
+    source = "../docs/runtime-tuning.md"
+    target = "content/guides/runtime-tuning.md"
+
+  [[module.mounts]]
+    source = "../docs/advanced-optimizations.md"
+    target = "content/guides/advanced-optimizations.md"
+
+  [[module.mounts]]
+    source = "../docs/release-verification.md"
+    target = "content/guides/release-verification.md"
+
+  [[module.mounts]]
+    source = "../docs/homebrew.md"
+    target = "content/guides/homebrew.md"
+
+  [[module.mounts]]
+    source = "../docs/troubleshooting.md"
+    target = "content/guides/troubleshooting.md"
+
+  [[module.mounts]]
+    source = "../docs/dependency-updates.md"
+    target = "content/guides/dependency-updates.md"
+
+  [[module.mounts]]
+    source = "../CONTRIBUTING.md"
+    target = "content/guides/contributing.md"
+
+  # Diátaxis Quadrant 3: Architecture & Concepts
+  [[module.mounts]]
+    source = "../docs/architecture.md"
+    target = "content/concepts/architecture.md"
+
+  [[module.mounts]]
+    source = "../docs/lifecycle-modes.md"
+    target = "content/concepts/lifecycle-modes.md"
+
+  [[module.mounts]]
+    source = "../docs/mount-layouts.md"
+    target = "content/concepts/mount-layouts.md"
+
+  [[module.mounts]]
+    source = "../docs/roadmap.md"
+    target = "content/concepts/roadmap.md"
+
+  # Diátaxis Quadrant 4: Technical Reference
+  [[module.mounts]]
+    source = "../docs/cli-reference.md"
+    target = "content/reference/cli-reference.md"
+
+  [[module.mounts]]
+    source = "../docs/runtimeinfo.md"
+    target = "content/reference/runtimeinfo.md"
+
+  [[module.mounts]]
+    source = "../docs/release-artifacts.md"
+    target = "content/reference/release-artifacts.md"
+
+  [[module.mounts]]
+    source = "../docs/design/installation-discovery-contract.md"
+    target = "content/reference/installation-discovery-contract.md"
+
+  [[module.mounts]]
+    source = "../SECURITY.md"
+    target = "content/reference/security.md"
+
+  [[module.mounts]]
+    source = "../ACCESSIBILITY.md"
+    target = "content/reference/accessibility.md"
+
+  # Diátaxis Quadrant 5: Benchmarks & Evidence
+  [[module.mounts]]
+    source = "../docs/benchmarks/README.md"
+    target = "content/benchmarks/suite.md"
+
+  [[module.mounts]]
+    source = "../docs/benchmarks/v050-paired-results.md"
+    target = "content/benchmarks/v050-paired-results.md"
+
+  [[module.mounts]]
+    source = "../docs/benchmarks/methodology.md"
+    target = "content/benchmarks/methodology.md"
+
+  [[module.mounts]]
+    source = "../docs/benchmarks/parallel-pack.md"
+    target = "content/benchmarks/parallel-pack.md"
+
+  [[module.mounts]]
+    source = "../docs/benchmarks/parallel-pack-results.md"
+    target = "content/benchmarks/parallel-pack-results.md"
+
+  [[module.mounts]]
+    source = "../docs/benchmarks/codec-42/c2-pack.md"
+    target = "content/benchmarks/codec-42/c2-pack.md"
+
+  # Diátaxis Quadrant 6: Assurance, Governance & Research (collapsed by default)
+  [[module.mounts]]
+    source = "../docs/verification/README.md"
+    target = "content/assurance/verification/_index.md"
+
+  [[module.mounts]]
+    source = "../docs/adr/README.md"
+    target = "content/assurance/adr/_index.md"
+
+  [[module.mounts]]
+    source = "../docs/adr"
+    target = "content/assurance/adr"
+    files = ["! README.md", "! TEMPLATE.md", "*.md"]
+
+  [[module.mounts]]
+    source = "../docs/specs/README.md"
+    target = "content/assurance/specs/_index.md"
+
+  [[module.mounts]]
+    source = "../docs/specs"
+    target = "content/assurance/specs"
+    files = ["! README.md", "! TEMPLATE.md", "*.md"]
+
+  [[module.mounts]]
+    source = "../docs/design/adr-0001-formal-verification-and-v3-lab.md"
+    target = "content/assurance/design/adr-0001-formal-verification-and-v3-lab.md"
+
+  [[module.mounts]]
+    source = "../docs/design/cgroup-memory-verification.md"
+    target = "content/assurance/design/cgroup-memory-verification.md"
+
+  [[module.mounts]]
+    source = "../docs/design/format-bounds-verification.md"
+    target = "content/assurance/design/format-bounds-verification.md"
+
+  [[module.mounts]]
+    source = "../docs/releases"
+    target = "content/assurance/releases"
+    files = ["*.md"]
+
+  [[module.mounts]]
+    source = "../docs/security-standards-compliance.md"
+    target = "content/assurance/compliance/security-standards-compliance.md"
+
+  [[module.mounts]]
+    source = "../docs/nist-ssdf-self-attestation.md"
+    target = "content/assurance/compliance/nist-ssdf-self-attestation.md"
+
+  [[module.mounts]]
+    source = "../docs/vulnerability-response-playbook.md"
+    target = "content/assurance/compliance/vulnerability-response-playbook.md"
+
+  [[module.mounts]]
+    source = "../docs/runtime-qualification.md"
+    target = "content/assurance/compliance/runtime-qualification.md"
+
+  [[module.mounts]]
+    source = "../docs/qemu-qualification.md"
+    target = "content/assurance/compliance/qemu-qualification.md"
+
+  [[module.mounts]]
+    source = "../docs/templates/security-rca-template.md"
+    target = "content/assurance/compliance/security-rca-template.md"
+
+  [[module.mounts]]
+    source = "../docs/research/README.md"
+    target = "content/assurance/research/_index.md"
+
+  [[module.mounts]]
+    source = "../docs/research"
+    target = "content/assurance/research"
+    files = ["! README.md", "*.md"]
+
+  # Static benchmark TSVs, vendored JS, and portal static files
   [[module.mounts]]
     source = "../docs/benchmarks/v050-paired-47335809560"
     target = "static/data/benchmarks/v050-paired-47335809560"
@@ -94,6 +235,294 @@ enableRobotsTXT = true
   [[module.mounts]]
     source = "static"
     target = "static"
+
+# Cascade layout, sidebar state, weights, and linkTitle (never set title on pure-GFM mounted docs)
+[[cascade]]
+  type = "docs"
+  [cascade.target]
+    path = "{/tutorials,/tutorials/**,/guides,/guides/**,/concepts,/concepts/**,/reference,/reference/**,/benchmarks,/benchmarks/**,/assurance,/assurance/**}"
+
+[[cascade]]
+  [cascade.params.sidebar]
+    open = false
+  [cascade.target]
+    path = "{/assurance,/assurance/**}"
+
+[[cascade]]
+  excludeSearch = true
+  toc = false
+  [cascade.params.sidebar]
+    exclude = true
+  [cascade.target]
+    path = "{/docs,/docs/**,/examples,/examples/**,/overview,/security,/accessibility,/contributing}"
+
+# Tutorials weights & linkTitles
+[[cascade]]
+  weight = 10
+  linkTitle = "Project Overview"
+  [cascade.target]
+    path = "/tutorials/overview"
+
+[[cascade]]
+  weight = 20
+  linkTitle = "First Fat Binary"
+  [cascade.target]
+    path = "/tutorials/first-fat-binary"
+
+[[cascade]]
+  weight = 30
+  linkTitle = "Container Deployment"
+  [cascade.target]
+    path = "/tutorials/container-deployment"
+
+[[cascade]]
+  weight = 40
+  linkTitle = "Demo & Benchmark Suite"
+  [cascade.target]
+    path = "/tutorials/demo"
+
+# Guides weights & linkTitles
+[[cascade]]
+  weight = 10
+  linkTitle = "Linux Installation"
+  [cascade.target]
+    path = "/guides/installation"
+
+[[cascade]]
+  weight = 20
+  linkTitle = "Container Runtime Tuning"
+  [cascade.target]
+    path = "/guides/runtime-tuning"
+
+[[cascade]]
+  weight = 30
+  linkTitle = "Advanced Optimizations"
+  [cascade.target]
+    path = "/guides/advanced-optimizations"
+
+[[cascade]]
+  weight = 40
+  linkTitle = "Release Verification"
+  [cascade.target]
+    path = "/guides/release-verification"
+
+[[cascade]]
+  weight = 50
+  linkTitle = "Homebrew Maintenance"
+  [cascade.target]
+    path = "/guides/homebrew"
+
+[[cascade]]
+  weight = 60
+  linkTitle = "Troubleshooting"
+  [cascade.target]
+    path = "/guides/troubleshooting"
+
+[[cascade]]
+  weight = 70
+  linkTitle = "Dependency Updates"
+  [cascade.target]
+    path = "/guides/dependency-updates"
+
+[[cascade]]
+  weight = 80
+  linkTitle = "Contributing"
+  [cascade.target]
+    path = "/guides/contributing"
+
+# Concepts weights & linkTitles
+[[cascade]]
+  weight = 10
+  linkTitle = "Architecture & Format"
+  [cascade.target]
+    path = "/concepts/architecture"
+
+[[cascade]]
+  weight = 20
+  linkTitle = "Binary Lifecycle Modes"
+  [cascade.target]
+    path = "/concepts/lifecycle-modes"
+
+[[cascade]]
+  weight = 30
+  linkTitle = "Mount Layouts"
+  [cascade.target]
+    path = "/concepts/mount-layouts"
+
+[[cascade]]
+  weight = 40
+  linkTitle = "Roadmap"
+  [cascade.target]
+    path = "/concepts/roadmap"
+
+# Reference weights & linkTitles
+[[cascade]]
+  weight = 10
+  linkTitle = "CLI & Stub Reference"
+  [cascade.target]
+    path = "/reference/cli-reference"
+
+[[cascade]]
+  weight = 20
+  linkTitle = "runtimeinfo Package"
+  [cascade.target]
+    path = "/reference/runtimeinfo"
+
+[[cascade]]
+  weight = 30
+  linkTitle = "Release Artifacts"
+  [cascade.target]
+    path = "/reference/release-artifacts"
+
+[[cascade]]
+  weight = 40
+  linkTitle = "Discovery Contract"
+  [cascade.target]
+    path = "/reference/installation-discovery-contract"
+
+[[cascade]]
+  weight = 50
+  linkTitle = "Security Policy"
+  [cascade.target]
+    path = "/reference/security"
+
+[[cascade]]
+  weight = 60
+  linkTitle = "Accessibility"
+  [cascade.target]
+    path = "/reference/accessibility"
+
+# Benchmarks weights & linkTitles
+[[cascade]]
+  weight = 10
+  linkTitle = "Server Benchmark Suite"
+  [cascade.target]
+    path = "/benchmarks/suite"
+
+[[cascade]]
+  weight = 20
+  linkTitle = "v0.5.0 Paired Results"
+  [cascade.target]
+    path = "/benchmarks/v050-paired-results"
+
+[[cascade]]
+  weight = 30
+  linkTitle = "Methodology & Metrics"
+  [cascade.target]
+    path = "/benchmarks/methodology"
+
+[[cascade]]
+  weight = 40
+  linkTitle = "Parallel Pack Protocol"
+  [cascade.target]
+    path = "/benchmarks/parallel-pack"
+
+[[cascade]]
+  weight = 50
+  linkTitle = "Parallel Pack Results"
+  [cascade.target]
+    path = "/benchmarks/parallel-pack-results"
+
+[[cascade]]
+  weight = 60
+  linkTitle = "Codec C2 Pack"
+  [cascade.target]
+    path = "/benchmarks/codec-42/c2-pack"
+
+# Assurance subsection weights & linkTitles
+[[cascade]]
+  weight = 10
+  linkTitle = "Formal Verification"
+  [cascade.target]
+    path = "/assurance/verification"
+
+[[cascade]]
+  weight = 20
+  linkTitle = "ADRs"
+  [cascade.target]
+    path = "/assurance/adr"
+
+[[cascade]]
+  weight = 30
+  linkTitle = "Specifications"
+  [cascade.target]
+    path = "/assurance/specs"
+
+[[cascade]]
+  weight = 40
+  [cascade.target]
+    path = "/assurance/design"
+
+[[cascade]]
+  weight = 50
+  [cascade.target]
+    path = "/assurance/releases"
+
+[[cascade]]
+  weight = 60
+  [cascade.target]
+    path = "/assurance/compliance"
+
+[[cascade]]
+  weight = 70
+  linkTitle = "Historical Research"
+  [cascade.target]
+    path = "/assurance/research"
+
+# Assurance leaf weights & linkTitles
+[[cascade]]
+  weight = 10
+  linkTitle = "ADR-0001: v3 Lab & Proofs"
+  [cascade.target]
+    path = "/assurance/design/adr-0001-formal-verification-and-v3-lab"
+
+[[cascade]]
+  weight = 20
+  linkTitle = "Cgroup Memory Proofs"
+  [cascade.target]
+    path = "/assurance/design/cgroup-memory-verification"
+
+[[cascade]]
+  weight = 30
+  linkTitle = "Format Bounds Proofs"
+  [cascade.target]
+    path = "/assurance/design/format-bounds-verification"
+
+[[cascade]]
+  weight = 10
+  linkTitle = "Security Standards"
+  [cascade.target]
+    path = "/assurance/compliance/security-standards-compliance"
+
+[[cascade]]
+  weight = 20
+  linkTitle = "NIST SSDF Attestation"
+  [cascade.target]
+    path = "/assurance/compliance/nist-ssdf-self-attestation"
+
+[[cascade]]
+  weight = 30
+  linkTitle = "Vulnerability Playbook"
+  [cascade.target]
+    path = "/assurance/compliance/vulnerability-response-playbook"
+
+[[cascade]]
+  weight = 40
+  linkTitle = "Runtime Qualification"
+  [cascade.target]
+    path = "/assurance/compliance/runtime-qualification"
+
+[[cascade]]
+  weight = 50
+  linkTitle = "QEMU Qualification"
+  [cascade.target]
+    path = "/assurance/compliance/qemu-qualification"
+
+[[cascade]]
+  weight = 65
+  linkTitle = "Security RCA Template"
+  [cascade.target]
+    path = "/assurance/compliance/security-rca-template"
 
 [params]
   description = "Microfat combines CPU microarchitecture-specialized Linux ELF binaries into a single self-dispatching executable with cgroup auto-tuning and SHA-256 verification."
@@ -123,39 +552,49 @@ enableRobotsTXT = true
 
 [menu]
   [[menu.main]]
-    name = "Overview"
-    pageRef = "/overview"
+    name = "Start Here"
+    pageRef = "/tutorials"
     weight = 1
 
   [[menu.main]]
-    name = "Architecture"
-    pageRef = "/docs/architecture"
+    name = "Guides"
+    pageRef = "/guides"
     weight = 2
 
   [[menu.main]]
-    name = "Benchmarks"
-    pageRef = "/explorer"
+    name = "Concepts"
+    pageRef = "/concepts"
     weight = 3
 
   [[menu.main]]
-    name = "Security"
-    pageRef = "/security"
+    name = "Reference"
+    pageRef = "/reference"
     weight = 4
 
   [[menu.main]]
-    name = "ADRs"
-    pageRef = "/docs/adr"
+    name = "Benchmarks"
+    pageRef = "/benchmarks"
     weight = 5
 
   [[menu.main]]
-    name = "Search"
+    name = "Assurance"
+    pageRef = "/assurance"
     weight = 6
+
+  [[menu.main]]
+    name = "Search"
+    weight = 7
     [menu.main.params]
       type = "search"
 
   [[menu.main]]
     name = "GitHub"
     url = "https://github.com/nodewright/microfat"
-    weight = 7
+    weight = 8
     [menu.main.params]
       icon = "github"
+
+  [[menu.sidebar]]
+    name = "Interactive Benchmark Explorer"
+    pageRef = "/explorer"
+    weight = 10

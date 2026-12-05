@@ -31,7 +31,7 @@ func selectStudy(name string) (studyConfig, error) {
 	case originalStudy:
 		return studyConfig{Name: originalStudy, Protocol: protocol}, nil
 	case isolatedStudy:
-		return studyConfig{Name: isolatedStudy, Protocol: "docs/codec-policy-isolated.md", Isolated: true}, nil
+		return studyConfig{Name: isolatedStudy, Protocol: "docs/research/codec-policy-isolated.md", Isolated: true}, nil
 	default:
 		return studyConfig{}, fmt.Errorf("unknown study %q: use original or isolated", name)
 	}
